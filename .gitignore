@@ -1,0 +1,12 @@
+# Gradle
+.gradle/
+build/
+out/
+
+# Kotlin / IDEA
+.kotlin/
+.idea/
+*.iml
+
+# Local deployment secrets
+deploy/

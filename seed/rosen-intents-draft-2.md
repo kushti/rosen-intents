@@ -1,0 +1,166 @@
+# Rosen Intents - On-chain Secured Crosschain Swaps
+
+Different blockchains provide very different properties and experience. 
+Old bitcoins are moving to Monero before reaching a centralized exchange;  
+Ethereum provides basic DeFi with deepest liquidity etc. New blockchains and 
+blockchains coming (such as DarkFi) are ignored by large CEXes if they are not 
+scammy enough (it is enough to be a Proof-of-Work blockchain just and then 
+no chance to get listed on Binance these days), so would be good to provide 
+multichain liquidity access since day one.
+
+We believe that cross-chain experience should be super simple for the end user, 
+and also be safe (so no custody by any party), no-KYC (as KYC is danger to users), 
+permissionless, capital efficient and efficient in general. A platform providing such experience should be unstoppable and 
+trust-minimized at all levels. Only then, enormous flows of liquidity will 
+adopt it with time. 
+
+In this proposal, we introduce Rosen Intents, a system of permissionless market 
+makers providing swap services secured by vaults on Ergo blockchain. In the optimistic 
+case, user sends, for example USDT on Ethereum, and swap service sends XMR. That 
+is super simple. However, sometimes swap service does not send XMR back (maybe claiming that 
+USDT is not received). In this case dispute on Ergo chain happens. Trust in dispute process is reduced by on-chain 
+contract to trust in federated oracle pool reporting events. Federated oracle pool is 
+pre-agreed on by both parties, different pools compete for quality of reporting. Open-source 
+user interface (as well as agentic interface) allows for the process to be fully self-sovereign.
+
+In the rest of the writing we provide details on swap process, vault contract design, 
+oracle pool design, proposed development process etc.
+
+## Motivating Example
+
+Assume one wants to exchange ETH for BTC. He is visiting aggregator website (or running a local desktop application, 
+or mobile application), connecting wallet, providing amount and BTC address, approving swap plan (maybe correcting 
+details), and getting BTC. What is different in Rosen Intents experience, is that no KYC can be asked, and no deal 
+can be stopped. If ETH sent but BTC not received, the user just getting rsBTC on Ergo blockchain, which can be later 
+sent to Bitcoin via a Rosen Bridge or used in Ergo DeFi. So there is negligible chance to have money lost.
+
+Under the hood, the deal is secured by collateralized vault, a swap service providing, and two oracle pools. One is 
+watching ETH side, another BTC. 
+
+
+## Swap Process
+
+* To become a swap service, it is needed to make a vault on Ergo blockchain. A vault is securing deals, possibly multiple 
+deals at the same time. One swap service may have multiple vaults in different currencies. A vault can secure a swap if 
+its currency is a sending or receiving currency of a payment (in case of receiving currency, receiving amount, so sending
+ minus fees is secured. So user may try to avoid such vaults, but there could be no better choice sometimes). 
+USE stablecoin, which is 1:1 USD-pegged, can be used to secure USDT or USDC deals, rsBTC (Rosen bridge wrapped BTC) for BTC 
+etc. As swap service may secure multiple deals, including with self or associated parties, there is need to secure it from 
+over-signing, which is described in vaut contract section.
+
+* User submitting sending and receiving addresses (on eg. Ethereum and Monero, in case of USDT-XMR swap), as well as backup 
+address on Ergo, currency (eg USDT) and amount to UI (user interface). 
+UI is spreading the data among swap services. Service must decide at this point whether it is willing to work with the 
+addresses provided by user or not. If service is willing to serve a user, it provides a minimum amount user would receive, 
+and if user agrees, it provides a signature on a message which contains (vault id, nonce, source blockchain, sending address, 
+backup address, source currency, amount for user to send, destination blockchain, receiving address, minimum amount 
+for user to receive, timestamp, oracle pool id for sending event, oracle pool id for receiving event). UI can break a 
+big order into smaller chunks, and for each a swap a message is signed for every chunk. 
+
+* If user has not received payment, he has a time window to start a dispute (e.g. from 4 to 12 hours since the message is signed). 
+If oracle pools shows during the dispute that user made payment, and service do not, he is getting the sending or receiving amount (whatever currency the vault supports) 
+from the vault, otherwise, the dispute is closed in the favor of swap service. Both oracle pools getting rewarded with 0.05% of the payment each. 
+
+* In case of successful payment, oracle pools are getting paid anyway, but with a smaller amount, UI dev fee for default UI also charged, 0.05%, so
+0.15% for all the three parties charged on every transaction. 
+
+
+
+## Vault Contract
+
+The vault contract has standard paths for topping it up, withdrawing funds (after one-week delay). To parallelize dispute process,
+the contract UTXO has dispute tokens (with billions minted and all locked in the box), and for signed message presented, 
+message hash is added into insert-only dispute tree, and a dispute process is started in a child UTXO with a dispute 
+token and dispute data in registers. Once dispute is reaching a final state, with payment to a user or not, child UTXO is merged with 
+the vault with dispute token necessarily sent back.
+
+A vault also has associated oracle pool which is tracking its obligations. Obligations are tracked via messages signed by 
+a swap service. Again, message format is (vault id, nonce, source blockchain, sending address, backup address, 
+source currency, amount for user to send, destination blockchain, receiving address, minimum amount for user to receive, 
+timestamp, oracle pool id for sending event, oracle pool id for receiving event). Nonce here must be always increasing 
+(sequentially). On a deal, a vault is signing both message and (vault_id, nonce, amount, message hash).
+
+### Dispute Contract
+
+Approximate height of dispute start is written into a dispute box register. If no action happened in 12 hours, dispute 
+is finished and the box can be merged back with the vault box. If user's payment in sending currency is reported by 
+a required oracle pool, deadline is prolonged for another 12 hours and with no more action the box is going to a user. If 
+swap service's payment in receiving currency is submitted by a oracle pool (could be different from the first one), the dispute 
+is finishing immediately in favor of swap service and the collateral is going to back into the vault.
+
+It is expected that after vault withdrawal announced, no new deals happened with the vault, and so all the disputes would
+be finished in much less time than one week.
+
+## Rosen Oracle Pools
+
+Anyone can start a pool, but then to join it, RSN+ERG collateral is required (in future, slashing can be implemented), and also 
+manual approval from oracle pool lead is needed. Each pool is about 16 operators, with a threshold of 9 datapoints. 
+
+An oracle pool is tracking payment events when a dispute happens.  
+Oracle pool is also tracking some vaults which voluntarily chosen it for double-spending attestation. For that, it is 
+storing (vault_id, nonce) -> (amount, message_hash) insert-only tree, and accepting signed 
+(vault_id, nonce, amount, message hash) message with on-chain check that nonce is last stored nonce plus one. 
+
+## Security
+
+## Offchain
+
+### Interactions
+
+Here we specify which interactions are needed for vault deployment and swap process
+* before vault deployment, a swap service must get an agreement from an oracle pool willing to track its obligations
+* for a swap, user needs to send request to aggregator service which is then polling swap services. A service is 
+answering with possible executions (eg for 100%, 50%, 20%, 10% of the order size, for big orders). Aggregator is 
+choosing best execution plan and sending a confirmation to a user. Once user confirms, services are asking for signatures. 
+Oracle pools are then getting informed about them and once unconfirmed transactions from them reaching the mempools, 
+swap can be started (user may send funds). User is asked to store a certificate for the swap, which contains one-time 
+Ergo blockchain private key for a dispute along with other data needed for it
+
+### Here we specify how interactions from above are implemented.
+
+## UI
+
+UI consists of swap services admin app (default implementation is web application which can be hosted), and user app (
+default implementation is also web application, but it could be )
+
+## Permissionlessness
+
+Why we consider Rosen Intents as permissionless trading tool? It is run on top of proof-of-work blockchain, with growing 
+number of p2p pooled hashrate via Lithos protocol. All the frontends and other parts will be fully open-sourced under 
+public domain license. Anyone can start an oracle pool on top of. Anyone can run a vault service. 
+
+The questions of compliance with requirements of different jurisdictions, religions, political affiliation and so on is 
+left to swap services. They know incoming wallet address in advance (where it is available, private chains may not have 
+it) and free to reject based on that. They can not require KYC though. They do not know metadate (in case of self-hosted 
+UI used and network privacy no one has them).
+
+## Development
+
+In the age of LLMs and during the hack season, development culture is changing rapidly. I think it should be organized as 
+open-source movement, where most of standard code done by LLMs, but discussed by humans, crosschecked, and critical parts are
+human-verified. Contributions are accounted via credit on Basis, and then covered by fees and may be Rosen tokens (as Rosen 
+volumes would go up to serve the vaults, likely).
+
+## Getting Started
+
+I think it is worth to start with concrete exchange directions and invite swap services ASAP to get feedback. 
+
+
+## Additional Notes
+
+### Outcomes
+
+User submitting request, service signed - quota reserved
+User not paid before deadline - vault claiming no deal - quota released, no fees paid
+User paid before deadline, Service not paid before deadline * 3 - dispute, user pays 0.2% to each pool + 0.1% UI fee (0.5% in total)
+User paid before deadline, Service paid before deadline * 3 - quota released, no dispute, service pays 0.05% to each pool + 0.05% UI fee (0.15% in total)
+User paid before deadline, Service paid before deadline * 3, dispute opened anyway - service pays 0.05% to each pool + 0.05% UI fee (0.15% in total)
+
+### Quota DDoS
+
+An attacker may try to attack services by sending requests and then refusing to pay. This would require for quite short 
+payment deadline for user. Services may introduce defensive policies, eg banning non-paying addresses or even addresses 
+linked with non-paying addresses, introducing strict quotas for first-time addresses etc
+
+### TODOS:
+* how generate Ergo backup address easily in the UI?
