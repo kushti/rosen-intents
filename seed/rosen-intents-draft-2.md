@@ -46,7 +46,7 @@ its currency is a sending or receiving currency of a payment (in case of receivi
  minus fees is secured. So user may try to avoid such vaults, but there could be no better choice sometimes). 
 USE stablecoin, which is 1:1 USD-pegged, can be used to secure USDT or USDC deals, rsBTC (Rosen bridge wrapped BTC) for BTC 
 etc. As swap service may secure multiple deals, including with self or associated parties, there is need to secure it from 
-over-signing, which is described in vaut contract section.
+over-signing, which is described in vault contract section.
 
 * User submitting sending and receiving addresses (on eg. Ethereum and Monero, in case of USDT-XMR swap), as well as backup 
 address on Ergo, currency (eg USDT) and amount to UI (user interface). 
@@ -58,10 +58,11 @@ for user to receive, timestamp, oracle pool id for sending event, oracle pool id
 big order into smaller chunks, and for each a swap a message is signed for every chunk. 
 
 * If user has not received payment, he has a time window to start a dispute (e.g. from 4 to 12 hours since the message is signed). 
+Anyone may open a dispute by presenting the signed message, payout always goes to the backup address, so the opener can not redirect funds. 
 If oracle pools shows during the dispute that user made payment, and service do not, he is getting the sending or receiving amount (whatever currency the vault supports) 
-from the vault, otherwise, the dispute is closed in the favor of swap service. Both oracle pools getting rewarded with 0.05% of the payment each. 
+from the vault, paying 0.2% to each pool and 0.1% UI fee (0.5% in total) from the payout; otherwise, the dispute is closed in the favor of swap service. 
 
-* In case of successful payment, oracle pools are getting paid anyway, but with a smaller amount, UI dev fee for default UI also charged, 0.05%, so
+* In case of successful payment, the service is paying 0.05% to each pool and 0.05% UI dev fee for default UI, so
 0.15% for all the three parties charged on every transaction. 
 
 
@@ -121,7 +122,7 @@ Ergo blockchain private key for a dispute along with other data needed for it
 ## UI
 
 UI consists of swap services admin app (default implementation is web application which can be hosted), and user app (
-default implementation is also web application, but it could be )
+default implementation is also web application, but desktop and mobile applications are possible too)
 
 ## Permissionlessness
 
@@ -163,4 +164,4 @@ payment deadline for user. Services may introduce defensive policies, eg banning
 linked with non-paying addresses, introducing strict quotas for first-time addresses etc
 
 ### TODOS:
-* how generate Ergo backup address easily in the UI?
+* how to generate the Ergo backup address and one-time dispute keypair easily in the UI?
