@@ -1,4 +1,4 @@
-# Rosen Intents - On-chain Secured Crosschain Swaps
+# Rosen Intents - On-chain Secured Crosschain Swaps Neutral Protocol
 
 Different blockchains provide very different properties and experience. 
 Old bitcoins are moving to Monero before reaching a centralized exchange;  
@@ -6,7 +6,7 @@ Ethereum provides basic DeFi with deepest liquidity etc. New blockchains and
 blockchains coming (such as DarkFi) are ignored by large CEXes if they are not 
 scammy enough (it is enough to be a Proof-of-Work blockchain just and then 
 no chance to get listed on Binance these days), so would be good to provide 
-multichain liquidity access since day one.
+multichain liquidity access for them since day one.
 
 We believe that cross-chain experience should be super simple for the end user, 
 and also be safe (so no custody by any party), no-KYC (as KYC is danger to users), 
@@ -16,12 +16,12 @@ adopt it with time.
 
 In this proposal, we introduce Rosen Intents, a system of permissionless market 
 makers providing swap services secured by vaults on Ergo blockchain. In the optimistic 
-case, user sends, for example USDT on Ethereum, and swap service sends XMR. That 
+case, user just sends, for example, USDT on Ethereum, and swap service sends XMR. That 
 is super simple. However, sometimes swap service does not send XMR back (maybe claiming that 
 USDT is not received). In this case dispute on Ergo chain happens. Trust in dispute process is reduced by on-chain 
 contract to trust in federated oracle pool reporting events. Federated oracle pool is 
-pre-agreed on by both parties, different pools compete for quality of reporting. Open-source 
-user interface (as well as agentic interface) allows for the process to be fully self-sovereign.
+pre-agreed on by both parties, different pools compete for quality of reporting. No permission is needed to start a pool.
+Open-source user interface (as well as agentic interface) allows for the process to be fully self-sovereign.
 
 In the rest of the writing we provide details on swap process, vault contract design, 
 oracle pool design, proposed development process etc.
@@ -31,10 +31,10 @@ oracle pool design, proposed development process etc.
 Assume one wants to exchange ETH for BTC. He is visiting aggregator website (or running a local desktop application, 
 or mobile application), connecting wallet, providing amount and BTC address, approving swap plan (maybe correcting 
 details), and getting BTC. What is different in Rosen Intents experience, is that no KYC can be asked, and no deal 
-can be stopped. If ETH sent but BTC not received, the user just getting rsBTC on Ergo blockchain, which can be later 
-sent to Bitcoin via a Rosen Bridge or used in Ergo DeFi. So there is negligible chance to have money lost.
+can be stopped. If ETH sent but BTC not received, the user just getting rsETH on Ergo blockchain, which can be later 
+sent to Ethereum via a Rosen Bridge or used in Ergo DeFi. So there is negligible chance to have money lost.
 
-Under the hood, the deal is secured by collateralized vault, a swap service providing, and two oracle pools. One is 
+Under the hood, the deal is secured by collateralized vault, which is provided by a swap service, and two oracle pools. One is 
 watching ETH side, another BTC. 
 
 
@@ -45,7 +45,7 @@ deals at the same time. One swap service may have multiple vaults in different c
 its currency is a sending or receiving currency of a payment (in case of receiving currency, receiving amount, so sending
  minus fees is secured. So user may try to avoid such vaults, but there could be no better choice sometimes). 
 USE stablecoin, which is 1:1 USD-pegged, can be used to secure USDT or USDC deals, rsBTC (Rosen bridge wrapped BTC) for BTC 
-etc. As swap service may secure multiple deals, including with self or associated parties, there is need to secure it from 
+etc. Swap service may secure multiple deals at the same time, including with self or associated parties, there is need to secure it from 
 over-signing, which is described in vault contract section.
 
 * User submitting sending and receiving addresses (on eg. Ethereum and Monero, in case of USDT-XMR swap), as well as backup 
@@ -75,11 +75,13 @@ message hash is added into insert-only dispute tree, and a dispute process is st
 token and dispute data in registers. Once dispute is reaching a final state, with payment to a user or not, child UTXO is merged with 
 the vault with dispute token necessarily sent back.
 
-A vault also has associated oracle pool which is tracking its obligations. Obligations are tracked via messages signed by 
-a swap service. Again, message format is (vault id, nonce, source blockchain, sending address, backup address, 
+A vault also tracking its obligations. Obligations are tracked via messages signed by 
+a swap service committed via a tree containing nonce -> hash message stored in a register in a vault box. 
+Again, message format is (vault id, nonce, source blockchain, sending address, backup address, 
 source currency, amount for user to send, destination blockchain, receiving address, minimum amount for user to receive, 
 timestamp, oracle pool id for sending event, oracle pool id for receiving event). Nonce here must be always increasing 
-(sequentially). On a deal, a vault is signing both message and (vault_id, nonce, amount, message hash).
+(sequentially). On a deal, a vault is signing both message and (nonce, amount, message hash). If the vault is 
+caught in signing two messages, a reporter can charge 20% penalty from it, with vault being transferred in refund-only state.
 
 ### Dispute Contract
 
@@ -98,9 +100,6 @@ Anyone can start a pool, but then to join it, RSN+ERG collateral is required (in
 manual approval from oracle pool lead is needed. Each pool is about 16 operators, with a threshold of 9 datapoints. 
 
 An oracle pool is tracking payment events when a dispute happens.  
-Oracle pool is also tracking some vaults which voluntarily chosen it for double-spending attestation. For that, it is 
-storing (vault_id, nonce) -> (amount, message_hash) insert-only tree, and accepting signed 
-(vault_id, nonce, amount, message hash) message with on-chain check that nonce is last stored nonce plus one. 
 
 ## Security
 
@@ -109,7 +108,6 @@ storing (vault_id, nonce) -> (amount, message_hash) insert-only tree, and accept
 ### Interactions
 
 Here we specify which interactions are needed for vault deployment and swap process
-* before vault deployment, a swap service must get an agreement from an oracle pool willing to track its obligations
 * for a swap, user needs to send request to aggregator service which is then polling swap services. A service is 
 answering with possible executions (eg for 100%, 50%, 20%, 10% of the order size, for big orders). Aggregator is 
 choosing best execution plan and sending a confirmation to a user. Once user confirms, services are asking for signatures. 
