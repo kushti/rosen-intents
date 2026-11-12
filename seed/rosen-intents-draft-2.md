@@ -16,12 +16,15 @@ adopt it with time.
 
 In this proposal, we introduce Rosen Intents, a system of permissionless market 
 makers providing swap services secured by vaults on Ergo blockchain. In the optimistic 
-case, user just sends, for example, USDT on Ethereum, and swap service sends XMR. That 
+case, user just sends, for example, USDT on Ethereum, and swap service sends back XMR. That 
 is super simple. However, sometimes swap service does not send XMR back (maybe claiming that 
 USDT is not received). In this case dispute on Ergo chain happens. Trust in dispute process is reduced by on-chain 
 contract to trust in federated oracle pool reporting events. Federated oracle pool is 
 pre-agreed on by both parties, different pools compete for quality of reporting. No permission is needed to start a pool.
 Open-source user interface (as well as agentic interface) allows for the process to be fully self-sovereign.
+
+AML or any other checks are subject to market makers' decisions. A market maker is getting sender and receiver address and
+free to accept or reject a deal. Once it is accepted and signed, it must be executed by the market maker (swap service). 
 
 In the rest of the writing we provide details on swap process, vault contract design, 
 oracle pool design, proposed development process etc.
@@ -29,8 +32,8 @@ oracle pool design, proposed development process etc.
 ## Motivating Example
 
 Assume one wants to exchange ETH for BTC. He is visiting aggregator website (or running a local desktop application, 
-or mobile application), connecting wallet, providing amount and BTC address, approving swap plan (maybe correcting 
-details), and getting BTC. What is different in Rosen Intents experience, is that no KYC can be asked, and no deal 
+or mobile application), connecting wallet (or submitting sending wallet address), providing amount and BTC address, 
+approving swap plan (maybe choosing one of few), and getting BTC. What is different in Rosen Intents experience, is that no KYC can be asked, and no deal 
 can be stopped. If ETH sent but BTC not received, the user just getting rsETH on Ergo blockchain, which can be later 
 sent to Ethereum via a Rosen Bridge or used in Ergo DeFi. So there is negligible chance to have money lost.
 
@@ -73,15 +76,23 @@ The vault contract has standard paths for topping it up, withdrawing funds (afte
 the contract UTXO has dispute tokens (with billions minted and all locked in the box), and for signed message presented, 
 message hash is added into insert-only dispute tree, and a dispute process is started in a child UTXO with a dispute 
 token and dispute data in registers. Once dispute is reaching a final state, with payment to a user or not, child UTXO is merged with 
-the vault with dispute token necessarily sent back.
+the vault with dispute token necessarily sent back, and quota released in the tracker box.
 
 A vault also tracking its obligations. Obligations are tracked via messages signed by 
-a swap service committed via a tree containing nonce -> hash message stored in a register in a vault box. 
+a swap service committed via a tree containing nonce -> hash message, with tree digest, last nonce and 
+cumulative outstanding amount stored in registers of a separate tracker box (a companion box created 
+together with the vault, holding an NFT whose id is fixed in the vault contract). 
 Again, message format is (vault id, nonce, source blockchain, sending address, backup address, 
 source currency, amount for user to send, destination blockchain, receiving address, minimum amount for user to receive, 
 timestamp, oracle pool id for sending event, oracle pool id for receiving event). Nonce here must be always increasing 
-(sequentially). On a deal, a vault is signing both message and (nonce, amount, message hash). If the vault is 
-caught in signing two messages, a reporter can charge 20% penalty from it, with vault being transferred in refund-only state.
+(sequentially), enforced by the tracker contract, which is also checking that cumulative outstanding amount 
+never exceeds the vault value. On a deal, a swap service is signing both message and (nonce, amount, message hash), 
+the latter serving as equivocation evidence, and a commitment transaction spending the tracker box records 
+the message hash in the tree. If the vault is 
+caught in signing two messages with the same nonce — including the case where a signed message was never 
+committed while the tree moved past its nonce with a different commitment — a reporter presenting both 
+signatures can charge 20% penalty from it, with vault and tracker being transferred 
+in refund-only state (no new obligations, pending disputes still paid out).
 
 ### Dispute Contract
 
@@ -91,8 +102,9 @@ a required oracle pool, deadline is prolonged for another 12 hours and with no m
 swap service's payment in receiving currency is submitted by a oracle pool (could be different from the first one), the dispute 
 is finishing immediately in favor of swap service and the collateral is going to back into the vault.
 
-It is expected that after vault withdrawal announced, no new deals happened with the vault, and so all the disputes would
-be finished in much less time than one week.
+After vault withdrawal announced, no new obligations can be committed, and withdrawal can be completed only when 
+all the dispute tokens are back in the vault box and outstanding amount in the tracker is zero, so all the disputes are 
+finished in much less time than one week.
 
 ## Rosen Oracle Pools
 
@@ -111,7 +123,7 @@ Here we specify which interactions are needed for vault deployment and swap proc
 * for a swap, user needs to send request to aggregator service which is then polling swap services. A service is 
 answering with possible executions (eg for 100%, 50%, 20%, 10% of the order size, for big orders). Aggregator is 
 choosing best execution plan and sending a confirmation to a user. Once user confirms, services are asking for signatures. 
-Oracle pools are then getting informed about them and once unconfirmed transactions from them reaching the mempools, 
+Oracle pools are then getting informed about them and once unconfirmed commitment transactions spending tracker boxes reaching the mempools, 
 swap can be started (user may send funds). User is asked to store a certificate for the swap, which contains one-time 
 Ergo blockchain private key for a dispute along with other data needed for it
 
@@ -121,6 +133,10 @@ Ergo blockchain private key for a dispute along with other data needed for it
 
 UI consists of swap services admin app (default implementation is web application which can be hosted), and user app (
 default implementation is also web application, but desktop and mobile applications are possible too)
+
+## Trust Assumptions
+
+
 
 ## Permissionlessness
 
