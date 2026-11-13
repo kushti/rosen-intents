@@ -46,10 +46,10 @@ watching ETH side, another BTC.
 * To become a swap service, it is needed to make a vault on Ergo blockchain. A vault is securing deals, possibly multiple 
 deals at the same time. One swap service may have multiple vaults in different currencies. A vault can secure a swap if 
 its currency is a sending or receiving currency of a payment (in case of receiving currency, receiving amount, so sending
- minus fees is secured. So user may try to avoid such vaults, but there could be no better choice sometimes). 
-USE stablecoin, which is 1:1 USD-pegged, can be used to secure USDT or USDC deals, rsBTC (Rosen bridge wrapped BTC) for BTC 
-etc. Swap service may secure multiple deals at the same time, including with self or associated parties, there is need to secure it from 
-over-signing, which is described in vault contract section.
+ minus fees is secured. So user would likely try to avoid such vaults, if alternatives are available, but there could be no better choice sometimes). 
+USE stablecoin, which is 1:1 USD-pegged, can be used to secure USDT, USDC or DAI deals, rsBTC (Rosen bridge wrapped BTC) 
+can be used for BTC etc. Swap service may secure multiple deals at the same time, including with self or associated parties, so there is need to secure it from 
+over-signing, which is described in the vault contract section.
 
 * User submitting sending and receiving addresses (on eg. Ethereum and Monero, in case of USDT-XMR swap), as well as backup 
 address on Ergo, currency (eg USDT) and amount to UI (user interface). 
@@ -72,13 +72,13 @@ from the vault, paying 0.2% to each pool and 0.1% UI fee (0.5% in total) from th
 
 ## Vault Contract
 
-The vault contract has standard paths for topping it up, withdrawing funds (after one-week delay). To parallelize dispute process,
-the contract UTXO has dispute tokens (with billions minted and all locked in the box), and for signed message presented, 
-message hash is added into insert-only dispute tree, and a dispute process is started in a child UTXO with a dispute 
-token and dispute data in registers. Once dispute is reaching a final state, with payment to a user or not, child UTXO is merged with 
+The vault contract has standard paths for topping it up, withdrawing funds (after one-week delay). To parallelize deals processing,
+the contract UTXO has deal tokens (with many, potentially, billions, minted and all locked in the box), and for signed 
+message hash presented (via context extension var of an input), message hash is added into insert-only deal tree, and a deal process is started in a child UTXO with a deal 
+token and data in registers. Once the deal is reaching a final state, with payment to a user or not, deal UTXO is merged with 
 the vault with dispute token necessarily sent back, and quota released in the tracker box.
 
-A vault also tracking its obligations. Obligations are tracked via messages signed by 
+A vault also tracking its obligations with the same tree. Obligations are tracked via messages signed by 
 a swap service committed via a tree containing nonce -> hash message, with tree digest, last nonce and 
 cumulative outstanding amount stored in registers of a separate tracker box (a companion box created 
 together with the vault, holding an NFT whose id is fixed in the vault contract). 
@@ -94,11 +94,23 @@ committed while the tree moved past its nonce with a different commitment — a 
 signatures can charge 20% penalty from it, with vault and tracker being transferred 
 in refund-only state (no new obligations, pending disputes still paid out).
 
-### Dispute Contract
+### Dispute Outcomes
 
-Approximate height of dispute start is written into a dispute box register. If no action happened in 12 hours, dispute 
+Deadline is 6 hours
+
+User submitting request, service signed - quota reserved
+User not paid before deadline - vault claiming no deal - quota released, no fees paid
+User paid before deadline, Service not paid before deadline * 2 - dispute, user pays 0.2% to each pool + 0.1% UI fee (0.5% in total)
+User paid before deadline, Service paid before deadline * 2 - quota released, no dispute, service pays 0.05% to each pool + 0.05% UI fee (0.15% in total)
+User paid before deadline, Service paid before deadline * 2 - vault claiming deal - service pays 0.05% to each pool + 0.05% UI fee (0.15% in total)
+
+
+### Deal Contract
+
+Approximate height of deal start is written into a dispute box register. After 2 hours the vault owner (key) may start  
+a claim that user is not paid. If no oracle pool report on user's payment happened in 4 more hours, dispute 
 is finished and the box can be merged back with the vault box. If user's payment in sending currency is reported by 
-a required oracle pool, deadline is prolonged for another 12 hours and with no more action the box is going to a user. If 
+a required oracle pool, deadline is prolonged for another 6 hours and with no more action the box is going to a user. If 
 swap service's payment in receiving currency is submitted by a oracle pool (could be different from the first one), the dispute 
 is finishing immediately in favor of swap service and the collateral is going to back into the vault.
 
@@ -111,6 +123,7 @@ finished in much less time than one week.
 Anyone can start a pool, but then to join it, RSN+ERG collateral is required (in future, slashing can be implemented), and also 
 manual approval from oracle pool lead is needed. Each pool is about 16 operators, with a threshold of 9 datapoints. 
 
+Initial price is 50000 RSN + 500 ERG per oracle position.
 An oracle pool is tracking payment events when a dispute happens.  
 
 ## Security
@@ -136,7 +149,8 @@ default implementation is also web application, but desktop and mobile applicati
 
 ## Trust Assumptions
 
-
+Security of swaps is reduced to oracle reporting after all, the rest is reduced to on-chain contracts. 
+Oracle pool liveness is critical for dispute resolution.
 
 ## Permissionlessness
 
@@ -159,17 +173,10 @@ volumes would go up to serve the vaults, likely).
 ## Getting Started
 
 I think it is worth to start with concrete exchange directions and invite swap services ASAP to get feedback. 
+Monero on-ramp (from DAI and BTC, for example) is the good candidate for first direction. Both BTC and DAI are sufficiently censorship resistant options.  
 
 
 ## Additional Notes
-
-### Outcomes
-
-User submitting request, service signed - quota reserved
-User not paid before deadline - vault claiming no deal - quota released, no fees paid
-User paid before deadline, Service not paid before deadline * 3 - dispute, user pays 0.2% to each pool + 0.1% UI fee (0.5% in total)
-User paid before deadline, Service paid before deadline * 3 - quota released, no dispute, service pays 0.05% to each pool + 0.05% UI fee (0.15% in total)
-User paid before deadline, Service paid before deadline * 3, dispute opened anyway - service pays 0.05% to each pool + 0.05% UI fee (0.15% in total)
 
 ### Quota DDoS
 
@@ -178,4 +185,8 @@ payment deadline for user. Services may introduce defensive policies, eg banning
 linked with non-paying addresses, introducing strict quotas for first-time addresses etc
 
 ### TODOS:
+* is oracle pools signature on vault message would increase protection against double-spend by the vault?
+* 20% rule is looking handwavvy and could be insecure, recheck 
+
 * how to generate the Ergo backup address and one-time dispute keypair easily in the UI?
+* (mostly?) offchain deal protocol, to avoid blockchain bloat
