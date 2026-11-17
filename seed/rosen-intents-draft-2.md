@@ -120,11 +120,14 @@ finished in much less time than one week.
 
 ## Rosen Oracle Pools
 
-Anyone can start a pool, but then to join it, RSN+ERG collateral is required (in future, slashing can be implemented), and also 
+Anyone can start a pool, but then to join it, RSN + ERG collateral is required (in future, slashing can be implemented), and also 
 manual approval from oracle pool lead is needed. Each pool is about 16 operators, with a threshold of 9 datapoints. 
 
 Initial price is 50000 RSN + 500 ERG per oracle position.
 An oracle pool is tracking payment events when a dispute happens.  
+
+Known oracle pool designs are delivering numerical datapoints epoch-by-epoch. For Rosen Intents, we need for oracle 
+pool which can deliver datapoints irregularly, maybe multiple at the same time.
 
 ## Security
 
@@ -163,6 +166,14 @@ left to swap services. They know incoming wallet address in advance (where it is
 it) and free to reject based on that. They can not require KYC though. They do not know metadate (in case of self-hosted 
 UI used and network privacy no one has them).
 
+## Malicious Swap Services
+
+Not only a user can be malicious. A swap service may send tainted USDT or BTC. There are two solutions for that:
+* UI can collect user's feedback. New swap service would get testing amounts before being evaluated based on feedback.
+  This approach is gameable though.
+* An oracle pool may avoid reporting transfers from addresses above certain AML score as "payments". User then have
+  control over minimal quality of incoming money in the eyes of AML services by choosing pools it can trust.
+
 ## Development
 
 In the age of LLMs and during the hack season, development culture is changing rapidly. I think it should be organized as 
@@ -173,8 +184,8 @@ volumes would go up to serve the vaults, likely).
 ## Getting Started
 
 I think it is worth to start with concrete exchange directions and invite swap services ASAP to get feedback. 
-Monero on-ramp (from DAI and BTC, for example) is the good candidate for first direction. Both BTC and DAI are sufficiently censorship resistant options.  
-
+Monero on-ramp (from DAI and BTC, for example) is the good candidate for first direction. 
+Both BTC and DAI are sufficiently censorship resistant options.
 
 ## Additional Notes
 
