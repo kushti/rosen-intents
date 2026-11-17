@@ -129,6 +129,18 @@ An oracle pool is tracking payment events when a dispute happens.
 Known oracle pool designs are delivering numerical datapoints epoch-by-epoch. For Rosen Intents, we need for oracle 
 pool which can deliver datapoints irregularly, maybe multiple at the same time.
 
+For that, we have different oracle pool design here. A pool tracker box initially contains 100,000,000 dispute tokens. For every dispute, 
+one token can be withdrawn into a box with dispute contract. This contract works like one-epoch voting, with deal ID written
+into a register to the dispute box. Similarly to ordinary oracle pools, there is oracle voting and collection phase. One
+ month after, the dispute box can be merged back with the tracker box, with the token and the ERGs sent back. A dispute 
+box has also additional path allowing to collect ERGs from it by burning a dispute token after 3 years, to incentivize 
+storage rent.
+
+A pool tracker also initially contains 16 oracle operators token. To get a token, one needs to start a voting, 
+get approval from all other operators, and then lock 50000 RSN + 500 ERG to get oracle operator token. 
+
+(TODO: unlock?)
+
 ## Security
 
 ## Offchain
