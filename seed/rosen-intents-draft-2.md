@@ -74,7 +74,8 @@ addresses provided by user or not. If service is willing to serve a user, it pro
 and if user agrees, it provides a signature on a message which contains (vault id, nonce, source blockchain, sending address, 
 backup address, source currency, amount for user to send, destination blockchain, receiving address, minimum amount 
 for user to receive, timestamp, oracle pool id for sending event, oracle pool id for receiving event). UI can break a 
-big order into smaller chunks, and a message is signed for every chunk. 
+big order into smaller chunks, and a message is signed for every chunk. Before the user sends funds, at least 9 of 16 operators 
+of the sending oracle pool must also sign the message, thus showing they are ready for the deal. 
 
 * If user has not received payment, he has a time window to start a dispute (e.g. from 4 to 12 hours since the message is signed). 
 Anyone may open a dispute by presenting the signed message, payout always goes to the backup address from the message, 
@@ -90,7 +91,7 @@ from the vault, paying 0.2% to each pool and 0.1% UI fee (0.5% in total) from th
 ## Vault Contract
 
 The vault contract has standard paths for topping it up, withdrawing funds (after one-week delay). To parallelize deals processing,
-the contract UTXO has deal tokens (with many, potentially, billions, minted before vault deployment and all locked in the box), and for signed 
+the contract UTXO has deal tokens (with many, potentially, billions, minted before vault deployment and all locked in the box), and for a signed and pool-stamped 
 message hash presented (via context extension var of an input), message hash is added into insert-only deal tree (see details on the tree key -> value 
 format below), and a deal process is started in a child UTXO with a deal token and data in registers. Once the deal is reaching a final state, with payment to a user or not, deal UTXO is merged with 
 the vault with deal token necessarily sent back, and quota released in the vault box.
@@ -104,16 +105,16 @@ timestamp, oracle pool id for sending event, oracle pool id for receiving event)
 Nonce here must be always increasing (sequentially), this is enforced by the vault contract, which is also checking that 
 cumulative outstanding amount never exceeds the vault value. On a deal, a swap service is signing both message and (nonce, amount, message hash), 
 the latter serving as equivocation evidence, and a commitment transaction spending the vault box records 
-the message hash in the tree. If the vault is caught in signing two messages with the same nonce, 
+the message hash in the tree. If the vault is caught in signing two different messages with the same nonce, 
 including the case where a signed message was never committed while the tree moved past its nonce with a different 
-commitment, a reporter presenting both signatures can charge 20% penalty from it, with vault being
-transferred in refund-only state (no new obligations, pending disputes still paid out).
+commitment, a valid 9-of-16 sending-pool stamp on one message together with the service signatures on both messages 
+transfers the vault into a non-operating state (no new obligations or deals, the stamped deal and pending disputes still resolved normally).
 
 ### Deal Contract States
 
 Deadline is 6 hours
 
-User submitting request, service signed - quota reserved
+User submitting request, service and sending pool signed, commitment made - quota reserved
 User not paid before deadline - vault claiming no deal - quota released, no fees paid
 User paid before deadline, Service not paid before deadline * 2 - dispute, user pays 0.2% to each pool + 0.1% UI fee (0.5% in total)
 User paid before deadline, Service paid before deadline * 2 - quota released, no dispute, service pays 0.05% to each pool + 0.05% UI fee (0.15% in total)
@@ -139,7 +140,7 @@ Anyone can start a pool, but then to join it, RSN + ERG collateral is required (
  approval from all the current oracle pool participants is needed. Each pool is about 16 operators, with a threshold of 9 datapoints. 
 
 Initial price is 50000 RSN + 500 ERG per oracle position.
-An oracle pool is tracking payment events when a dispute happens.  
+An oracle pool is attesting deal messages before payment and tracking payment events when a dispute happens.  
 
 Known oracle pool designs are delivering numerical datapoints epoch-by-epoch. For Rosen Intents, we need for oracle 
 pool which can deliver datapoints irregularly, maybe multiple at the same time.
@@ -159,7 +160,7 @@ are taken, the pool is formed, and no further changes of operators are possible.
 
 Threshold signatures are not used in oracle pool design. In 2026, threshold signatures in the presence of malicious 
 operators are often insecure (see TSSHOCK attacks against Thorchain, or infrastructure exploits against Chainflip 
-operators). There is no offchain communication in the oracle pool protocol at all.
+operators). There is no inter-operator offchain communication in the oracle pool protocol.
 
 (TODO: unlock operation ?)
 
@@ -171,7 +172,8 @@ Here we specify which interactions are needed for vault deployment and swap proc
 * for a swap, user needs to send request to aggregator service which is then polling swap services. A service is 
 answering with possible executions (eg for 100%, 50%, 20%, 10% of the order size, for big orders). Aggregator is 
 choosing best execution plan and sending a confirmation to a user. Once user confirms, services are asking for signatures. 
-Oracle pools are then getting informed about them and once unconfirmed commitment transactions spending vault boxes reach the mempools, 
+Sending-pool operators then independently sign the deal message if they have not signed a different message for the same vault and nonce. 
+Once the user has collected at least 9 of 16 sending-pool signatures and unconfirmed commitment transactions spending vault boxes reach the mempools, 
 swap can be started (user may send funds). User is asked to store a certificate for the swap, which contains one-time 
 Ergo blockchain private key for a dispute along with other data needed for it
 
@@ -228,7 +230,6 @@ payment deadline for user. Services may introduce defensive policies, eg banning
 linked with non-paying addresses, introducing strict quotas for first-time addresses etc
 
 ### TODOS:
-* would an oracle pool signature on a vault message increase protection against double-spend by the vault?
 
-* how to generate the Ergo backup address and one-time dispute keypair easily in the UI?
+* how to generate the Ergo backup address easily in the UI? We assume that user does not know about Ergo in general case
 * offchain deal negotiation, with onchain commitment and dispute resolution, to avoid blockchain bloat
