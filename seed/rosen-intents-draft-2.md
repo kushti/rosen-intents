@@ -123,7 +123,7 @@ User paid before deadline, Service paid before deadline * 2 - vault claiming dea
 
 ### Deal Contract
 
-Approximate height of deal start is written into a deal box register. After 2 hours the vault owner (key) may start  
+Approximate height of deal start is written into a deal box register, and the deal contract specifies the maximum ERG fee it can pay for dispute creation. After 2 hours the vault owner (key) may start  
 a claim that user is not paid. If no oracle pool report on user's payment happened in 4 more hours, dispute 
 is finished and the box can be merged back with the vault box. If user's payment in sending currency is reported by 
 a required oracle pool, deadline is prolonged for another 6 hours and with no more action the box is going to a user. If 
@@ -146,10 +146,10 @@ Known oracle pool designs are delivering numerical datapoints epoch-by-epoch. Fo
 pool which can deliver datapoints irregularly, maybe multiple at the same time.
 
 For that, we have different oracle pool design here. A pool tracker box initially contains 100,000,000 dispute tokens.
-A dispute can be started (ie dispute box may be created) when a deal box is created, by anyone. A pool box is remembering disputes via (vault id, nonce) -> dealbox_id 
+A dispute can be started (ie dispute box may be created) while a deal box exists, by anyone. The transaction creating the dispute box takes the pool tracker and deal boxes as inputs, recreates the deal box in dispute state with its token, terms and original deal identifier preserved, and pays the dispute-box ERGs from the deal box up to the maximum fixed by its contract. A pool box is remembering disputes via (vault id, nonce) -> dealbox_id 
 insert-only tree. For every dispute, one token is withdrawn into a box with dispute contract. This contract works like one-epoch voting, 
 with deal box ID written into a register to the dispute box. Similarly to ordinary oracle pools, there is oracle voting and collection phase. One
- month after, the dispute box can be merged back with the tracker box, with the token and the ERGs sent back. A dispute 
+ month after, the dispute box can be merged back with the tracker box, with the token and the ERGs sent to the tracker box. A dispute 
 box has also additional path allowing to collect ERGs from it by burning a dispute token after 3 years, to incentivize 
 storage rent (happening every 4 years on Ergo, so the dispute token should be burnt ahead of that to prevent dispute box 
 collection by miners).
