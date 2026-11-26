@@ -37,9 +37,10 @@ development process and roadmap.
 Assume one wants to exchange ETH for BTC. He is visiting aggregator website (or running a local desktop application, 
 or mobile application), connecting wallet (or submitting sending wallet address), providing ETH amount and BTC address, 
 approving swap plan (maybe choosing one of few), and getting BTC. What is different in Rosen Intents experience, 
-is that no KYC can be asked in principle, and no deal can be stopped. If ETH sent but BTC not received, the user 
-just getting rsETH on Ergo blockchain, which can be later sent to Ethereum via a Rosen Bridge or used in Ergo DeFi. 
-So a chance to lost money is negligible (modulo network, conversion and dispute fees).
+is that no KYC can be asked in principle, and no deal can be stopped. If ETH is sent but BTC is not received, the user 
+is just getting the vault's secured asset (rsETH or rsBTC here) on Ergo blockchain, which can later be sent 
+to the corresponding blockchain via a Rosen Bridge or used in Ergo DeFi. So the chance to lose money is negligible  
+(modulo network, conversion and dispute fees).
 
 Under the hood, the deal is secured by collateralized vault, which is provided by a swap service, and two oracle pools. 
 For our example, one pool is watching ETH side, while another is watching BTC. 
@@ -73,12 +74,12 @@ addresses provided by user or not. If service is willing to serve a user, it pro
 and if user agrees, it provides a signature on a message which contains (vault id, nonce, source blockchain, sending address, 
 backup address, source currency, amount for user to send, destination blockchain, receiving address, minimum amount 
 for user to receive, timestamp, oracle pool id for sending event, oracle pool id for receiving event). UI can break a 
-big order into smaller chunks, and for each a swap a message is signed for every chunk. 
+big order into smaller chunks, and a message is signed for every chunk. 
 
 * If user has not received payment, he has a time window to start a dispute (e.g. from 4 to 12 hours since the message is signed). 
 Anyone may open a dispute by presenting the signed message, payout always goes to the backup address from the message, 
 so the opener can not redirect funds. 
-If oracle pools shows during the dispute that user made payment, and service do not, he is getting the sending or receiving amount (whatever currency the vault supports) 
+If the oracle pools show during the dispute that the user made payment and the service did not, the user receives the sending or receiving amount (whatever currency the vault supports) 
 from the vault, paying 0.2% to each pool and 0.1% UI fee (0.5% in total) from the payout; otherwise, the dispute is closed in the favor of swap service. 
 
 * In case of successful payment, the service is paying 0.05% to each pool and 0.05% UI dev fee for default UI, so
@@ -92,7 +93,7 @@ The vault contract has standard paths for topping it up, withdrawing funds (afte
 the contract UTXO has deal tokens (with many, potentially, billions, minted before vault deployment and all locked in the box), and for signed 
 message hash presented (via context extension var of an input), message hash is added into insert-only deal tree (see details on the tree key -> value 
 format below), and a deal process is started in a child UTXO with a deal token and data in registers. Once the deal is reaching a final state, with payment to a user or not, deal UTXO is merged with 
-the vault with deal token necessarily sent back, and quota released in the tracker box.
+the vault with deal token necessarily sent back, and quota released in the vault box.
 
 A vault also tracking its obligations with the same deals tree. Obligations are tracked via messages signed by 
 a swap service committed via a tree containing nonce -> hash message, with last nonce and 
@@ -102,7 +103,7 @@ source currency, amount for user to send, destination blockchain, receiving addr
 timestamp, oracle pool id for sending event, oracle pool id for receiving event), where vault_id is id of unique vault NFT. 
 Nonce here must be always increasing (sequentially), this is enforced by the vault contract, which is also checking that 
 cumulative outstanding amount never exceeds the vault value. On a deal, a swap service is signing both message and (nonce, amount, message hash), 
-the latter serving as equivocation evidence, and a commitment transaction spending the tracker box records 
+the latter serving as equivocation evidence, and a commitment transaction spending the vault box records 
 the message hash in the tree. If the vault is caught in signing two messages with the same nonce, 
 including the case where a signed message was never committed while the tree moved past its nonce with a different 
 commitment, a reporter presenting both signatures can charge 20% penalty from it, with vault being
@@ -121,15 +122,15 @@ User paid before deadline, Service paid before deadline * 2 - vault claiming dea
 
 ### Deal Contract
 
-Approximate height of deal start is written into a dispute box register. After 2 hours the vault owner (key) may start  
+Approximate height of deal start is written into a deal box register. After 2 hours the vault owner (key) may start  
 a claim that user is not paid. If no oracle pool report on user's payment happened in 4 more hours, dispute 
 is finished and the box can be merged back with the vault box. If user's payment in sending currency is reported by 
 a required oracle pool, deadline is prolonged for another 6 hours and with no more action the box is going to a user. If 
-swap service's payment in receiving currency is submitted by a oracle pool (could be different from the first one), the dispute 
+swap service's payment in receiving currency is submitted by an oracle pool (could be different from the first one), the dispute 
 is finishing immediately in favor of swap service and the collateral is going to back into the vault.
 
 After vault withdrawal announced, no new obligations can be committed, and withdrawal can be completed only when 
-all the dispute tokens are back in the vault box and outstanding amount in the tracker is zero, so all the disputes are 
+all the deal tokens are back in the vault box and outstanding amount in the vault box is zero, so all the disputes are 
 finished in much less time than one week.
 
 ## Rosen Oracle Pools
@@ -144,7 +145,7 @@ Known oracle pool designs are delivering numerical datapoints epoch-by-epoch. Fo
 pool which can deliver datapoints irregularly, maybe multiple at the same time.
 
 For that, we have different oracle pool design here. A pool tracker box initially contains 100,000,000 dispute tokens.
-A dispute can be started (ie dispute box may be created) when a deal box created, by anyone. A pool box is remembering disputes via (vault id, nonce) -> dealbox_id 
+A dispute can be started (ie dispute box may be created) when a deal box is created, by anyone. A pool box is remembering disputes via (vault id, nonce) -> dealbox_id 
 insert-only tree. For every dispute, one token is withdrawn into a box with dispute contract. This contract works like one-epoch voting, 
 with deal box ID written into a register to the dispute box. Similarly to ordinary oracle pools, there is oracle voting and collection phase. One
  month after, the dispute box can be merged back with the tracker box, with the token and the ERGs sent back. A dispute 
@@ -162,8 +163,6 @@ operators). There is no offchain communication in the oracle pool protocol at al
 
 (TODO: unlock operation ?)
 
-## Security
-
 ## Offchain
 
 ### Interactions
@@ -172,7 +171,7 @@ Here we specify which interactions are needed for vault deployment and swap proc
 * for a swap, user needs to send request to aggregator service which is then polling swap services. A service is 
 answering with possible executions (eg for 100%, 50%, 20%, 10% of the order size, for big orders). Aggregator is 
 choosing best execution plan and sending a confirmation to a user. Once user confirms, services are asking for signatures. 
-Oracle pools are then getting informed about them and once unconfirmed commitment transactions spending tracker boxes reaching the mempools, 
+Oracle pools are then getting informed about them and once unconfirmed commitment transactions spending vault boxes reach the mempools, 
 swap can be started (user may send funds). User is asked to store a certificate for the swap, which contains one-time 
 Ergo blockchain private key for a dispute along with other data needed for it
 
@@ -192,11 +191,11 @@ Oracle pool liveness is critical for dispute resolution.
 
 Why we consider Rosen Intents as permissionless trading tool? It is run on top of proof-of-work blockchain, with growing 
 number of p2p pooled hashrate via Lithos protocol. All the frontends and other parts will be fully open-sourced under 
-public domain license. Anyone can start an oracle pool on top of. Anyone can run a vault service. 
+public domain license. Anyone can start an oracle pool. Anyone can run a vault service. 
 
 The questions of compliance with requirements of different jurisdictions, religions, political affiliation and so on is 
 left to swap services. They know incoming wallet address in advance (where it is available, private chains may not have 
-it) and free to reject based on that. They can not require KYC though. They do not know metadate (in case of self-hosted 
+it) and free to reject based on that. They can not require KYC though. They do not know metadata (in case of self-hosted 
 UI used and network privacy no one has them).
 
 ## Malicious Swap Services
@@ -204,7 +203,7 @@ UI used and network privacy no one has them).
 Not only a user can be malicious. A swap service may send tainted USDT or BTC. There are two solutions for that:
 * UI can collect user's feedback. New swap service would get testing amounts before being evaluated based on feedback.
   This approach is gameable though.
-* An oracle pool may avoid reporting transfers from addresses above certain AML score as "payments". User then have
+* An oracle pool may avoid reporting transfers from addresses above certain AML score as "payments". User then has
   control over minimal quality of incoming money in the eyes of AML services by choosing pools it can trust.
 
 ## Development
@@ -229,8 +228,7 @@ payment deadline for user. Services may introduce defensive policies, eg banning
 linked with non-paying addresses, introducing strict quotas for first-time addresses etc
 
 ### TODOS:
-* is oracle pools signature on vault message would increase protection against double-spend by the vault?
-* 20% rule is looking handwavvy and could be insecure, recheck 
+* would an oracle pool signature on a vault message increase protection against double-spend by the vault?
 
 * how to generate the Ergo backup address and one-time dispute keypair easily in the UI?
-* (mostly?) offchain deal protocol, to avoid blockchain bloat
+* offchain deal negotiation, with onchain commitment and dispute resolution, to avoid blockchain bloat
