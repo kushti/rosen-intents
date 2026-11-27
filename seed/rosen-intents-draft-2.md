@@ -75,7 +75,7 @@ and if user agrees, it provides a signature on a message which contains (vault i
 backup address, source currency, amount for user to send, destination blockchain, receiving address, minimum amount 
 for user to receive, timestamp, oracle pool id for sending event, oracle pool id for receiving event). UI can break a 
 big order into smaller chunks, and a message is signed for every chunk. Before the user sends funds, at least 9 of 16 operators 
-of the sending oracle pool must also sign the message, thus showing they are ready for the deal. 
+of the vault's attestation oracle pool must also sign the message, thus showing they are ready for the deal and have not signed a different message for the same vault and nonce. 
 
 * If user has not received payment, he has a time window to start a dispute (e.g. from 4 to 12 hours since the message is signed). 
 Anyone may open a dispute by presenting the signed message, payout always goes to the backup address from the message, 
@@ -98,7 +98,8 @@ the vault with deal token necessarily sent back, and quota released in the vault
 
 A vault also tracking its obligations with the same deals tree. Obligations are tracked via messages signed by 
 a swap service committed via a tree containing nonce -> hash message, with last nonce and 
-cumulative outstanding amount stored in registers of the vault box. 
+cumulative outstanding amount stored in registers of the vault box. The vault box also stores an attestation pool NFT id, 
+and this pool attests to nonce uniqueness for every deal involving the vault. 
 Again, the message format is (vault_id, nonce, source blockchain, sending address, backup address, 
 source currency, amount for user to send, destination blockchain, receiving address, minimum amount for user to receive, 
 timestamp, oracle pool id for sending event, oracle pool id for receiving event), where vault_id is id of unique vault NFT. 
@@ -107,14 +108,14 @@ cumulative outstanding amount never exceeds the vault value. On a deal, a swap s
 the latter serving as equivocation evidence, and a commitment transaction spending the vault box records 
 the message hash in the tree. If the vault is caught in signing two different messages with the same nonce, 
 including the case where a signed message was never committed while the tree moved past its nonce with a different 
-commitment, a valid 9-of-16 sending-pool stamp on one message together with the service signatures on both messages 
+commitment, a valid 9-of-16 attestation pool stamp on one message together with the service signatures on both messages 
 transfers the vault into a non-operating state (no new obligations or deals, the stamped deal and pending disputes still resolved normally).
 
 ### Deal Contract States
 
 Deadline is 6 hours
 
-User submitting request, service and sending pool signed, commitment made - quota reserved
+User submitting request, service and attestation pool signed, commitment made - quota reserved
 User not paid before deadline - vault claiming no deal - quota released, no fees paid
 User paid before deadline, Service not paid before deadline * 2 - dispute, user pays 0.2% to each pool + 0.1% UI fee (0.5% in total)
 User paid before deadline, Service paid before deadline * 2 - quota released, no dispute, service pays 0.05% to each pool + 0.05% UI fee (0.15% in total)
@@ -140,7 +141,7 @@ Anyone can start a pool, but then to join it, RSN + ERG collateral is required (
  approval from all the current oracle pool participants is needed. Each pool is about 16 operators, with a threshold of 9 datapoints. 
 
 Initial price is 50000 RSN + 500 ERG per oracle position.
-An oracle pool is attesting deal messages before payment and tracking payment events when a dispute happens.  
+An oracle pool is attesting deal messages for vaults using it as their attestation pool before payment, and tracking payment events when a dispute happens.  
 
 Known oracle pool designs are delivering numerical datapoints epoch-by-epoch. For Rosen Intents, we need for oracle 
 pool which can deliver datapoints irregularly, maybe multiple at the same time.
@@ -172,8 +173,8 @@ Here we specify which interactions are needed for vault deployment and swap proc
 * for a swap, user needs to send request to aggregator service which is then polling swap services. A service is 
 answering with possible executions (eg for 100%, 50%, 20%, 10% of the order size, for big orders). Aggregator is 
 choosing best execution plan and sending a confirmation to a user. Once user confirms, services are asking for signatures. 
-Sending-pool operators then independently sign the deal message if they have not signed a different message for the same vault and nonce. 
-Once the user has collected at least 9 of 16 sending-pool signatures and unconfirmed commitment transactions spending vault boxes reach the mempools, 
+Attestation pool operators then independently sign the deal message if they have not signed a different message for the same vault and nonce. 
+Once the user has collected at least 9 of 16 attestation pool signatures and unconfirmed commitment transactions spending vault boxes reach the mempools, 
 swap can be started (user may send funds). User is asked to store a certificate for the swap, which contains one-time 
 Ergo blockchain private key for a dispute along with other data needed for it
 
@@ -231,5 +232,6 @@ linked with non-paying addresses, introducing strict quotas for first-time addre
 
 ### TODOS:
 
+* should attestation pool being merged with sending or receiving pool ? if not, how is the attestation pool compensated when it is distinct from the sending and receiving pools?
 * how to generate the Ergo backup address easily in the UI? We assume that user does not know about Ergo in general case
 * offchain deal negotiation, with onchain commitment and dispute resolution, to avoid blockchain bloat
