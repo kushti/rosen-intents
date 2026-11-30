@@ -106,7 +106,7 @@ timestamp, oracle pool id for sending event, oracle pool id for receiving event)
 Nonce here must be always increasing (sequentially), this is enforced by the vault contract, which is also checking that 
 cumulative outstanding amount never exceeds the vault value. On a deal, a swap service is signing both message and (nonce, amount, message hash), 
 the latter serving as equivocation evidence, and a commitment transaction spending the vault box records 
-the message hash in the tree. If the vault is caught in signing two different messages with the same nonce, 
+the message hash in the tree. If the vault is caught in signing two different full deal messages in the format above with the same nonce, 
 including the case where a signed message was never committed while the tree moved past its nonce with a different 
 commitment, a valid 9-of-16 attestation pool stamp on one message together with the service signatures on both messages 
 transfers the vault into a non-operating state (no new obligations or deals, the stamped deal and pending disputes still resolved normally).
@@ -224,6 +224,12 @@ Both BTC and DAI are sufficiently censorship resistant options.
 
 ## Additional Notes
 
+### Roadmap
+
+We can start with trusted centralized oracles for Monero, ARRR (Pirate Chain), Firo, and Zano, while implementing vaults, 
+deal and dispute contracts, the UI, and the off-chain flow. Federated oracle pools will follow, with migration 
+performed by deploying new vault contracts rather than modifying existing vaults. 
+
 ### Quota DDoS
 
 An attacker may try to attack services by sending requests and then refusing to pay. This would require for quite short 
@@ -235,3 +241,4 @@ linked with non-paying addresses, introducing strict quotas for first-time addre
 * should attestation pool being merged with sending or receiving pool ? if not, how is the attestation pool compensated when it is distinct from the sending and receiving pools?
 * how to generate the Ergo backup address easily in the UI? We assume that user does not know about Ergo in general case
 * offchain deal negotiation, with onchain commitment and dispute resolution, to avoid blockchain bloat
+* explore a Nostr-based public bulletin board with application-specific events for service and pool advertisements, encrypted negotiations, public deal hashes, attestations, and equivocation evidence, using NIP-44/NIP-59 for encrypted contents and multiple independent relays for availability, following precedents such as NIP-90 data vending machines, NIP-34 git collaboration, and NIP-99 classified listings; relays should help detect conflicting nonces but not replace attestation-pool and Ergo commitment nonce safety
