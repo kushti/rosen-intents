@@ -42,8 +42,8 @@ is just getting the vault's secured asset (rsETH or rsBTC here) on Ergo blockcha
 to the corresponding blockchain via a Rosen Bridge or used in Ergo DeFi. So the chance to lose money is negligible  
 (modulo network, conversion and dispute fees).
 
-Under the hood, the deal is secured by collateralized vault, which is provided by a swap service, and two oracle pools. 
-For our example, one pool is watching ETH side, while another is watching BTC. 
+Under the hood, the deal is secured by collateralized vault, which is provided by a swap service, two payment-reporting oracle pools, 
+and an attestation pool whose role may coincide with either payment pool. For our example, one payment pool is watching ETH side, while another is watching BTC. 
 
 ## Guiding Principles
 
@@ -82,10 +82,10 @@ of the vault's attestation oracle pool must also sign the message, thus showing 
 Anyone may open a dispute by presenting the signed message, payout always goes to the backup address from the message, 
 so the opener can not redirect funds. 
 If the oracle pools show during the dispute that the user made payment and the service did not, the user receives the sending or receiving amount (whatever currency the vault supports) 
-from the vault, paying 0.2% to each pool and 0.1% UI fee (0.5% in total) from the payout; otherwise, the dispute is closed in the favor of swap service. 
+from the vault, paying 0.2% to each payment pool, 0.05% to the attestation pool and 0.1% UI fee (0.55% in total) from the payout; otherwise, the dispute is closed in the favor of swap service. 
 
-* In case of successful payment, the service is paying 0.05% to each pool and 0.05% UI dev fee for default UI, so
-0.15% for all the three parties charged on every transaction. 
+* In case of successful payment, the service is paying 0.05% to each of the sending, receiving and attestation pools and 0.05% UI dev fee for default UI, so
+0.20% for all the four parties charged on every transaction. 
 
 
 
@@ -118,9 +118,9 @@ Deadline is 6 hours
 
 User submitting request, service and attestation pool signed, commitment made - quota reserved
 User not paid before deadline - vault claiming no deal - quota released, no fees paid
-User paid before deadline, Service not paid before deadline * 2 - dispute, user pays 0.2% to each pool + 0.1% UI fee (0.5% in total)
-User paid before deadline, Service paid before deadline * 2 - quota released, no dispute, service pays 0.05% to each pool + 0.05% UI fee (0.15% in total)
-User paid before deadline, Service paid before deadline * 2 - vault claiming deal - service pays 0.05% to each pool + 0.05% UI fee (0.15% in total)
+User paid before deadline, Service not paid before deadline * 2 - dispute, user pays 0.2% to each payment pool + 0.05% to the attestation pool + 0.1% UI fee (0.55% in total)
+User paid before deadline, Service paid before deadline * 2 - quota released, no dispute, service pays 0.05% to each of the three pools + 0.05% UI fee (0.20% in total)
+User paid before deadline, Service paid before deadline * 2 - vault claiming deal - service pays 0.05% to each of the three pools + 0.05% UI fee (0.20% in total)
 
 
 ### Deal Contract
@@ -128,11 +128,11 @@ User paid before deadline, Service paid before deadline * 2 - vault claiming dea
 Approximate height of deal start is written into a deal box register, and the deal contract specifies the maximum ERG fee it can pay for dispute creation. After 2 hours the vault owner (key) may start  
 a claim that user is not paid. If no oracle pool report on user's payment happened in 4 more hours, dispute 
 is finished and the box can be merged back with the vault box. If user's payment in sending currency is reported by 
-a required oracle pool, deadline is prolonged for another 6 hours and with no more action the box is going to a user. If 
-swap service's payment in receiving currency is submitted by an oracle pool (could be different from the first one), the dispute 
-is finishing immediately in favor of swap service and the collateral is going to back into the vault.
+a required oracle pool, the deal moves into the user-paid/service-not-paid state and deadline is prolonged for another 6 hours; 
+with no more action the box is going to a user. If swap service's payment in receiving currency is submitted by an oracle pool 
+(could be different from the first one), the dispute is finishing immediately in favor of swap service and the collateral is going to back into the vault.
 
-After vault withdrawal announced, new obligations can be committed for one day after the announcement height. During this period, 
+After vault withdrawal announced, topping up is not possible, and new obligations can be committed for one day after the announcement height. During this period, 
 anyone holding a valid pool-stamped deal message can register the deal from the current vault state without further service authorization, 
 using the normal nonce, tree, deal-token and quota rules. Withdrawal by vault can be completed only after the one-week delay and when 
 all the deal tokens are back in the vault box and outstanding amount in the vault box is zero, so all the disputes are 
@@ -237,11 +237,12 @@ performed by deploying new vault contracts rather than modifying existing vaults
 
 An attacker may try to attack services by sending requests and then refusing to pay. This would require for quite short 
 payment deadline for user. Services may introduce defensive policies, eg banning non-paying addresses or even addresses 
-linked with non-paying addresses, introducing strict quotas for first-time addresses etc
+linked with non-paying addresses, introducing strict quotas for first-time addresses etc. The user-did-not-pay outcome must remain free, 
+as charging it would let attackers drain vaults through abandoned requests.
 
 ### TODOS:
 
-* should attestation pool being merged with sending or receiving pool ? if not, how is the attestation pool compensated when it is distinct from the sending and receiving pools?
+* should the attestation pool be merged with the sending or receiving pool?
 * how to generate the Ergo backup address easily in the UI? We assume that user does not know about Ergo in general case
 * offchain deal negotiation, with onchain commitment and dispute resolution, to avoid blockchain bloat
 * explore a Nostr-based public bulletin board with application-specific events for service and pool advertisements, encrypted negotiations, public deal hashes, attestations, and equivocation evidence, using NIP-44/NIP-59 for encrypted contents and multiple independent relays for availability, following precedents such as NIP-90 data vending machines, NIP-34 git collaboration, and NIP-99 classified listings; relays should help detect conflicting nonces but not replace attestation-pool and Ergo commitment nonce safety
