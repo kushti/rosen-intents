@@ -72,9 +72,10 @@ address on Ergo, currency (eg USDT) and amount to UI (user interface).
 UI is spreading the data among swap services. Service must decide at this point whether it is willing to work with the 
 addresses provided by user or not. If service is willing to serve a user, it provides a minimum amount user would receive, 
 and if user agrees, it provides a signature on a message which contains (vault id, nonce, source blockchain, sending address, 
-backup address, source currency, amount for user to send, destination blockchain, receiving address, minimum amount 
+service deposit address, backup address, source currency, amount for user to send, destination blockchain, receiving address, minimum amount 
 for user to receive, timestamp, oracle pool id for sending event, oracle pool id for receiving event). UI can break a 
-big order into smaller chunks, and a message is signed for every chunk. Before the user sends funds, at least 9 of 16 operators 
+big order into smaller chunks, and a message is signed for every chunk. Each payment proof must be bound to a single deal, 
+with unique service deposit addresses or payment tags recommended for easier monitoring. Before the user sends funds, at least 9 of 16 operators 
 of the vault's attestation oracle pool must also sign the message, thus showing they are ready for the deal and have not signed a different message for the same vault and nonce. 
 
 * If user has not received payment, he has a time window to start a dispute (e.g. from 4 to 12 hours since the message is signed). 
@@ -100,7 +101,7 @@ A vault also tracking its obligations with the same deals tree. Obligations are 
 a swap service committed via a tree containing nonce -> hash message, with last nonce and 
 cumulative outstanding amount stored in registers of the vault box. The vault box also stores an attestation pool NFT id, 
 and this pool attests to nonce uniqueness for every deal involving the vault. 
-Again, the message format is (vault_id, nonce, source blockchain, sending address, backup address, 
+Again, the message format is (vault_id, nonce, source blockchain, sending address, service deposit address, backup address, 
 source currency, amount for user to send, destination blockchain, receiving address, minimum amount for user to receive, 
 timestamp, oracle pool id for sending event, oracle pool id for receiving event), where vault_id is id of unique vault NFT. 
 Nonce here must be always increasing (sequentially), this is enforced by the vault contract, which is also checking that 
@@ -131,7 +132,9 @@ a required oracle pool, deadline is prolonged for another 6 hours and with no mo
 swap service's payment in receiving currency is submitted by an oracle pool (could be different from the first one), the dispute 
 is finishing immediately in favor of swap service and the collateral is going to back into the vault.
 
-After vault withdrawal announced, no new obligations can be committed, and withdrawal can be completed only when 
+After vault withdrawal announced, new obligations can be committed for one day after the announcement height. During this period, 
+anyone holding a valid pool-stamped deal message can register the deal from the current vault state without further service authorization, 
+using the normal nonce, tree, deal-token and quota rules. Withdrawal by vault can be completed only after the one-week delay and when 
 all the deal tokens are back in the vault box and outstanding amount in the vault box is zero, so all the disputes are 
 finished in much less time than one week.
 
