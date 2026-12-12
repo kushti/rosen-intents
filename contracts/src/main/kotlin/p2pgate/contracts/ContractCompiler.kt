@@ -62,4 +62,18 @@ object ContractCompiler {
         constants: Map<String, ConstValue> = emptyMap(),
         networkPrefix: Byte = ContractParams.NETWORK_PREFIX_MAINNET,
     ): ErgoTree = compile(loadSource(name), constants, networkPrefix)
+
+    fun compileV6(
+        source: String,
+        constants: Map<String, ConstValue> = emptyMap(),
+        networkPrefix: Byte = ContractParams.NETWORK_PREFIX_MAINNET,
+    ): ErgoTree = CompilerBridge.compileAsV6(
+        compilerFor(networkPrefix), CompilerBridge.emptyEnv(), substitute(source, constants),
+    )
+
+    fun compileResourceV6(
+        name: String,
+        constants: Map<String, ConstValue> = emptyMap(),
+        networkPrefix: Byte = ContractParams.NETWORK_PREFIX_MAINNET,
+    ): ErgoTree = compileV6(loadSource(name), constants, networkPrefix)
 }

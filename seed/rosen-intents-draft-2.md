@@ -75,7 +75,7 @@ and if user agrees, it provides a signature on a message which contains (vault i
 service deposit address, backup address, source currency, amount for user to send, destination blockchain, receiving address, minimum amount 
 for user to receive, timestamp, oracle pool id for sending event, oracle pool id for receiving event). UI can break a 
 big order into smaller chunks, and a message is signed for every chunk. Each payment proof must be bound to a single deal, 
-with unique service deposit addresses or payment tags recommended for easier monitoring. Before the user sends funds, at least 9 of 16 operators 
+with unique service deposit addresses or payment tags recommended for easier monitoring. Before the user sends funds, at least 5 of 8 operators
 of the vault's attestation oracle pool must also sign the message, thus showing they are ready for the deal and have not signed a different message for the same vault and nonce. 
 
 * If user has not received payment, he has a time window to start a dispute (e.g. from 4 to 12 hours since the message is signed). 
@@ -109,7 +109,7 @@ cumulative outstanding amount never exceeds the vault value. On a deal, a swap s
 the latter serving as equivocation evidence, and a commitment transaction spending the vault box records 
 the message hash in the tree. If the vault is caught in signing two different full deal messages in the format above with the same nonce, 
 including the case where a signed message was never committed while the tree moved past its nonce with a different 
-commitment, a valid 9-of-16 attestation pool stamp on one message together with the service signatures on both messages 
+commitment, a valid 5-of-8 attestation pool stamp on one message together with the service signatures on both messages
 transfers the vault into a non-operating state (no new obligations or deals, the stamped deal and pending disputes still resolved normally).
 
 ### Deal Contract States
@@ -141,7 +141,7 @@ finished in much less time than one week.
 ## Rosen Oracle Pools
 
 Anyone can start a pool, but then to join it, RSN + ERG collateral is required (in future, slashing can be implemented), and also 
- approval from all the current oracle pool participants is needed. Each pool is about 16 operators, with a threshold of 9 datapoints. 
+ approval from all the current oracle pool participants is needed. Each pool is about 8 operators, with a threshold of 5 datapoints.
 
 Initial price is 50000 RSN + 500 ERG per oracle position.
 An oracle pool is attesting deal messages for vaults using it as their attestation pool before payment, and tracking payment events when a dispute happens.  
@@ -158,8 +158,8 @@ box has also additional path allowing to collect ERGs from it by burning a dispu
 storage rent (happening every 4 years on Ergo, so the dispute token should be burnt ahead of that to prevent dispute box 
 collection by miners).
 
-A pool tracker also initially contains 16 oracle operators token. To get a token, one needs to start a voting, 
-get approval from all other operators, and then lock 50000 RSN + 500 ERG to get oracle operator token. Once 16 positions 
+A pool tracker also initially contains 8 oracle operators token. To get a token, one needs to start a voting,
+get approval from all other operators, and then lock 50000 RSN + 500 ERG to get oracle operator token. Once 8 positions
 are taken, the pool is formed, and no further changes of operators are possible.
 
 Threshold signatures are not used in oracle pool design. In 2026, threshold signatures in the presence of malicious 
@@ -177,7 +177,7 @@ Here we specify which interactions are needed for vault deployment and swap proc
 answering with possible executions (eg for 100%, 50%, 20%, 10% of the order size, for big orders). Aggregator is 
 choosing best execution plan and sending a confirmation to a user. Once user confirms, services are asking for signatures. 
 Attestation pool operators then independently sign the deal message if they have not signed a different message for the same vault and nonce. 
-Once the user has collected at least 9 of 16 attestation pool signatures and unconfirmed commitment transactions spending vault boxes reach the mempools, 
+Once the user has collected at least 5 of 8 attestation pool signatures and unconfirmed commitment transactions spending vault boxes reach the mempools,
 swap can be started (user may send funds). User is asked to store a certificate for the swap, which contains one-time 
 Ergo blockchain private key for a dispute along with other data needed for it
 

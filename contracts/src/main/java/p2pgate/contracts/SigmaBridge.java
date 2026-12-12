@@ -44,7 +44,7 @@ public final class SigmaBridge {
     }
 
     public static <T> sigma.Coll<T> collOf(List<T> items, sigma.data.RType<T> rtype) {
-        sigma.CollBuilder b = collFrom(new byte[0]).builder();
+        sigma.CollBuilder b = new sigma.data.CollOverArrayBuilder();
         return b.fromItems(indexedSeq(items), rtype);
     }
 
@@ -79,6 +79,75 @@ public final class SigmaBridge {
 
     public static sigma.ast.EvaluatedValue<? extends sigma.ast.SType> geConst(sigma.GroupElement ge) {
         return sigma.ast.GroupElementConstant.apply(ge);
+    }
+
+    public static sigma.ast.EvaluatedValue<? extends sigma.ast.SType> avlConst(sigma.AvlTree tree) {
+        return sigma.ast.AvlTreeConstant$.MODULE$.apply(tree);
+    }
+
+    public static <T> sigma.ast.EvaluatedValue<? extends sigma.ast.SType> collConst(
+            List<T> items, sigma.data.RType<T> rtype, sigma.ast.SType elementType) {
+        return sigma.ast.CollectionConstant$.MODULE$.apply((sigma.Coll<Object>) collOf(items, rtype), elementType);
+    }
+
+    public static sigma.ast.EvaluatedValue<? extends sigma.ast.SType> longCollConst(List<Long> items) {
+        return collConst(items, org.ergoplatform.sdk.JavaHelpers$.MODULE$.JLongRType(), sigma.ast.SLong$.MODULE$);
+    }
+
+    public static sigma.ast.EvaluatedValue<? extends sigma.ast.SType> bytesCollConst(List<byte[]> items) {
+        List<sigma.Coll<Object>> collItems = items.stream()
+                .map(SigmaBridge::collFrom)
+                .collect(java.util.stream.Collectors.toList());
+        return collConst(collItems, (sigma.data.RType) org.ergoplatform.sdk.JavaHelpers$.MODULE$.TokenIdRType(), sigma.ast.SCollection$.MODULE$.apply(sigma.ast.SByte$.MODULE$));
+    }
+
+    public static final class AvlInsertHelper {
+        private final sigma.AvlTree tree;
+        private final scorex.crypto.authds.avltree.batch.BatchAVLProver prover;
+
+        AvlInsertHelper(sigma.AvlTree tree, scorex.crypto.authds.avltree.batch.BatchAVLProver prover) {
+            this.tree = tree;
+            this.prover = prover;
+        }
+
+        public sigma.AvlTree tree() {
+            return tree;
+        }
+
+        public void insert(byte[] key, byte[] value) {
+            prover.performOneOperation(new scorex.crypto.authds.avltree.batch.Insert(key, value));
+        }
+
+        public void lookup(byte[] key) {
+            prover.performOneOperation(new scorex.crypto.authds.avltree.batch.Lookup(key));
+        }
+
+        public byte[] proof() {
+            return prover.generateProof();
+        }
+
+        public byte[] digest() {
+            return prover.digest();
+        }
+    }
+
+    public static AvlInsertHelper avlEmptyInsertOnly() {
+        return avlEmptyInsertOnly(8, scala.Option.empty());
+    }
+
+    public static AvlInsertHelper avlEmptyInsertOnly(int keyLength, int valueLength) {
+        return avlEmptyInsertOnly(keyLength, scala.Option.apply(valueLength));
+    }
+
+    public static AvlInsertHelper avlEmptyInsertOnly(int keyLength, scala.Option<Object> valueLength) {
+        scorex.crypto.authds.avltree.batch.BatchAVLProver prover =
+                new scorex.crypto.authds.avltree.batch.BatchAVLProver(
+                        keyLength, valueLength, scala.Option.empty(), false,
+                        scorex.crypto.hash.Blake2b256$.MODULE$);
+        sigma.AvlTree tree = new sigma.data.CAvlTree(new sigma.data.AvlTreeData(
+                collFrom(prover.digest()), sigma.data.AvlTreeFlags.InsertOnly(), keyLength,
+                valueLength));
+        return new AvlInsertHelper(tree, prover);
     }
 
     /** Byte constant for the FUNDED box's context-var-0 action code. */
@@ -131,6 +200,36 @@ public final class SigmaBridge {
             sigma.Coll<scala.Tuple2<sigma.Coll<Object>, Object>> tokens,
             scala.collection.Map<org.ergoplatform.ErgoBox.NonMandatoryRegisterId, sigma.ast.EvaluatedValue<? extends sigma.ast.SType>> regs) {
         return new org.ergoplatform.ErgoBoxCandidate(value, tree, creationHeight, tokens, regs);
+    }
+
+    public static scorex.crypto.authds.avltree.batch.BatchAVLVerifier avlVerifier(
+            byte[] digest, byte[] proof, int keyLength, int valueLength) {
+        return new scorex.crypto.authds.avltree.batch.BatchAVLVerifier(
+                digest, proof, keyLength,
+                valueLength < 0 ? scala.Option.empty() : scala.Option.apply(valueLength),
+                scala.Option.empty(), scala.Option.empty(), scorex.crypto.hash.Blake2b256$.MODULE$);
+    }
+
+    public static boolean avlInsert(
+            scorex.crypto.authds.avltree.batch.BatchAVLVerifier verifier, byte[] key, byte[] value) {
+        return verifier.performOneOperation(
+                new scorex.crypto.authds.avltree.batch.Insert(key, value)).isSuccess();
+    }
+
+    public static byte[] avlLookup(
+            scorex.crypto.authds.avltree.batch.BatchAVLVerifier verifier, byte[] key) {
+        scala.util.Try<scala.Option<byte[]>> result = verifier.performOneOperation(
+                new scorex.crypto.authds.avltree.batch.Lookup(key));
+        return result.isSuccess() && result.get().isDefined() ? result.get().get() : null;
+    }
+
+    public static byte[] avlDigest(sigma.AvlTree tree) {
+        return org.ergoplatform.sdk.JavaHelpers$.MODULE$.getStateDigest(tree);
+    }
+
+    public static byte[] avlVerifierDigest(
+            scorex.crypto.authds.avltree.batch.BatchAVLVerifier verifier) {
+        return (byte[]) verifier.digest().get();
     }
 
     public static sigma.ast.ErgoTree p2pkTree(sigma.data.ProveDlog pk) {

@@ -14,15 +14,14 @@ private fun <A, B> t(a: A, b: B): Tuple2<A, B> = Tuple2.apply(a, b)
 /**
  * Test fixture for the vendored `oracle.es`: a fresh oracle keypair, the
  * compiled oracle tree, the oracle singleton box, and the prove/verify
- * driver. (Trimmed from the earlier `VaultFixture` port on 2026-10-25 when
- * the p2p vault contracts were removed from this repo — they are not needed
- * for the Monero oracle.)
+ * driver.
  *
  * The NFT id derives from the fixture's random oracle key (salted by
  * [idSalt]), so two fixture instances are two independent oracle deployments.
  */
 class OracleFixture(
     idSalt: Byte = 0,
+    private val activatedVersion: Byte = ACTIVATED_VERSION,
 ) {
 
     // --- keys (compressed secp256k1 points go into the script constants) ---
@@ -90,7 +89,7 @@ class OracleFixture(
         val ctx = SigmaBridge.contextWithPreHeader(
             preHeader,
             SigmaBridge.indexedSeq(inputs), SigmaBridge.indexedSeq(dataInputs),
-            tx, 0, SigmaBridge.contextExtension(vars), ACTIVATED_VERSION,
+            tx, extIndex, SigmaBridge.contextExtension(vars), activatedVersion,
         )
         val msg = tx.messageToSign()
         // A spend whose script throws during reduction (e.g. a missing context
