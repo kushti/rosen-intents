@@ -1,30 +1,30 @@
-// This box: Rosen operator permit. P0 votes after formation; P1 exits before
-// formation.
+// This box: Rosen operator permit. Vote is available after formation; Exit is
+// available before formation.
 //
 // TOKENS
 //   tokens(0): one operator token registered in tracker R9(0).
 //   tokens(1): exactly operatorRsnStake RSN; paid to the owner on exit.
-//   Permit ERG and tokens are preserved on P0. P1 pays all ERG/RSN to the owner;
+//   Permit ERG and tokens are preserved on Vote. Exit pays all ERG/RSN to the owner;
 //     OperatorExit returns the operator token to the tracker.
 //
 // REGISTERS
 //   R4: 33-byte owner key, checked against tracker R4(R6) and used for signature.
 //   R5: pool NFT id.
 //   R6: operator index 0..7.
-//   R7: creation height, preserved on P0 and otherwise unused.
+//   R7: creation height, preserved on Vote and otherwise unused.
 //   Tracker R4=operator keys, R6=pool parameters, R8=RSN id,
 //     R9=[operatorTokenId,disputeTokenId]. Dispute R7(0)=pool NFT and
 //     tokens(0)=dispute token identified by tracker R9(1).
 //
-// P0 VOTE (code 0)
+// VOTE (code 0)
 //   Inputs: 0 pending dispute; 1 this permit.
 //   Data-input 0: formed pool tracker identified by permit R5.
-//   Outputs: var 0 low digit recreated permit; R0 selects the recreated dispute.
+//   Outputs: var 0 low digit recreated permit; the dispute's Vote action selects the recreated dispute.
 //     Permit value, tokens, script, and R4-R7 are preserved exactly.
-//   Context vars: 0=actionCode*10+permitOutputIndex. R0 additionally uses its
+//   Context vars: 0=actionCode*10+permitOutputIndex. The dispute's Vote action additionally uses its
 //     vars 1=vote slot and 2=eventDigest; they are not read by this script.
 //
-// P1 EXIT (code 1)
+// EXIT (code 1)
 //   Inputs: 0 pre-formation tracker; 1 this permit; 2 OperatorExit action box
 //     (validated by that action, not read directly here).
 //   Data-inputs: none.
@@ -36,22 +36,22 @@
 {
   val ownerKey = SELF.R4[Coll[Byte]].get
   val poolNft = SELF.R5[Coll[Byte]].get
-  val index = SELF.R6[Long].get.toInt
-  val v = getVar[Byte](0).get
-  val action = v / 10
+  val operatorIndex = SELF.R6[Long].get.toInt
+  val actionSelector = getVar[Byte](0).get
+  val action = actionSelector / 10
 
   if (action == 0) {
-    // P0: The registered owner signs one vote and preserves the permit exactly.
+    // Vote: The registered owner signs one vote and preserves the permit exactly.
     val dispute = INPUTS(0)
     val tracker = CONTEXT.dataInputs(0)
-    val permitOut = OUTPUTS(v % 10)
+    val permitOut = OUTPUTS(actionSelector % 10)
     val counterpartsValid =
       INPUTS(1).id == SELF.id &&
       blake2b256(dispute.propositionBytes) == %%DISPUTE_SCRIPT_HASH%% &&
       tracker.tokens(0)._1 == poolNft && tracker.R6[Coll[Long]].get(0) == 8L &&
       dispute.R7[Coll[Coll[Byte]]].get(0) == poolNft &&
       dispute.tokens(0)._1 == tracker.R9[Coll[Coll[Byte]]].get(1) &&
-      tracker.R4[Coll[Coll[Byte]]].get(index) == ownerKey
+      tracker.R4[Coll[Coll[Byte]]].get(operatorIndex) == ownerKey
     val selfPreserved =
       permitOut.propositionBytes == SELF.propositionBytes &&
       permitOut.value == SELF.value && permitOut.tokens == SELF.tokens &&
@@ -61,7 +61,7 @@
       permitOut.R7[Long].get == SELF.R7[Long].get
     sigmaProp(counterpartsValid && selfPreserved && proveDlog(decodePoint(ownerKey)))
   } else if (action == 1) {
-    // P1: Before formation, destroy the permit and pay only its RSN collateral to
+    // Exit: Before formation, destroy the permit and pay only its RSN collateral to
     // the owner; OperatorExit returns the operator token and updates the tracker.
     val tracker = INPUTS(0)
     val ownerOut = OUTPUTS(getVar[Byte](3).get)
@@ -69,7 +69,7 @@
     val counterpartsValid =
       INPUTS(1).id == SELF.id &&
       tracker.tokens(0)._1 == poolNft && trackerParams(0) < 8L &&
-      tracker.R4[Coll[Coll[Byte]]].get(index) == ownerKey
+      tracker.R4[Coll[Coll[Byte]]].get(operatorIndex) == ownerKey
     val ownerValid =
       ownerOut.propositionBytes == proveDlog(decodePoint(ownerKey)).propBytes &&
       ownerOut.value == SELF.value && ownerOut.tokens == Coll((tracker.R8[Coll[Byte]].get, SELF.tokens(1)._2))

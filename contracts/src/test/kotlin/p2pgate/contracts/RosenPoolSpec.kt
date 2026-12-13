@@ -203,10 +203,16 @@ class RosenPoolSpec {
         val changed = env.trackerCandidate(tracker.value() + 1L, env.operatorKeys(8), 8, 99L, 0L, env.avl)
         val changedOutputs = listOf(changed, env.topupOut())
         assertFalse(env.verifyTopup(inputs, changedOutputs, topupVars))
+
+        val modifiedAction = SigmaBridge.candidate(
+            env.topupBox.value() - 1L, env.topupBox.ergoTree(), env.topupBox.creationHeight(),
+            env.topupBox.additionalTokens(), env.topupBox.additionalRegisters(),
+        )
+        assertFalse(env.verifyPool(tracker, inputs, listOf(valid, modifiedAction), vars))
     }
 
     @Test
-    fun `P0 and R0 accept one signed vote and reject replay`() {
+    fun `Vote accepts one signed vote and rejects replay`() {
         val env = PoolEnvironment()
         val tracker = env.tracker()
         val permit = env.permit(0)
@@ -238,7 +244,7 @@ class RosenPoolSpec {
     }
 
     @Test
-    fun `R1 requires five matching votes`() {
+    fun `FinalizePaid requires five matching votes`() {
         val env = PoolEnvironment()
         val digest = ByteArray(32) { 42 }
         val votes = (0..4).map { digest } + listOf(ByteArray(0), ByteArray(0), ByteArray(0))
@@ -251,7 +257,7 @@ class RosenPoolSpec {
     }
 
     @Test
-    fun `R2 finalizes without quorum only after the deadline`() {
+    fun `FinalizeNotPaid finalizes without quorum only after the deadline`() {
         val env = PoolEnvironment()
         val dispute = env.dispute()
         val output = env.disputeCandidate(dispute, result = 2L, finalHeight = 1181L)
@@ -265,7 +271,7 @@ class RosenPoolSpec {
     }
 
     @Test
-    fun `R4 burns only after the delay and rejects token preservation`() {
+    fun `Burn requires the delay and rejects token preservation`() {
         val env = PoolEnvironment()
         val dispute = env.dispute()
         val output = SigmaBridge.candidate(1_000_000L, env.driver.oracleTree, 1181, SigmaBridge.emptyTokens(), SigmaBridge.emptyRegs())

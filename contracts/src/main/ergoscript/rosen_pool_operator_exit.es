@@ -18,24 +18,17 @@
 // TRANSACTIONS
 //   Inputs: 0 pre-formation tracker; 1 permit; 2 this action.
 //   Data-inputs: none. Every current operator, including the owner, signs.
-//   Outputs: var 0 low digit recreated action; var 3 owner collateral output;
-//     var 12 recreated tracker. Owner output has all permit ERG and only its RSN.
-//   Context vars: 0=actionCode*10+actionOutputIndex; 3=owner output;
+//   Outputs: var 3 owner collateral output; var 12 recreated tracker. The core
+//     preserves the action box. Owner output has all permit ERG and only its RSN.
+//   Context vars: 0=actionCode*10+selfOutputIndex (not read here); 3=owner output;
 //     12=tracker output. No other context vars are read.
 {
-  val v = getVar[Byte](0).get
-  val action = v / 10
-  val operatorExit = 3
-  val actionOut = OUTPUTS(v % 10)
-  val actionPreserved =
-    action == operatorExit && INPUTS(2).id == SELF.id &&
-    actionOut.propositionBytes == SELF.propositionBytes &&
-    actionOut.value >= SELF.value && actionOut.tokens == SELF.tokens
+  val actionInputValid = INPUTS(2).id == SELF.id
 
   val tracker = INPUTS(0)
   val permit = INPUTS(1)
   val ownerKey = permit.R4[Coll[Byte]].get
-  val index = permit.R6[Long].get.toInt
+  val operatorIndex = permit.R6[Long].get.toInt
   val ownerOut = OUTPUTS(getVar[Byte](3).get)
   val poolNft = tracker.tokens(0)._1
   val operatorTokenId = tracker.tokens(2)._1
@@ -52,7 +45,7 @@
   val permitValid =
     blake2b256(tracker.propositionBytes) == %%TRACKER_SCRIPT_HASH%% &&
     blake2b256(permit.propositionBytes) == %%PERMIT_SCRIPT_HASH%% &&
-    permit.R5[Coll[Byte]].get == poolNft && keys(index) == ownerKey &&
+    permit.R5[Coll[Byte]].get == poolNft && keys(operatorIndex) == ownerKey &&
     permit.tokens == Coll((operatorTokenId, 1L), (rsnTokenId, operatorRsnStake)) &&
     permit.value == requiredPermitValue
 
@@ -62,7 +55,7 @@
     trackerOut.propositionBytes == tracker.propositionBytes &&
     trackerOut.value == tracker.value &&
     trackerOut.tokens == tracker.tokens.updated(2, (operatorTokenId, tracker.tokens(2)._2 + 1L)) &&
-    trackerOut.R4[Coll[Coll[Byte]]].get == keys.updated(index, Coll[Byte]()) &&
+    trackerOut.R4[Coll[Coll[Byte]]].get == keys.updated(operatorIndex, Coll[Byte]()) &&
     trackerOut.R5[AvlTree].get == tracker.R5[AvlTree].get &&
     trackerOut.R6[Coll[Long]].get == params.updated(0, formedCount - 1L) &&
     trackerOut.R7[Coll[Byte]].get == tracker.R7[Coll[Byte]].get &&
@@ -80,6 +73,6 @@
     approved && proveDlog(decodePoint(key))
   })
 
-  sigmaProp(actionPreserved && formedCount < 8L && permitValid && trackerValid && ownerValid) &&
+  sigmaProp(actionInputValid && formedCount < 8L && permitValid && trackerValid && ownerValid) &&
   operatorsApproved
 }

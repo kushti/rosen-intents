@@ -14,17 +14,10 @@
 // TRANSACTIONS
 //   Inputs: 0 tracker; 2 this action. Additional ERG may come from any input.
 //   Data-inputs: none. This action is permissionless.
-//   Outputs: var 0 low digit recreated action; var 12 recreated tracker.
-//   Context vars: 0=actionCode*10+actionOutputIndex; 12=tracker output.
+//   Outputs: var 12 recreated tracker. The core preserves the action box.
+//   Context vars: 0=actionCode*10+selfOutputIndex (not read here); 12=tracker output.
 {
-  val v = getVar[Byte](0).get
-  val action = v / 10
-  val topUp = 4
-  val actionOut = OUTPUTS(v % 10)
-  val actionPreserved =
-    action == topUp && INPUTS(2).id == SELF.id &&
-    actionOut.propositionBytes == SELF.propositionBytes &&
-    actionOut.value >= SELF.value && actionOut.tokens == SELF.tokens
+  val actionInputValid = INPUTS(2).id == SELF.id
 
   val tracker = INPUTS(0)
   val trackerOut = OUTPUTS(getVar[Byte](12).get)
@@ -40,5 +33,5 @@
     trackerOut.R8[Coll[Byte]].get == tracker.R8[Coll[Byte]].get &&
     trackerOut.R9[Coll[Coll[Byte]]].get == tracker.R9[Coll[Coll[Byte]]].get
 
-  sigmaProp(actionPreserved && trackerValid)
+  sigmaProp(actionInputValid && trackerValid)
 }

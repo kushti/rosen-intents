@@ -18,10 +18,10 @@
 //     commitHeight,status,serviceDeadline,maxDisputeNanoErg,flags], R8=origin.
 //   Tracker R4=operator keys, R5=dispute AVL tree, R6=pool parameters,
 //     R7=pool fee recipient hash, R8=RSN id, R9=[operatorTokenId,disputeTokenId].
-//     All registers are preserved when the destination tracker is recreated.
+//     The dispute script preserves all registers when recreating the destination tracker.
 //   Dispute R4=origin, R5=vaultId||nonce, R6=[createdHeight,votingDeadline,kind,
-//     result,finalHeight], R7=[destinationPoolId,dealId]. R8 votes and R9 event
-//     digest are not read by this action.
+//     result,finalHeight], R7=[destinationPoolId,dealId]. This action reads only
+//     the dispute template and finalHeight.
 //
 // TRANSACTIONS
 //   Inputs: 0 vault; 1 deal; 2 this action. If the destination flag is set, add
@@ -30,21 +30,14 @@
 //     dispute; otherwise source and any distinct attestation tracker. Roles
 //     sharing a pool id reuse one tracker. Destination is an input in dispute
 //     form and is not duplicated as a data-input.
-//   Outputs: var 0 low digit recreated action; var 1 vault; vars 2/3/4 source,
-//     destination, attestation pool fees; var 5 UI fee; var 6 backup payout;
-//     var 11 recreated destination tracker when a dispute is consumed.
-//   Context vars: 0=actionCode*10+actionOutputIndex; 1=vault output; 2-5=pool
-//     and UI fee outputs as above; 6=backup output; 11=tracker output (dispute
-//     form only). No report-signature vars are read by this action.
+//   Outputs: var 1 vault; vars 2/3/4 source, destination, attestation pool fees;
+//     var 5 UI fee; var 6 backup payout. The core preserves the action box, and
+//     the dispute script validates destination tracker recreation.
+//   Context vars: 0=actionCode*10+selfOutputIndex (not read here); 1=vault output;
+//     2-5=pool and UI fee outputs as above; 6=backup output. No report-signature
+//     vars are read by this action.
 {
-  val v = getVar[Byte](0).get
-  val action = v / 10
-  val userPayout = 4
-  val actionOut = OUTPUTS(v % 10)
-  val actionPreserved =
-    action == userPayout && INPUTS(2).id == SELF.id &&
-    actionOut.propositionBytes == SELF.propositionBytes &&
-    actionOut.value >= SELF.value && actionOut.tokens == SELF.tokens
+  val actionInputValid = INPUTS(2).id == SELF.id
 
   val trackerValid = { (tracker: Box) =>
     val keys = tracker.R4[Coll[Coll[Byte]]].get
@@ -54,7 +47,6 @@
   }
 
   val deal = INPUTS(1)
-  val dealId = deal.R4[Coll[Byte]].get
   val dealRefs = deal.R6[Coll[Coll[Byte]]].get
   val dealNumbers = deal.R7[Coll[Long]].get
   val payoutAmount = dealNumbers(1)
@@ -86,8 +78,6 @@
   } else {
     CONTEXT.dataInputs(1)
   }
-  val destinationDispute = if (disputePresent) INPUTS(4) else deal
-  val destinationTrackerOut = if (disputePresent) OUTPUTS(getVar[Byte](11).get) else deal
   val sourcePoolId = dealRefs(1)
   val destinationPoolId = dealRefs(2)
   val attestationPoolId = dealRefs(3)
@@ -106,27 +96,12 @@
     attestationTracker.tokens(0)._1 == attestationPoolId &&
     Coll(sourceTracker, destinationTracker, attestationTracker).forall(trackerValid)
 
-  // With a destination dispute, require kind-1 NOT_PAID, nonzero finalHeight,
-  // matching origin/vault/nonce/pool/deal, and atomic token/ERG return.
+  // The dispute script authenticates the NOT_PAID report, deal relation, and refund.
   val disputeValid = if (disputePresent) {
-    val trackerTokens = destinationTracker.tokens
-    val trackerTokenIds = destinationTracker.R9[Coll[Coll[Byte]]].get
+    val destinationDispute = INPUTS(4)
     val disputeNumbers = destinationDispute.R6[Coll[Long]].get
     blake2b256(destinationDispute.propositionBytes) == %%DISPUTE_SCRIPT_HASH%% &&
-    destinationDispute.tokens(0)._1 == trackerTokenIds(1) &&
-    destinationDispute.R4[Coll[Byte]].get == deal.R8[Coll[Byte]].get &&
-    destinationDispute.R5[Coll[Byte]].get == vaultNftId ++ longToByteArray(dealNumbers(0)) &&
-    disputeNumbers(2) == 1L && disputeNumbers(3) == 2L && disputeNumbers(4) > 0L &&
-    destinationDispute.R7[Coll[Coll[Byte]]].get == Coll(destinationPoolId, dealId) &&
-    destinationTrackerOut.propositionBytes == destinationTracker.propositionBytes &&
-    destinationTrackerOut.value == destinationTracker.value + destinationDispute.value &&
-    destinationTrackerOut.tokens == trackerTokens.updated(1, (trackerTokens(1)._1, trackerTokens(1)._2 + 1L)) &&
-    destinationTrackerOut.R4[Coll[Coll[Byte]]].get == destinationTracker.R4[Coll[Coll[Byte]]].get &&
-    destinationTrackerOut.R5[AvlTree].get == destinationTracker.R5[AvlTree].get &&
-    destinationTrackerOut.R6[Coll[Long]].get == destinationTracker.R6[Coll[Long]].get &&
-    destinationTrackerOut.R7[Coll[Byte]].get == destinationTracker.R7[Coll[Byte]].get &&
-    destinationTrackerOut.R8[Coll[Byte]].get == destinationTracker.R8[Coll[Byte]].get &&
-    destinationTrackerOut.R9[Coll[Coll[Byte]]].get == trackerTokenIds
+    disputeNumbers(4) > 0L
   } else {
     true
   }
@@ -154,11 +129,12 @@
   val feeAmounts = Coll(poolFee, poolFee, attestationFee, uiFee, backupAmount)
 
   // Every pool/UI/backup output has exact minimum ERG, recipient hash, and amount.
-  val feesValid = Coll(0, 1, 2, 3, 4).forall({ (i: Int) =>
-    val out = feeOutputs(i)
-    out.value == %%FEE_OUTPUT_NANOERG%% &&
-    blake2b256(out.propositionBytes) == feeRecipients(i) &&
-    out.tokens == Coll((collateralTokenId, feeAmounts(i)))
+  val feePositions = Coll(0, 1, 2, 3, 4)
+  val feesValid = feePositions.forall({ (feeIndex: Int) =>
+    val feeOutput = feeOutputs(feeIndex)
+    feeOutput.value == %%FEE_OUTPUT_NANOERG%% &&
+    blake2b256(feeOutput.propositionBytes) == feeRecipients(feeIndex) &&
+    feeOutput.tokens == Coll((collateralTokenId, feeAmounts(feeIndex)))
   })
 
   // Preserve vault collateral, return the deal token and remaining deal ERG,
@@ -179,7 +155,7 @@
 
   // Require USER_PAID, an expired deadline, safe fee arithmetic, and all transitions.
   sigmaProp(
-    actionPreserved && counterpartsValid &&
+    actionInputValid && counterpartsValid &&
     dealNumbers(3) == 1L && HEIGHT > dealNumbers(4) &&
     vaultOutstanding >= payoutAmount && trackersValid && disputeValid && feesValid && vaultOutValid
   )

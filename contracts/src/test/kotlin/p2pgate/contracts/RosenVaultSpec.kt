@@ -323,6 +323,31 @@ class RosenVaultSpec {
         assertFalse(fx.verify(outputs = outputs))
     }
 
+    @Test
+    fun `deal core rejects modified action recreation`() {
+        val fx = RosenMergeFixture(action = 2)
+        val original = fx.outputs()
+        val action = original.last()
+
+        val wrongScript = original.toMutableList()
+        wrongScript[wrongScript.lastIndex] = SigmaBridge.candidate(
+            action.value(), original[0].ergoTree(), action.creationHeight(),
+            action.additionalTokens(), action.additionalRegisters(),
+        )
+        assertFalse(fx.verify(outputs = wrongScript))
+
+        val reducedErg = original.toMutableList()
+        reducedErg[reducedErg.lastIndex] = SigmaBridge.candidate(
+            action.value() - 1L, action.ergoTree(), action.creationHeight(),
+            action.additionalTokens(), action.additionalRegisters(),
+        )
+        assertFalse(fx.verify(outputs = reducedErg))
+
+        val missingNft = original.toMutableList()
+        missingNft[missingNft.lastIndex] = withTokenAmount(action, 0, 0L)
+        assertFalse(fx.verify(outputs = missingNft))
+    }
+
 }
 
 private class RosenCommitFixture(
@@ -832,7 +857,6 @@ private class RosenMergeFixture(
         2 -> mapOf(
             0 to SigmaBridge.byteConst(action * 10),
             1 to SigmaBridge.byteConst(0),
-            4 to SigmaBridge.byteConst(1),
         )
         3 -> mapOf(
             0 to SigmaBridge.byteConst(action * 10),
@@ -846,7 +870,6 @@ private class RosenMergeFixture(
             8 to SigmaBridge.byteConst(2),
             9 to SigmaBridge.byteConst(3),
             10 to SigmaBridge.byteConst(4),
-            11 to SigmaBridge.byteConst(if (reportForm == 1L) 5 else 0),
         )
         else -> mapOf(
             0 to SigmaBridge.byteConst(action * 10),
@@ -856,7 +879,6 @@ private class RosenMergeFixture(
             4 to SigmaBridge.byteConst(3),
             5 to SigmaBridge.byteConst(4),
             6 to SigmaBridge.byteConst(5),
-            11 to SigmaBridge.byteConst(if (destinationFlag == 2L) 6 else 0),
         )
     }
 

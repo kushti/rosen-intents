@@ -66,7 +66,7 @@ class RosenReportSpec {
     }
 
     @Test
-    fun `SourceReport consumes a source PAID dispute through R3`() {
+    fun `SourceReport consumes a source PAID dispute through ConsumeReport`() {
         val env = ReportEnvironment()
         val deal = env.dealBox(origin = env.originId())
         val action = env.actionBox(0)
@@ -80,7 +80,6 @@ class RosenReportSpec {
             2 to SigmaBridge.bytesConst(env.eventDigest),
             3 to SigmaBridge.longConst(990L),
             6 to SigmaBridge.byteConst(0),
-            11 to SigmaBridge.byteConst(1),
         ))
         val poolVars = mapOf(0 to SigmaBridge.byteConst(21))
         val disputeVars = mapOf(0 to SigmaBridge.byteConst(30), 1 to SigmaBridge.byteConst(1))
@@ -90,8 +89,21 @@ class RosenReportSpec {
         assertTrue(env.pool.verifyDispute(dispute, inputs, outputs, disputeVars))
 
         val wrong = env.sourceDispute(deal, result = 2L)
-        assertFalse(env.verifyAction(0, listOf(deal, deal, action, tracker, wrong), dataInputs, outputs, actionVars))
+        assertTrue(env.verifyAction(0, listOf(deal, deal, action, tracker, wrong), dataInputs, outputs, actionVars))
         assertFalse(env.pool.verifyDispute(wrong, listOf(deal, deal, action, tracker, wrong), outputs, disputeVars))
+
+        val wrongRefund = outputs.toMutableList()
+        wrongRefund[1] = env.trackerOut(tracker, disputeTokens = 100L)
+        assertFalse(env.pool.verifyDispute(dispute, inputs, wrongRefund, disputeVars))
+
+        val wrongRelations = listOf(
+            env.pool.dispute(result = 1L, finalHeight = 990L, origin = ByteArray(32) { 7 }, dealKey = env.dealKey(deal), eventDigest = env.eventDigest),
+            env.pool.dispute(result = 1L, finalHeight = 990L, origin = env.originId(), dealKey = env.dealKey(deal), eventDigest = env.eventDigest, poolId = ByteArray(32) { 8 }),
+            env.pool.dispute(result = 1L, finalHeight = 990L, origin = env.originId(), dealKey = env.dealKey(deal), eventDigest = env.eventDigest, dealId = ByteArray(32) { 9 }),
+        )
+        for (invalid in wrongRelations) {
+            assertFalse(env.pool.verifyDispute(invalid, listOf(deal, deal, action, tracker, invalid), outputs, disputeVars))
+        }
     }
 
     @Test

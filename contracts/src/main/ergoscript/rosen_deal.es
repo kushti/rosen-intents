@@ -1,5 +1,5 @@
-// This box: Rosen deal core. It authenticates the action-NFT input; the action
-// contract validates the complete transition.
+// This box: Rosen deal core. It authenticates the action and preserves its box;
+// the action contract validates the specific transition.
 // The vault's TopUp, Freeze, AnnounceWithdrawal, and CompleteWithdrawal actions
 // remain incomplete. Do not deploy.
 //
@@ -22,24 +22,41 @@
 //   NoDealMerge/ServiceMerge/UserPayout: INPUTS(0) is vault and INPUTS(1) is
 //     this deal. Every action has its persistent action box at INPUTS(2), with
 //     optional tracker/dispute at INPUTS(3)/INPUTS(4). The core reads no
-//     data-inputs and no outputs; action-specific scripts document those.
-//   Context var 0: Byte actionCode*10 + actionOutputIndex. Each spent input
+//     data-inputs and checks outputs for the recreated action box.
+//   Context var 0: Byte actionCode*10 + selfOutputIndex. Each spent input
 //     has its own extension; this core uses only the action code.
 {
-  val v = getVar[Byte](0).get
-  val action = v / 10
+  val actionSelector = getVar[Byte](0).get
+  val action = actionSelector / 10
+  val sourceReport = 0
   val openDispute = 1
-  val dealIndex = if (action <= openDispute) 0 else 1
+  val noDealMerge = 2
+  val serviceMerge = 3
+  val userPayout = 4
+  val deal = if (action == sourceReport || action == openDispute) INPUTS(0) else INPUTS(1)
   val actionBox = INPUTS(2)
-
-  val actionNfts = Coll(
-    %%SOURCE_REPORT_ACTION_NFT%%, %%OPEN_DISPUTE_ACTION_NFT%%, %%NO_DEAL_MERGE_ACTION_NFT%%,
-    %%SERVICE_MERGE_ACTION_NFT%%, %%USER_PAYOUT_ACTION_NFT%%
-  )
+  val actionNft = actionBox.tokens(0)._1
 
   // Bind this deal to its expected position and select exactly one action NFT.
-  val actionValid = actionBox.tokens(0)._1 == actionNfts(action.toInt)
+  val actionValid =
+    if (action == sourceReport) {
+      actionNft == %%SOURCE_REPORT_ACTION_NFT%%
+    } else if (action == openDispute) {
+      actionNft == %%OPEN_DISPUTE_ACTION_NFT%%
+    } else if (action == noDealMerge) {
+      actionNft == %%NO_DEAL_MERGE_ACTION_NFT%%
+    } else if (action == serviceMerge) {
+      actionNft == %%SERVICE_MERGE_ACTION_NFT%%
+    } else if (action == userPayout) {
+      actionNft == %%USER_PAYOUT_ACTION_NFT%%
+    } else {
+      false
+    }
 
   // The action contract authenticates this deal and all transition outputs.
-  sigmaProp(INPUTS(dealIndex).id == SELF.id && actionValid)
+  val actionPreserved = OUTPUTS.exists({ (out: Box) =>
+    out.propositionBytes == actionBox.propositionBytes &&
+    out.value >= actionBox.value && out.tokens == actionBox.tokens
+  })
+  sigmaProp(deal.id == SELF.id && actionValid && actionPreserved)
 }

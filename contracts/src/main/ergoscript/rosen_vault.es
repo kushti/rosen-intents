@@ -90,9 +90,9 @@
     params(0) == 8L && params(1) == 5L && params(2) == 180L
   }
 
-  val v = getVar[Byte](0).get
-  val action = v / 10
-  val actionIndex = v % 10
+  val actionSelector = getVar[Byte](0).get
+  val action = actionSelector / 10
+  val actionIndex = actionSelector % 10
   val commit = 0
   val topUp = 1
   val noDealMerge = 2
@@ -179,20 +179,22 @@
     // 5. Require exactly five strictly increasing operator indices and valid
     // Schnorr signatures over RIA1 || attestationPoolId || dealId.
     val stampMessage = ATTEST_DOMAIN ++ vaultAttestationPoolId ++ dealId
-    val indices = getVar[Coll[Byte]](3).get
+    val operatorIndices = getVar[Coll[Byte]](3).get
     val signatures = getVar[Coll[Coll[Byte]]](4).get
     val attestationKeys = attestationTracker.R4[Coll[Coll[Byte]]].get
-    val stampValid = indices.size == 5 && signatures.size == 5 &&
-      indices(0) < indices(1) && indices(1) < indices(2) &&
-      indices(2) < indices(3) && indices(3) < indices(4) &&
-      Coll(0, 1, 2, 3, 4).forall({ (i: Int) =>
-        val pubKeyBytes = attestationKeys(indices(i).toInt)
-        val signature = signatures(i)
+    val signaturePositions = Coll(0, 1, 2, 3, 4)
+    val stampValid = operatorIndices.size == 5 && signatures.size == 5 &&
+      operatorIndices(0) < operatorIndices(1) && operatorIndices(1) < operatorIndices(2) &&
+      operatorIndices(2) < operatorIndices(3) && operatorIndices(3) < operatorIndices(4) &&
+      signaturePositions.forall({ (signatureIndex: Int) =>
+        val operatorIndex = operatorIndices(signatureIndex).toInt
+        val pubKeyBytes = attestationKeys(operatorIndex)
+        val signature = signatures(signatureIndex)
         val signatureR = signature.slice(0, 33)
-        val a = decodePoint(signatureR)
-        val z = Global.fromBigEndianBytes[UnsignedBigInt](signature.slice(33, 65))
-        val e = Global.fromBigEndianBytes[UnsignedBigInt](blake2b256(signatureR ++ stampMessage ++ pubKeyBytes))
-        groupGenerator.expUnsigned(z) == a.multiply(decodePoint(pubKeyBytes).expUnsigned(e))
+        val signatureNoncePoint = decodePoint(signatureR)
+        val responseScalar = Global.fromBigEndianBytes[UnsignedBigInt](signature.slice(33, 65))
+        val challengeScalar = Global.fromBigEndianBytes[UnsignedBigInt](blake2b256(signatureR ++ stampMessage ++ pubKeyBytes))
+        groupGenerator.expUnsigned(responseScalar) == signatureNoncePoint.multiply(decodePoint(pubKeyBytes).expUnsigned(challengeScalar))
       })
 
     // 6. Commit only while unfrozen and before the withdrawal grace expires;

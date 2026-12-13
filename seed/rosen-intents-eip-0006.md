@@ -4,7 +4,7 @@
 **Companion to:** `seed/rosen-intents-draft-2.md`.
 **Format:** [EIP-0006](https://github.com/ergoplatform/eips/blob/master/eip-0006.md).
 
-This specification covers the Ergo contracts, not foreign-chain observation, UI negotiation, or pool selection. Version 1 uses signed `payoutAmount`, commitment-height timers, direct quorum attestations for optimistic settlement, and voting dispute boxes as fallback. `UI_FEE_BPS = 5` and `UI_RECIPIENT_HASH` are compile-time deployment constants, so the UI fee is always created. Foreign payment facts remain oracle attestations, not ErgoScript proofs.
+This specification covers the Ergo contracts and off-chain deployment tracking, not foreign-chain observation or UI negotiation. Pool selection is restricted to tracked pools. Version 1 uses signed `payoutAmount`, commitment-height timers, direct quorum attestations for optimistic settlement, and voting dispute boxes as fallback. `UI_FEE_BPS = 5` and `UI_RECIPIENT_HASH` are compile-time deployment constants, so the UI fee is always created. Foreign payment facts remain oracle attestations, not ErgoScript proofs.
 
 ## Contents
 
@@ -40,7 +40,17 @@ Common constants:
 | `MIN_PAYOUT_AMOUNT` | 10,000 raw units | `BLOCKS_PER_HOUR` | 30 |
 | `ATTESTATION_MAX_AGE` | 30 blocks | `FEE_DENOMINATOR` | 10,000 |
 
-`VAULT_MIN_NANOERG`, `DEAL_MIN_NANOERG`, `DISPUTE_MIN_NANOERG`, `PERMIT_MIN_NANOERG`, and `FEE_OUTPUT_NANOERG` are deployment values sufficient for current minimum-box rules. `SETTLEMENT_RESERVE = 5 * FEE_OUTPUT_NANOERG`. `maxDisputeNanoErg >= 2 * DISPUTE_MIN_NANOERG`. Separate builder inputs pay miner fees.
+`VAULT_MIN_NANOERG`, `TRACKER_MIN_NANOERG`, `DEAL_MIN_NANOERG`, `DISPUTE_MIN_NANOERG`, `PERMIT_MIN_NANOERG`, and `FEE_OUTPUT_NANOERG` are deployment values sufficient for current minimum-box rules. `SETTLEMENT_RESERVE = 5 * FEE_OUTPUT_NANOERG`. `maxDisputeNanoErg >= 2 * DISPUTE_MIN_NANOERG`. Separate builder inputs pay miner fees.
+
+### 1.1 Deployment and off-chain tracking
+
+A deployment manifest fixes the core and action script template hashes, action NFT ids, network and ErgoTree version, token supplies, stake values, tree shapes, minimum box values, and timing/fee constants. Action boxes are authenticated by both action NFT and exact action script. Off-chain trackers recognize their creation and recreation lineages; an action NFT supplied from an unrelated script is not a tracked action box.
+
+`Tracked` is an off-chain protocol relation, not an ErgoScript predicate. A pool, vault, action box, permit, dispute, or deal is tracked only when it descends from a recognized genesis through recognized confirmed actions in one deployment. Commit and payment reports authenticate current boxes locally; they do not prove CreatePool, AdmitOperator history, or CreateVault inside their transactions.
+
+Conforming indexers, UIs, services, relayers, and oracle software resolve ids through tracked state. Terms and report requests referencing unknown ids are ignored. An improperly bootstrapped object receives no protocol-state entry and no oracle watch, stamp, vote, report, settlement, or UI-discovery support. The chain may accept a manually constructed transaction involving such an object, but it is outside this protocol's off-chain security and liveness guarantees.
+
+If a singleton is spent outside a recognized action, burned, or loses its required layout, its lineage ends. A later valid-looking output with the same NFT is not resurrected as a successor. Independent indexers applying these rules to the same confirmed chain derive the same tracked state; tracking establishes conformance, not operator honesty, independence, reputation, or liveness.
 
 ## 2. Deal terms and evidence
 
@@ -91,14 +101,14 @@ The pre-deal stamp attests readiness and nonce uniqueness off-chain. Equivocatio
 
 Every `eventDigest` commits off-chain to `dealId`, foreign transaction id, payer, recipient, asset, amount, and foreign inclusion height. A source event must satisfy the user-payment deadline; a destination event must satisfy the deal's service deadline. These foreign-chain checks are oracle duties.
 
-A payment report has one of two equivalent forms. In either form, the tracker is formed and its pool NFT matches the relevant deal role.
+A payment report has one of two equivalent forms. In either form, the tracker is formed and its pool NFT matches the relevant deal role. Conforming pool selection and oracle processing use only tracked FORMED pools; the authentication below checks the current transaction and does not independently prove pool genesis or admission history.
 
 | Form | Authentication | `reportHeight` and digest |
 |---|---|---|
 | Direct | Source/destination tracker **data-input** plus a valid direct payment stamp | Signed fields; require `reportHeight >= H0` and `0 <= HEIGHT - reportHeight <= ATTESTATION_MAX_AGE` |
 | Dispute | Source/destination tracker and finalized `PAID` dispute as **inputs**, with `DISPUTE_SCRIPT_HASH` and matching pool, token, deal, origin-box id, and report kind | `dispute.finalHeight` and `dispute.R9`; no age limit |
 
-For a dispute report, the context-supplied digest and height must equal R9 and finalHeight. A `PENDING` or `NOT_PAID` box is not a positive payment report. A `NOT_PAID` result used for timeout resolution is authenticated and spent by the same checks. Every consumed dispute returns its token and ERG to the tracker atomically through ConsumeReport/R3 and cannot be referenced afterward. A tracker appearing as an input is not duplicated as a data-input; fee logic reads R7 from either occurrence. Direct reports avoid creating dispute boxes in the optimistic case.
+For a dispute report, the context-supplied digest and height must equal R9 and finalHeight. A `PENDING` or `NOT_PAID` box is not a positive payment report. A `NOT_PAID` result used for timeout resolution is authenticated and spent by the same checks. Every consumed dispute returns its token and ERG to the tracker atomically through ConsumeReport and cannot be referenced afterward. A tracker appearing as an input is not duplicated as a data-input; fee logic reads R7 from either occurrence. Direct reports avoid creating dispute boxes in the optimistic case.
 
 ## 3. Shared timing, fees, and trees
 
@@ -162,7 +172,19 @@ Sequential nonces make a separate deal-id uniqueness tree unnecessary because `d
 
 ## 4. Vault
 
-### 4.1 Layout and states
+### 4.1 CreateVault
+
+CreateVault is a genesis transaction schema, not a spend action of an existing vault. Prior token setup follows Ergo minting rules and supplies a distinct vault NFT of amount 1 and a deal-token id. The creation transaction consumes them with the chosen existing collateral asset and creates exactly one vault output with:
+
+- the deployment vault script, at least `VAULT_MIN_NANOERG`, and ordered tokens `(vault NFT, 1)`, `(collateral id, initial V > 0)`, `(deal-token id, MAX_DEALS)`;
+- the service owner key, an empty insert-only 8-byte-key/32-byte-value deals tree, `lastNonce = -1`, withdrawal height 0, `[outstanding = 0, flags = 0]`, and the NFT id of a tracked FORMED attestation pool;
+- deal-core, action, tracker, minimum-value, timing, and fee parameters from the same deployment manifest.
+
+There are no child deals at genesis. An indexer starts a vault record only when every condition matches. Wrong initial accounting, tree, token layout or supply, registers, collateral, or deployment parameters means the vault is not tracked at all.
+
+A tracker subsequently creates a deal record only from a valid Commit spending the current tracked vault and using tracked source, destination, and attestation pools. Valid merges return the deal token and reduce outstanding; other recognized vault actions update tracked state under their specified guards. A spend outside the recognized actions ends the tracked vault lineage. Thus valid genesis plus valid transitions inductively preserves vault backing, while a hand-created vault with external deal tokens or hidden obligations is ignored.
+
+### 4.2 Layout and states
 
 A vault reserves collateral and deal tokens in child deal boxes. `backing = V + O`; every non-terminal vault has `V > 0`, equivalently `0 <= O < backing`. Only CompleteWithdrawal may drain the vault.
 
@@ -179,10 +201,10 @@ A vault reserves collateral and deal tokens in child deal boxes. `backing = V + 
 
 States are `OPERATING` (not frozen, R7=0), `WITHDRAWAL_GRACE` (R7>0, `HEIGHT<=R7+720`), `WITHDRAWAL_WAIT` (grace expired), `FROZEN` (flag set; R7 timers still apply), and terminal `WITHDRAWN`. Every recreation preserves all fields except the changes named below and keeps all three token entries positive.
 
-### 4.2 State transition diagram
+### 4.3 State transition diagram
 
 ```text
-[*] -> OPERATING
+[*] --CreateVault--> OPERATING
 OPERATING --AnnounceWithdrawal announce--> WITHDRAWAL_GRACE
 WITHDRAWAL_GRACE --grace expires--> WITHDRAWAL_WAIT
 WITHDRAWAL_WAIT --CompleteWithdrawal delay + empty + owner signature--> WITHDRAWN
@@ -196,9 +218,10 @@ Self transitions:
   FROZEN:            TopUp/AnnounceWithdrawal if R7=0, NoDealMerge/ServiceMerge/UserPayout
 ```
 
-### 4.3 Actions
+### 4.4 Actions
 
 **Commit — OPERATING/WITHDRAWAL_GRACE → same.**
+Off-chain prerequisites: the current vault and selected source, destination, and attestation pools are tracked. These prerequisites are not replaced by the local on-chain checks.
 Data-inputs: source, destination, and attestation trackers, all formed and authenticated. Source is at index 0; destination is at index 1 when different from source, otherwise it reuses index 0. A distinct attestation tracker follows the listed payment trackers (index 1 when source and destination share, otherwise index 2); otherwise it reuses the matching payment tracker. Inputs: one vault. Outputs: recreated vault and deal.
 Conditions: valid terms with `nonce = R6.lastNonce+1`; valid service signature and pre-deal stamp; deals-tree insert `nonce -> dealId`; `A < V` (equivalently `O+A < backing`), `SELF.tokens(2)._2 > 1`. Let `dealErg = DEAL_MIN_NANOERG+maxDisputeNanoErg+SETTLEMENT_RESERVE`, computed without overflow. The new deal has exactly `deal.value == dealErg`, while vault output loses `A` collateral at `tokens(1)`, one deal token at `tokens(2)`, and exactly `dealErg`, leaving `SELF.value-dealErg >= VAULT_MIN_NANOERG`; R6 increments and R8 outstanding adds `A`. The rest of the deal output satisfies §5.1. Vars: 1 terms, 2 service signature, 3 indices, 4 signatures, 5 insert proof, 7 deal output index.
 
@@ -261,31 +284,41 @@ MERGED_NO_DEAL / MERGED_SERVICE / MERGED_USER --> [*]
 
 ### 5.3 Actions
 
-Each action spends a persistent action-NFT box at input 2 and recreates it with the same script, tokens, and at least its input ERG. The action input's var 0 selects that recreated output; the deal core authenticates the action NFT. SourceReport/OpenDispute place the deal at input 0. NoDealMerge/ServiceMerge/UserPayout place the vault at input 0 and deal at input 1. Optional tracker/dispute inputs are at positions 3/4. Each action contract authenticates the deal-core hash and validates the transition independently.
+Each action spends a persistent action-NFT box at input 2. The deal core authenticates the action NFT and requires an output with the same action script, full token collection, and at least its input ERG. Each action contract authenticates the deal-core hash, binds input 2, and validates the transition independently. SourceReport/OpenDispute place the deal at input 0. NoDealMerge/ServiceMerge/UserPayout place the vault at input 0 and deal at input 1. Optional tracker/dispute inputs are at positions 3/4.
 
 **SourceReport — ACTIVE → USER_PAID.**
-Data-inputs: source tracker for the direct form; none for the dispute form. Inputs: deal and action box, plus source tracker and source `PAID` dispute in the dispute form. Outputs: recreated deal and action box, plus recreated source tracker in the dispute form.
-Conditions: authenticate a kind-0 report under §2.3 and set `serviceDeadline = reportHeight+SERVICE_PAYMENT_EXTENSION`; in the dispute form, ConsumeReport/R3 consumes the report and returns its token and ERG. All other funds, terms, origin id, and flags are preserved. Vars: 1 report form (0 direct, 1 dispute), 2 eventDigest, 3 reportHeight, 4 indices, 5 signatures (direct form only).
+Data-inputs: source tracker for the direct form; none for the dispute form. Inputs: deal and action box, plus source tracker and source `PAID` dispute in the dispute form. Outputs: recreated deal and action box, plus recreated source tracker selected by the dispute input's var 1 in the dispute form.
+Conditions: authenticate a kind-0 report under §2.3 and set `serviceDeadline = reportHeight+SERVICE_PAYMENT_EXTENSION`; in the dispute form, ConsumeReport consumes the report and returns its token and ERG. All other funds, terms, origin id, and flags are preserved. Vars: 1 report form (0 direct, 1 dispute), 2 eventDigest, 3 reportHeight, 4 indices, 5 signatures (direct form only).
 
 **OpenDispute — ACTIVE or USER_PAID → same; executes with CreateDispute.**
 Data-inputs: vault, authenticating the deal token at `tokens(2)`. Inputs: deal, action box, and selected pool tracker. Outputs: recreated deal, action box, tracker, and dispute.
 Conditions: kind 0 requires `ACTIVE`, no source flag, and `H0+120 <= HEIGHT <= H0+360`; kind 1 requires `USER_PAID`, no destination flag, and `HEIGHT<=serviceDeadline`. Set the flag and first origin id, move exactly `DISPUTE_MIN_NANOERG` from deal to dispute, preserve collateral/state/deadline, and create the initial dispute in §8.1. Vars: 1 report kind, 2 dispute output, 3 AVL proof, 4 tree mode (0 insert, 1 lookup), 6 recreated deal output, 12 recreated tracker output.
 
 **NoDealMerge — ACTIVE → MERGED_NO_DEAL.**
-Data-inputs: none. Inputs: vault, deal, and action box, plus source tracker and source `NOT_PAID` dispute if the source flag is set. Outputs: recreated vault and action box, plus recreated source tracker if a report is consumed.
-Conditions: `HEIGHT > H0+360`; any open source dispute is finalized `NOT_PAID` and consumed through ConsumeReport/R3, returning its token and ERG. All deal collateral and deal ERG return to the vault; no fees are paid. Var 1 selects the vault output, and var 4 selects the recreated tracker output when a report is consumed.
+Data-inputs: none. Inputs: vault, deal, and action box, plus source tracker and source `NOT_PAID` dispute if the source flag is set. Outputs: recreated vault and action box, plus recreated source tracker selected by the dispute input's var 1 if a report is consumed.
+Conditions: `HEIGHT > H0+360`; any open source dispute is finalized `NOT_PAID` and consumed through ConsumeReport, returning its token and ERG. All deal collateral and deal ERG return to the vault; no fees are paid. Var 1 selects the vault output.
 
 **ServiceMerge — USER_PAID → MERGED_SERVICE.**
-Data-inputs: source, destination, and attestation role trackers in the direct form; source and attestation trackers in the dispute form. Role trackers are deduplicated: destination reuses source when their pool ids match, and a distinct attestation tracker follows the listed payment trackers. The destination tracker is also an input in the dispute form and is not duplicated as a data-input. Inputs: vault, deal, and action box, plus destination tracker and destination `PAID` dispute in the dispute form. Outputs: recreated vault and action box, three pool-fee outputs, UI output, and recreated destination tracker in the dispute form.
-Conditions: authenticate a kind-1 report under §2.3; in the dispute form, ConsumeReport/R3 consumes it and returns its token and ERG. Pay `floor(payoutAmount * 5 / 10000)` to each pool and `uiSuccessFee` to UI, using the recipients and output ERG rules in §3.2. Vault receives `payoutAmount-successFee` collateral and the remaining deal ERG. Vars: 1 report form, 2 eventDigest, 3 reportHeight, 4 indices, 5 signatures (direct only), 6 vault output, 7 source fee, 8 destination fee, 9 attestation fee, 10 UI output, 11 recreated tracker output in the dispute form.
+Data-inputs: source, destination, and attestation role trackers in the direct form; source and attestation trackers in the dispute form. Role trackers are deduplicated: destination reuses source when their pool ids match, and a distinct attestation tracker follows the listed payment trackers. The destination tracker is also an input in the dispute form and is not duplicated as a data-input. Inputs: vault, deal, and action box, plus destination tracker and destination `PAID` dispute in the dispute form. Outputs: recreated vault and action box, three pool-fee outputs, UI output, and recreated destination tracker selected by the dispute input's var 1 in the dispute form.
+Conditions: authenticate a kind-1 report under §2.3; in the dispute form, ConsumeReport consumes it and returns its token and ERG. Pay `floor(payoutAmount * 5 / 10000)` to each pool and `uiSuccessFee` to UI, using the recipients and output ERG rules in §3.2. Vault receives `payoutAmount-successFee` collateral and the remaining deal ERG. Vars: 1 report form, 2 eventDigest, 3 reportHeight, 4 indices, 5 signatures (direct only), 6 vault output, 7 source fee, 8 destination fee, 9 attestation fee, 10 UI output.
 
 **UserPayout — USER_PAID → MERGED_USER.**
-Data-inputs: source, destination, and attestation role trackers when no destination dispute exists; otherwise source and attestation trackers. Role trackers are deduplicated: destination reuses source when their pool ids match, and a distinct attestation tracker follows the listed payment trackers. The destination tracker is also an input when a destination dispute is consumed and is not duplicated as a data-input. Inputs: vault, deal, and action box, plus destination tracker and destination `NOT_PAID` dispute if the destination flag is set. Outputs: recreated vault and action box, three pool-fee outputs, UI output, backup output, and recreated destination tracker if a report is consumed.
-Conditions: `HEIGHT > serviceDeadline`; any open destination dispute is finalized `NOT_PAID` and consumed through ConsumeReport/R3, returning its token and ERG. Pay `floor(payoutAmount * 20 / 10000)` to each payment pool, `floor(payoutAmount * 5 / 10000)` to attestation, and `uiDisputeFee` to UI. Backup receives `payoutAmount-disputeFee` collateral and proposition bytes whose hash is R5. Every fee/backup output carries exactly `FEE_OUTPUT_NANOERG`; remaining deal ERG returns to the vault. Vars: 1 vault output, 2 source fee, 3 destination fee, 4 attestation fee, 5 UI output, 6 backup output, 11 recreated tracker output when a report is consumed.
+Data-inputs: source, destination, and attestation role trackers when no destination dispute exists; otherwise source and attestation trackers. Role trackers are deduplicated: destination reuses source when their pool ids match, and a distinct attestation tracker follows the listed payment trackers. The destination tracker is also an input when a destination dispute is consumed and is not duplicated as a data-input. Inputs: vault, deal, and action box, plus destination tracker and destination `NOT_PAID` dispute if the destination flag is set. Outputs: recreated vault and action box, three pool-fee outputs, UI output, backup output, and recreated destination tracker selected by the dispute input's var 1 if a report is consumed.
+Conditions: `HEIGHT > serviceDeadline`; any open destination dispute is finalized `NOT_PAID` and consumed through ConsumeReport, returning its token and ERG. Pay `floor(payoutAmount * 20 / 10000)` to each payment pool, `floor(payoutAmount * 5 / 10000)` to attestation, and `uiDisputeFee` to UI. Backup receives `payoutAmount-disputeFee` collateral and proposition bytes whose hash is R5. Every fee/backup output carries exactly `FEE_OUTPUT_NANOERG`; remaining deal ERG returns to the vault. Vars: 1 vault output, 2 source fee, 3 destination fee, 4 attestation fee, 5 UI output, 6 backup output.
 
 ## 6. Pool tracker
 
-### 6.1 Layout and states
+### 6.1 CreatePool
+
+CreatePool is a genesis transaction schema, not a spend action of an existing tracker. Prior token setup follows Ergo minting rules and supplies distinct ids for the pool NFT of amount 1, the dispute token with `INITIAL_DISPUTE_TOKENS`, and the operator token with `INITIAL_OPERATOR_TOKENS`. The creation transaction consumes those tokens and creates exactly one tracker output with:
+
+- the deployment tracker script, at least `TRACKER_MIN_NANOERG`, and ordered tokens `(pool NFT, 1)`, `(dispute token, INITIAL_DISPUTE_TOKENS)`, `(operator token, INITIAL_OPERATOR_TOKENS)`;
+- eight empty key slots and an empty insert-only 40-byte-key/32-byte-value dispute tree;
+- `formedCount = 0`, `quorum = 5`, `votingPeriod = 180`, the deployment RSN/ERG stake parameters, a 32-byte fee-recipient hash, the accepted external RSN token id, and token-id registers containing the actual operator and dispute token ids.
+
+CreatePool creates no permits and cannot initialize a tracker as FORMED. An indexer starts a pool record only when every genesis condition matches. A tracker with the right script and NFT but wrong initial keys, tree, parameters, token ids or supplies, or formation count is not tracked at all.
+
+### 6.2 Layout and states
 
 | Field | Content |
 |---|---|
@@ -300,10 +333,10 @@ Conditions: `HEIGHT > serviceDeadline`; any open destination dispute is finalize
 
 States are `FORMING` (`0<=formedCount<8`) and `FORMED` (`formedCount=8`). R7–R9, quorum, voting period, and stake parameters never change. R4 changes only through AdmitOperator/OperatorExit, R5 through CreateDispute, and token balances through the actions below. The tracker has no teardown path.
 
-### 6.2 State transition diagram
+### 6.3 State transition diagram
 
 ```text
-[*] -> FORMING
+[*] --CreatePool--> FORMING
 FORMING --AdmitOperator if count<8 / OperatorExit / TopUp--> FORMING
 FORMING --AdmitOperator eighth admission--> FORMED
 FORMED --CreateDispute / ConsumeReport / TopUp--> FORMED
@@ -311,21 +344,23 @@ FORMED --CreateDispute / ConsumeReport / TopUp--> FORMED
 FORMED has no terminal state or post-formation operator exit.
 ```
 
-### 6.3 Actions
+### 6.4 Actions
 
 **AdmitOperator — FORMING → FORMING or FORMED.**
 Data-inputs: none. Inputs: tracker and permit funding. Outputs: recreated tracker and operator permit.
 Conditions: var 1 selects an empty key slot; var 2 supplies a new unique key; every existing operator and the new key signs; R4 and formedCount update; one operator token and exactly `OPERATOR_RSN_STAKE` RSN plus `PERMIT_MIN_NANOERG+OPERATOR_ERG_STAKE` nanoERG move into the permit. Var 3 selects the permit output. Admission at count 8 is impossible.
 
+Off-chain, a pool advances only through a confirmed AdmitOperator spending its currently tracked tracker and tracked AdmitOperator action box. The indexer creates a permit record only from the resulting exact permit output; permit-shaped boxes from other transactions are not tracked. A pool becomes FORMED in tracked state only after eight such admissions, with zero operator tokens in the tracker and one current tracked permit per index. Tracker CreateDispute, ConsumeReport, TopUp, and pre-formation OperatorExit update tracked state only when their complete authenticated transitions match.
+
 **CreateDispute — FORMED → FORMED; executes with OpenDispute.**
 Data-inputs: vault whose `tokens(2)._1` equals the deal's `tokens(0)._1`. Inputs: tracker and deal. Outputs: recreated tracker, deal, and dispute.
 Conditions: report kind matches the pool role; an authenticated insert adds `(vaultId,nonce)->originDealBoxId`, or a lookup returns the same entry when this pool serves both roles; one dispute token moves to a correctly initialized dispute containing `DISPUTE_MIN_NANOERG`. Deal flags allow at most one dispute per role. CreateDispute is validated by OpenDispute and uses OpenDispute's context variables.
 
-**ConsumeReport — FORMED → FORMED; executes with R3 and SourceReport/NoDealMerge/ServiceMerge/UserPayout as applicable.**
+**ConsumeReport — FORMED → FORMED; executes with the corresponding deal action.**
 Data-inputs: none. Inputs: tracker and finalized dispute, together with the boxes required by the executing deal action. Outputs: recreated tracker and the deal action's outputs.
-Conditions: the dispute's pool id, dispute-token id, deal id, origin-box id, and report kind match the deal; its result is source `PAID` for SourceReport, source `NOT_PAID` for NoDealMerge, destination `PAID` for ServiceMerge, or destination `NOT_PAID` for UserPayout. The dispute is destroyed, exactly one dispute token and all dispute ERG return to the tracker, and every other tracker field is preserved. No AVL proof or independent time-based cleanup is used.
+Conditions: the dispute contract validates that the dispute's pool id, dispute-token id, deal id, origin-box id, and report kind match the deal; its result is source `PAID` for SourceReport, source `NOT_PAID` for NoDealMerge, destination `PAID` for ServiceMerge, or destination `NOT_PAID` for UserPayout. The dispute is destroyed, and the dispute contract requires exactly one dispute token and all dispute ERG to return to the tracker with every other tracker field preserved. The tracker core authenticates the executing deal action. No AVL proof or independent time-based cleanup is used.
 
-**OperatorExit — FORMING → FORMING; executes with P1.**
+**OperatorExit — FORMING → FORMING; executes with the permit Exit action.**
 Data-inputs: none. Inputs: tracker, permit at fixed input 1, and action at fixed input 2. Outputs: recreated tracker at var 12 and owner collateral output at var 3.
 Conditions: leaving owner and every other current operator sign; the key slot clears, formedCount decreases, operator token returns to the tracker, and all permit ERG/RSN goes to the owner's P2PK output. Invalid once formed.
 
@@ -347,23 +382,25 @@ Conditions: ERG increases and all tokens and registers are preserved exactly. Pe
 
 States are `PRE_FORMATION_ACTIVE`, `LOCKED_ACTIVE` after the tracker reaches 8, and terminal `CLOSED`. The eighth admission locks every permit without spending it. A recreated permit preserves value, tokens, script, and every register.
 
+A tracked permit is created only by a tracked AdmitOperator and updated only by a valid Vote recreation. Since admission fixes the exact stake and Vote preserves the entire permit, every subsequently tracked permit retains that stake by induction. Direct reports use current keys from a tracked FORMED pool, and dispute processing uses only that pool's tracked permits; neither path needs permit history or extra permit data-inputs in its transaction.
+
 ### 7.2 State transition diagram
 
 ```text
 [*] --AdmitOperator issue permit--> PRE_FORMATION_ACTIVE
 PRE_FORMATION_ACTIVE --eighth AdmitOperator admission--> LOCKED_ACTIVE
-PRE_FORMATION_ACTIVE --P1/OperatorExit unanimous exit--> CLOSED
-LOCKED_ACTIVE --P0/R0 vote--> LOCKED_ACTIVE
+PRE_FORMATION_ACTIVE --OperatorExit unanimous exit--> CLOSED
+LOCKED_ACTIVE --Vote--> LOCKED_ACTIVE
 CLOSED --> [*]
 ```
 
 ### 7.3 Actions
 
-**P0 Vote — LOCKED_ACTIVE → LOCKED_ACTIVE; executes with R0.**
+**Vote — LOCKED_ACTIVE → LOCKED_ACTIVE; executes with the dispute Vote action.**
 Data-inputs: pool tracker identified by R5. Inputs: permit and pending dispute. Outputs: identical permit and recreated dispute.
-Conditions: tracker R4(R6) equals permit R4, `proveDlog(decodePoint(R4))` signs the transaction, and R0 writes the supplied event digest into this index's previously empty vote slot.
+Conditions: tracker R4(R6) equals permit R4, `proveDlog(decodePoint(R4))` signs the transaction, and the dispute Vote action writes the supplied event digest into this index's previously empty vote slot.
 
-**P1 Exit — PRE_FORMATION_ACTIVE → CLOSED; executes with OperatorExit.**
+**Exit — PRE_FORMATION_ACTIVE → CLOSED; executes with OperatorExit.**
 Data-inputs: none. Inputs: permit and tracker. Outputs: recreated tracker and owner collateral output.
 Conditions: OperatorExit's unanimous signatures and tracker updates hold; the permit is destroyed and its operator token returns to the tracker. No exit exists from `LOCKED_ACTIVE`.
 
@@ -388,41 +425,49 @@ Creation sets every vote slot and R9 empty, result=`PENDING`, finalHeight=0, and
 
 ```text
 [*] --OpenDispute/CreateDispute--> PENDING
-PENDING --R0/P0 vote--> PENDING
-PENDING --R1 quorum--> PAID
-PENDING --R2 deadline without quorum--> NOT_PAID
-PAID / NOT_PAID --R3/ConsumeReport--> CONSUMED
-PENDING / PAID / NOT_PAID --R4 after three years--> BURNED
+PENDING --Vote--> PENDING
+PENDING --FinalizePaid quorum--> PAID
+PENDING --FinalizeNotPaid deadline without quorum--> NOT_PAID
+PAID / NOT_PAID --ConsumeReport--> CONSUMED
+PENDING / PAID / NOT_PAID --Burn after three years--> BURNED
 CONSUMED / BURNED --> [*]
 ```
 
 ### 8.3 Actions
 
-**R0 Vote — PENDING → PENDING; executes with P0.**
+**Vote — PENDING → PENDING; executes with the permit Vote action.**
 Data-inputs: pool tracker identified by dispute R7(0), whose R9(1) matches the dispute-token id. Inputs: dispute and permit. Outputs: recreated dispute and identical permit.
-Conditions: `HEIGHT<=votingDeadline`; var 1 selects an empty slot; var 2 is a 32-byte digest; the permit has `PERMIT_SCRIPT_HASH` and the registered index/key. Only that slot changes.
+Conditions: `HEIGHT<=votingDeadline`; var 1 selects an empty slot; var 2 is a 32-byte digest; the permit has `PERMIT_SCRIPT_HASH` and the registered index/key. Only that slot changes. Indexers and operators accept votes only for the pool's tracked permits and disputes.
 
-**R1 Finalize PAID — PENDING → PAID.**
+**FinalizePaid — PENDING → PAID.**
 Data-inputs: none. Inputs: dispute. Outputs: recreated dispute.
 Conditions: var 1 is a 32-byte digest with at least five identical R8 votes. Set result, finalHeight=HEIGHT, and R9. Permissionless, including after voting closes.
 
-**R2 Finalize NOT_PAID — PENDING → NOT_PAID.**
+**FinalizeNotPaid — PENDING → NOT_PAID.**
 Data-inputs: none. Inputs: dispute. Outputs: recreated dispute.
 Conditions: `HEIGHT>votingDeadline`, and every non-empty candidate occurs fewer than five times: `R8.forall(c => c.size==0 || R8.filter(_==c).size<QUORUM)`. Set result and finalHeight; R9 remains empty.
 
-**R3 Consume with deal — PAID/NOT_PAID → CONSUMED; executes with ConsumeReport.**
+**ConsumeReport — PAID/NOT_PAID → CONSUMED; executes with the pool ConsumeReport action.**
 Data-inputs: none. Inputs: dispute, tracker, and the executing deal action's boxes. Outputs: recreated tracker and the deal action's outputs.
 Conditions: the result is exactly the one required by the deal action; the dispute is destroyed; and its token and ERG return to the tracker. Var 1 selects the recreated tracker output. A dispute cannot be spent outside one of these settlement paths.
 
-**R4 Burn — any non-terminal state → BURNED.**
+**Burn — any non-terminal state → BURNED.**
 Data-inputs: none. Inputs: dispute. Outputs: collector-selected outputs without the dispute token.
 Conditions: `HEIGHT>createdHeight+DISPUTE_BURN_DELAY`; burn the token and release the ERG.
 
 ## 9. Contract interactions
 
-Direct payment reports use tracker data-inputs. Dispute reports are spending inputs consumed with their deal action; every ConsumeReport/R3 consumption returns the dispute token and ERG to its tracker atomically. The action text remains normative.
+Direct payment reports use tracker data-inputs. Dispute reports are spending inputs consumed with their deal action; every ConsumeReport consumption returns the dispute token and ERG to its tracker atomically. The action text remains normative.
 
-### 9.1 Commitment and optimistic success
+### 9.1 Deployment and off-chain discovery
+
+1. Indexers recognize the deployment manifest and tracked action-box lineages, matching both action NFT and exact action script.
+2. They discover exact CreatePool transactions, track AdmitOperator transitions and their exact permits, and mark a pool FORMED only after eight tracked admissions. Vote recreations update the current tracked permit boxes while preserving their stake.
+3. They discover exact CreateVault transactions whose attestation pools are already tracked FORMED pools, then follow recognized vault transitions.
+4. Services advertise only tracked vaults, and UIs offer only tracked pools and vaults. Attestation operators stamp only terms whose vault and pools are tracked; payment operators watch, vote on, and report only tracked deals.
+5. Valid Commit transactions create tracked deals, and recognized dispute/report/merge actions update them. Unknown or malformed genesis outputs are ignored, and an unrecognized singleton spend ends that tracked lineage.
+
+### 9.2 Commitment and optimistic success
 
 1. User and service agree canonical terms. The service signs them, and the attestation pool returns a 5-of-8 `attestationPoolId`-bound pre-deal stamp.
 2. **Commit:** the user submits terms, service signature, stamp, and AVL proof to the vault. The vault creates the deal with `payoutAmount` and one deal token.
@@ -430,41 +475,48 @@ Direct payment reports use tracker data-inputs. Dispute reports are spending inp
 4. **ServiceMerge direct:** the destination pool supplies a kind-1 direct attestation. No dispute boxes are created in either report path.
 5. **ServiceMerge:** the deal and vault merge. The deal token and collateral minus `successFee` return to the vault; source, destination, and attestation pools each receive 0.05%, and UI receives `uiSuccessFee` when enabled.
 
-### 9.2 Source dispute and no-deal flow
+### 9.3 Source dispute and no-deal flow
 
 1. **OpenDispute/CreateDispute:** a relayer opens a kind-0 dispute. The deal and source tracker create a `PENDING` source dispute with one dispute token and `DISPUTE_MIN_NANOERG`.
-2. **P0/R0:** operator permits vote; the source dispute finalizes through R1 (`PAID`) or R2 (`NOT_PAID`).
+2. **Vote:** operator permits vote; the source dispute finalizes through FinalizePaid (`PAID`) or FinalizeNotPaid (`NOT_PAID`).
 3. **Source `PAID`:**
    - **SourceReport:** the deal applies the report and enters `USER_PAID`, setting `serviceDeadline` from the dispute's `finalHeight`.
-   - **R3/ConsumeReport:** the report is consumed, and its token and ERG return to the source tracker.
+   - **ConsumeReport:** the report is consumed, and its token and ERG return to the source tracker.
 4. **Source `NOT_PAID`:**
    - **NoDealMerge:** after `H0+360`, the deal and vault merge with no deal and no fees.
-   - **R3/ConsumeReport:** the report is consumed, and its token and ERG return to the source tracker.
+   - **ConsumeReport:** the report is consumed, and its token and ERG return to the source tracker.
 
-### 9.3 Destination settlement after USER_PAID
+### 9.4 Destination settlement after USER_PAID
 
-1. If needed, **OpenDispute/CreateDispute** opens a kind-1 destination dispute before `serviceDeadline`; **P0/R0** votes and **R1/R2** finalizes it.
-2. **Destination `PAID` — success:** **ServiceMerge** uses either a direct attestation or the finalized dispute, merges the deal and vault, and pays success fees. The dispute form consumes the report through **R3/ConsumeReport**, returning token and ERG to the destination tracker.
-3. **Destination `NOT_PAID` or no report:** after `serviceDeadline`, **UserPayout** pays the backup recipient `payoutAmount-disputeFee` and completes the vault merge. If a destination dispute exists, **R3/ConsumeReport** consumes its `NOT_PAID` report and returns token and ERG to the destination tracker.
-4. Abandoned disputes that are not consumed by a deal remain until **R4** burns them after three years.
+1. If needed, **OpenDispute/CreateDispute** opens a kind-1 destination dispute before `serviceDeadline`; operators **Vote**, then **FinalizePaid** or **FinalizeNotPaid** resolves the dispute.
+2. **Destination `PAID` — success:** **ServiceMerge** uses either a direct attestation or the finalized dispute, merges the deal and vault, and pays success fees. The dispute form consumes the report through **ConsumeReport**, returning token and ERG to the destination tracker.
+3. **Destination `NOT_PAID` or no report:** after `serviceDeadline`, **UserPayout** pays the backup recipient `payoutAmount-disputeFee` and completes the vault merge. If a destination dispute exists, **ConsumeReport** consumes its `NOT_PAID` report and returns token and ERG to the destination tracker.
+4. Abandoned disputes that are not consumed by a deal remain until **Burn** destroys them after three years.
 
-### 9.4 Pool formation and voting interaction
+### 9.5 Pool formation and voting interaction
 
-1. **AdmitOperator:** the tracker issues an operator permit with one operator token and the required RSN/ERG stake. Existing operators and the new key approve.
-2. The eighth AdmitOperator admission moves the tracker to `FORMED` and every permit to `LOCKED_ACTIVE`; no further AdmitOperator/OperatorExit membership changes are possible.
-3. **P0/R0:** a permit authorizes one vote slot in a dispute and is recreated unchanged. **OperatorExit/P1** permits unanimous exit only before formation. **TopUp** only adds tracker ERG.
+1. **CreatePool:** an exact genesis output starts a tracked FORMING pool; malformed or directly FORMED genesis outputs are ignored.
+2. **AdmitOperator:** the tracker issues an operator permit with one operator token and the required RSN/ERG stake. Existing operators and the new key approve. Only these exact outputs enter the tracked permit set.
+3. The eighth AdmitOperator admission moves the tracker to `FORMED` and every permit to `LOCKED_ACTIVE`; no further AdmitOperator/OperatorExit membership changes are possible.
+4. **Vote:** a tracked permit authorizes one vote slot in a dispute and is recreated unchanged, inductively preserving its stake. **OperatorExit** permits unanimous exit only before formation. **TopUp** only adds tracker ERG.
 
 ## 10. Invariants and implementation notes
 
+- **Recognized genesis:** CreatePool and CreateVault must exactly match their deterministic transaction schemas. Directly formed trackers, foreign permit-shaped boxes, and vaults with nonzero initial obligations or external deal tokens are not tracked.
+- **Tracked lineage:** an object remains tracked only through recognized confirmed actions with authenticated action NFT/script pairs. An unrecognized singleton spend ends its lineage, and a later valid-looking successor is not recognized.
+- **Permit stake:** exact RSN/ERG stake is fixed by tracked AdmitOperator creation and preserved by every Vote recreation, so no additional permit data-input or stake reproof is required in Commit, reports, or votes.
+- **Vault backing:** CreateVault starts with all deal tokens, no child deals, and zero outstanding. Tracked Commit and merge transitions preserve the relationship among collateral, outstanding, deal tokens, and child deals.
 - **Quota:** commitment requires sequential nonce, unique tree insertion, `A<V` (equivalently `O+A<backing`), and every terminal deal returns its token, preserves the insert-only tree, and subtracts exactly `A` from outstanding.
-- **Lineage:** an active deal is authenticated by vault NFT, vault `tokens(2)` id, deal id, and `DEAL_SCRIPT_HASH`. A report additionally matches pool, event, report kind, and origin where applicable.
+- **Local authentication:** an active deal is authenticated by vault NFT, vault `tokens(2)` id, deal id, and `DEAL_SCRIPT_HASH`. A report additionally matches pool, event, report kind, and origin where applicable. These local checks do not prove CreatePool or CreateVault history.
 - **Payouts:** recipient hashes, fee outputs, compile-time UI configuration, collateral amounts, and settlement ERG are consensus-checked. No-deal resolution pays no fees.
 - **Reports:** five distinct operator keys are required for direct attestations or matching votes. Source `reportHeight`, not the later application height, determines the service deadline.
 - **Disputes:** one source and one destination dispute are allowed per deal. Each permit writes one slot; a final `PAID` names one quorum digest, while `NOT_PAID` proves no quorum.
 - **Lifecycle:** frozen vaults accept no new commitments; existing deals still settle. Withdrawal requires its delay, zero outstanding, and all deal tokens. Pool membership is immutable at 8.
 - **Report lifecycle:** a dispute is consumed atomically by its deal action, returning its token and ERG to the tracker. It cannot be deleted independently while a deal needs it; abandoned disputes remain until the three-year burn path. Positive collateral and deal-token entries are preserved in every non-terminal vault.
-- **Off-chain trust:** pools validate foreign inclusion, confirmations, event uniqueness, payment deadlines, reorgs, and any taint policy. Height durations use nominal two-minute blocks.
+- **Off-chain trust:** conforming software discovers and uses only tracked deployments, pools, vaults, permits, and deals. Tracking proves protocol conformance, not operator honesty, independence, reputation, or liveness. Pools validate foreign inclusion, confirmations, event uniqueness, payment deadlines, reorgs, and any taint policy. Height durations use nominal two-minute blocks.
 
 Before deployment, compile and cost every contract and run prover/interpreter tests for: canonical encoding; direct and dispute reports; stale direct reports; report-height deadlines; no-deal at `H0+360` versus `H0+361`; user payout at the service-deadline boundary; default UI fee arithmetic; duplicate votes/nonces/disputes; `A=V` rejection and `A=V-1` acceptance; last-deal-token rejection; frozen-vault settlement; atomic report consumption and replay rejection; and abandoned-dispute burn. The five-Schnorr paths and nested quorum counting require particular size/cost review.
+
+Off-chain tracking tests must cover exact CreatePool acceptance; exclusion of directly FORMED or otherwise malformed genesis; eight valid admissions and duplicate/missing admission exclusion; foreign permit-shaped boxes remaining untracked; stake preservation across repeated Vote recreations; unrecognized tracker/action/vault successor spends ending their lineages; exact CreateVault acceptance; rejection of nonzero initial outstanding, wrong trees, and hidden deal-token supplies; tracked deal creation only from tracked vaults and pools; and independent indexers deriving identical tracked state from the same confirmed chain.
 
 Reference: `seed/rosen-intents-draft-2.md`, `contracts/src/main/ergoscript/rosen_vault.es`, `contracts/src/main/ergoscript/rosen_deal.es`, and the five `rosen_deal_*.es` action contracts, `monero-oracle.md`, `ergo-intents-crosschain.md`, and EIP-0006.

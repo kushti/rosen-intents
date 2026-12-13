@@ -18,10 +18,10 @@
 //     serviceDeadline,maxDisputeNanoErg,flags], R8=origin deal id.
 //   Tracker R4=operator keys, R5=dispute AVL tree, R6=pool parameters,
 //     R7=pool fee recipient hash, R8=RSN id, R9=[operatorTokenId,disputeTokenId].
-//     All registers are preserved when the destination tracker is recreated.
+//     The dispute script preserves all registers when recreating the destination tracker.
 //   Dispute R4=origin, R5=vaultId||nonce, R6=[createdHeight,votingDeadline,kind,
 //     result,finalHeight], R7=[destinationPoolId,dealId], R9=paid event digest.
-//     R8 votes are not read by this action.
+//     This action reads only finalHeight and the paid event digest.
 //
 // TRANSACTIONS
 //   Inputs: 0 vault; 1 deal; 2 this action. Dispute form adds 3 destination
@@ -30,24 +30,16 @@
 //     trackers; dispute form lists source and any distinct attestation tracker.
 //     Roles sharing a pool id reuse one tracker. Destination is an input in
 //     dispute form and is not duplicated as a data-input.
-//   Outputs: var 0 low digit recreated action; var 6 vault; vars 7/8/9 source,
-//     destination, attestation pool fee outputs; var 10 UI fee output;
-//     var 11 recreated destination tracker in dispute form.
-//   Context vars: 0=actionCode*10+actionOutputIndex; 1=report form (0 direct,
-//     1 dispute); 2=eventDigest; 3=reportHeight; 4=five destination operator
-//     indices and 5=their signatures (direct only); 6=vault output; 7-10=fee
-//     outputs as above; 11=tracker output (dispute only).
+//   Outputs: var 6 vault; vars 7/8/9 source, destination, attestation pool fee
+//     outputs; var 10 UI fee output. The core preserves the action box, and the
+//     dispute script validates destination tracker recreation in dispute form.
+//   Context vars: 0=actionCode*10+selfOutputIndex (not read here); 1=report form
+//     (0 direct, 1 dispute); 2=eventDigest; 3=reportHeight; 4=five destination
+//     operator indices and 5=their signatures (direct only); 6=vault output;
+//     7-10=fee outputs as above.
 {
   val PAYMENT_DOMAIN = fromBase16("52495031")
-
-  val v = getVar[Byte](0).get
-  val action = v / 10
-  val serviceMerge = 3
-  val actionOut = OUTPUTS(v % 10)
-  val actionPreserved =
-    action == serviceMerge && INPUTS(2).id == SELF.id &&
-    actionOut.propositionBytes == SELF.propositionBytes &&
-    actionOut.value >= SELF.value && actionOut.tokens == SELF.tokens
+  val actionInputValid = INPUTS(2).id == SELF.id
 
   val trackerValid = { (tracker: Box) =>
     val keys = tracker.R4[Coll[Coll[Byte]]].get
@@ -92,8 +84,6 @@
   } else {
     CONTEXT.dataInputs(1)
   }
-  val destinationDispute = if (disputePresent) INPUTS(4) else deal
-  val destinationTrackerOut = if (disputePresent) OUTPUTS(getVar[Byte](11).get) else deal
   val sourcePoolId = dealRefs(1)
   val destinationPoolId = dealRefs(2)
   val attestationPoolId = dealRefs(3)
@@ -118,49 +108,36 @@
     fromBase16("01") ++ eventDigest ++ longToByteArray(reportHeight)
   val directValid = if (reportForm == 0) {
     val destinationKeys = destinationTracker.R4[Coll[Coll[Byte]]].get
-    val indices = getVar[Coll[Byte]](4).get
+    val operatorIndices = getVar[Coll[Byte]](4).get
     val signatures = getVar[Coll[Coll[Byte]]](5).get
+    val signaturePositions = Coll(0, 1, 2, 3, 4)
     eventDigest.size == 32 &&
     reportHeight >= dealNumbers(2) &&
     HEIGHT - reportHeight >= 0L && HEIGHT - reportHeight <= 30L &&
-    indices.size == 5 && signatures.size == 5 &&
-    indices(0) < indices(1) && indices(1) < indices(2) &&
-    indices(2) < indices(3) && indices(3) < indices(4) &&
-    Coll(0, 1, 2, 3, 4).forall({ (i: Int) =>
-      val pubKeyBytes = destinationKeys(indices(i).toInt)
-      val signature = signatures(i)
+    operatorIndices.size == 5 && signatures.size == 5 &&
+    operatorIndices(0) < operatorIndices(1) && operatorIndices(1) < operatorIndices(2) &&
+    operatorIndices(2) < operatorIndices(3) && operatorIndices(3) < operatorIndices(4) &&
+    signaturePositions.forall({ (signatureIndex: Int) =>
+      val operatorIndex = operatorIndices(signatureIndex).toInt
+      val pubKeyBytes = destinationKeys(operatorIndex)
+      val signature = signatures(signatureIndex)
       val signatureR = signature.slice(0, 33)
-      val a = decodePoint(signatureR)
-      val z = Global.fromBigEndianBytes[UnsignedBigInt](signature.slice(33, 65))
-      val e = Global.fromBigEndianBytes[UnsignedBigInt](blake2b256(signatureR ++ paymentMessage ++ pubKeyBytes))
-      groupGenerator.expUnsigned(z) == a.multiply(decodePoint(pubKeyBytes).expUnsigned(e))
+      val signatureNoncePoint = decodePoint(signatureR)
+      val responseScalar = Global.fromBigEndianBytes[UnsignedBigInt](signature.slice(33, 65))
+      val challengeScalar = Global.fromBigEndianBytes[UnsignedBigInt](blake2b256(signatureR ++ paymentMessage ++ pubKeyBytes))
+      groupGenerator.expUnsigned(responseScalar) == signatureNoncePoint.multiply(decodePoint(pubKeyBytes).expUnsigned(challengeScalar))
     })
   } else {
     true
   }
 
-  // Dispute form requires kind-1 PAID with matching report height/digest and
-  // atomic dispute-token/ERG return while preserving every tracker register.
+  // The dispute script authenticates the report, deal relation, and tracker refund.
   val disputeValid = if (disputePresent) {
-    val trackerTokens = destinationTracker.tokens
-    val trackerTokenIds = destinationTracker.R9[Coll[Coll[Byte]]].get
+    val destinationDispute = INPUTS(4)
     val disputeNumbers = destinationDispute.R6[Coll[Long]].get
     blake2b256(destinationDispute.propositionBytes) == %%DISPUTE_SCRIPT_HASH%% &&
-    destinationDispute.tokens(0)._1 == trackerTokenIds(1) &&
-    destinationDispute.R4[Coll[Byte]].get == deal.R8[Coll[Byte]].get &&
-    destinationDispute.R5[Coll[Byte]].get == vaultNftId ++ longToByteArray(dealNumbers(0)) &&
-    disputeNumbers(2) == 1L && disputeNumbers(3) == 1L && disputeNumbers(4) == reportHeight &&
-    destinationDispute.R7[Coll[Coll[Byte]]].get == Coll(destinationPoolId, dealId) &&
-    destinationDispute.R9[Coll[Byte]].get == eventDigest &&
-    destinationTrackerOut.propositionBytes == destinationTracker.propositionBytes &&
-    destinationTrackerOut.value == destinationTracker.value + destinationDispute.value &&
-    destinationTrackerOut.tokens == trackerTokens.updated(1, (trackerTokens(1)._1, trackerTokens(1)._2 + 1L)) &&
-    destinationTrackerOut.R4[Coll[Coll[Byte]]].get == destinationTracker.R4[Coll[Coll[Byte]]].get &&
-    destinationTrackerOut.R5[AvlTree].get == destinationTracker.R5[AvlTree].get &&
-    destinationTrackerOut.R6[Coll[Long]].get == destinationTracker.R6[Coll[Long]].get &&
-    destinationTrackerOut.R7[Coll[Byte]].get == destinationTracker.R7[Coll[Byte]].get &&
-    destinationTrackerOut.R8[Coll[Byte]].get == destinationTracker.R8[Coll[Byte]].get &&
-    destinationTrackerOut.R9[Coll[Coll[Byte]]].get == trackerTokenIds
+    disputeNumbers(4) == reportHeight &&
+    destinationDispute.R9[Coll[Byte]].get == eventDigest
   } else {
     true
   }
@@ -184,11 +161,12 @@
   val feeAmounts = Coll(poolFee, poolFee, poolFee, uiFee)
 
   // Every fee output has exact minimum ERG, recipient hash, and collateral amount.
-  val feesValid = Coll(0, 1, 2, 3).forall({ (i: Int) =>
-    val out = feeOutputs(i)
-    out.value == %%FEE_OUTPUT_NANOERG%% &&
-    blake2b256(out.propositionBytes) == feeRecipients(i) &&
-    out.tokens == Coll((collateralTokenId, feeAmounts(i)))
+  val feePositions = Coll(0, 1, 2, 3)
+  val feesValid = feePositions.forall({ (feeIndex: Int) =>
+    val feeOutput = feeOutputs(feeIndex)
+    feeOutput.value == %%FEE_OUTPUT_NANOERG%% &&
+    blake2b256(feeOutput.propositionBytes) == feeRecipients(feeIndex) &&
+    feeOutput.tokens == Coll((collateralTokenId, feeAmounts(feeIndex)))
   })
 
   // Return collateral minus success fees and the deal token, reduce outstanding
@@ -210,7 +188,7 @@
 
   // Require USER_PAID, a known report form, safe fee arithmetic, and all transitions.
   sigmaProp(
-    actionPreserved && counterpartsValid &&
+    actionInputValid && counterpartsValid &&
     dealNumbers(3) == 1L && (reportForm == 0 || reportForm == 1) &&
     vaultOutstanding >= payoutAmount && trackersValid && directValid && disputeValid && feesValid && vaultOutValid
   )
