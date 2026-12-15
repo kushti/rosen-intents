@@ -56,10 +56,9 @@ class RosenPoolSpec {
                 "SERVICE_MERGE_ACTION_NFT" to ConstValue.Bytes(actionNfts[3]),
                 "USER_PAYOUT_ACTION_NFT" to ConstValue.Bytes(actionNfts[4]),
                 "ADMIT_OPERATOR_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 25 }),
-                "OPERATOR_EXIT_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 28 }),
                 "TOP_UP_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 29 }),
             )
-            for (resource in listOf("rosen_pool.es", "rosen_permit.es", "rosen_dispute.es", "rosen_pool_operator_exit.es", "rosen_pool_admit_operator.es", "rosen_pool_top_up.es")) {
+            for (resource in listOf("rosen_pool.es", "rosen_permit.es", "rosen_dispute.es", "rosen_pool_admit_operator.es", "rosen_pool_top_up.es")) {
                 val tree = ContractCompiler.compileResourceV6(resource, common, prefix)
                 assertTrue(tree.bytes().size <= 4096, "$resource is ${tree.bytes().size} bytes")
             }
@@ -113,7 +112,7 @@ class RosenPoolSpec {
     }
 
     @Test
-    fun `AdmitOperator rejects an occupied slot and wrong permit funding`() {
+    fun `AdmitOperator rejects an occupied slot and malformed permit or tracker outputs`() {
         val env = PoolEnvironment()
         val tracker = env.tracker(formedCount = 1)
         val inputs = listOf(tracker, tracker, env.admissionBox)
@@ -132,6 +131,18 @@ class RosenPoolSpec {
             permit.additionalTokens(), permit.additionalRegisters(),
         )
         assertFalse(env.verifyAdmission(inputs, listOf(outputs[0], wrongPermit, outputs[2]), vars, env.operators.take(2)))
+
+        val wrongAssets = SigmaBridge.candidate(
+            permit.value(), permit.ergoTree(), permit.creationHeight(),
+            SigmaBridge.tokens(listOf(poolT(env.operatorTokenId, 2L), poolT(env.rsnTokenId, 50_000L))),
+            permit.additionalRegisters(),
+        )
+        assertFalse(env.verifyAdmission(inputs, listOf(outputs[0], wrongAssets, outputs[2]), vars, env.operators.take(2)))
+
+        val wrongTrackerValue = env.trackerCandidate(
+            tracker.value() + 1L, env.operatorKeys(2), 2, 100L, 6L, env.avl,
+        )
+        assertFalse(env.verifyAdmission(inputs, listOf(wrongTrackerValue, permit, outputs[2]), vars, env.operators.take(2)))
     }
 
     @Test
@@ -154,40 +165,6 @@ class RosenPoolSpec {
     }
 
     @Test
-    fun `OperatorExit returns collateral before formation and rejects exit after formation`() {
-        val env = PoolEnvironment()
-        val tracker = env.tracker(formedCount = 1)
-        val permit = env.permit(0)
-        val trackerOut = env.trackerCandidate(
-            tracker.value(), List(8) { ByteArray(0) }, 0, 100L, 8L, env.avl,
-        )
-        val ownerOut = env.ownerCandidate(permit)
-        val inputs = listOf(tracker, permit, env.exitBox)
-        val outputs = listOf(trackerOut, ownerOut, env.exitOut())
-        val poolVars = mapOf(0 to SigmaBridge.byteConst(30), 1 to SigmaBridge.byteConst(1), 3 to SigmaBridge.byteConst(1))
-        val permitVars = mapOf(0 to SigmaBridge.byteConst(10), 3 to SigmaBridge.byteConst(1))
-        val exitVars = mapOf(0 to SigmaBridge.byteConst(32), 3 to SigmaBridge.byteConst(1), 12 to SigmaBridge.byteConst(0))
-        assertTrue(env.verifyPool(tracker, inputs, outputs, poolVars, env.operators.take(1)))
-        assertTrue(env.verifyPermit(permit, inputs, outputs, permitVars, env.operators.take(1)))
-        assertTrue(env.verifyExit(inputs, outputs, exitVars, env.operators.take(1)))
-        assertFalse(env.verifyPermit(permit, inputs, outputs, permitVars))
-        assertFalse(env.verifyExit(inputs, outputs, exitVars, emptyList()))
-
-        val wrongOwner = SigmaBridge.candidate(
-            ownerOut.value(), env.driver.oracleTree, ownerOut.creationHeight(),
-            ownerOut.additionalTokens(), ownerOut.additionalRegisters(),
-        )
-        val wrongOutputs = listOf(trackerOut, wrongOwner, env.exitOut())
-        assertFalse(env.verifyPermit(permit, inputs, wrongOutputs, permitVars, env.operators.take(1)))
-        assertFalse(env.verifyExit(inputs, wrongOutputs, exitVars, env.operators.take(1)))
-
-        val formed = env.tracker(formedCount = 8)
-        val formedInputs = listOf(formed, permit, env.exitBox)
-        assertFalse(env.verifyPermit(permit, formedInputs, outputs, permitVars, env.operators.take(1)))
-        assertFalse(env.verifyExit(formedInputs, outputs, exitVars, env.operators.take(1)))
-    }
-
-    @Test
     fun `TopUp adds ERG and rejects register changes`() {
         val env = PoolEnvironment()
         val tracker = env.tracker()
@@ -197,12 +174,17 @@ class RosenPoolSpec {
         val vars = mapOf(0 to SigmaBridge.byteConst(40))
         val topupVars = mapOf(0 to SigmaBridge.byteConst(41), 12 to SigmaBridge.byteConst(0))
         assertTrue(env.verifyPool(tracker, inputs, outputs, vars))
+        assertFalse(env.verifyPool(tracker, inputs, outputs, mapOf(0 to SigmaBridge.byteConst(30))))
+        assertFalse(env.verifyPool(tracker, inputs, outputs, mapOf(0 to SigmaBridge.byteConst(50))))
+        assertFalse(env.verifyPool(tracker, inputs, listOf(valid), vars))
         assertTrue(env.verifyTopup(inputs, outputs, topupVars))
         val unchanged = env.trackerCandidate(tracker.value(), env.operatorKeys(8), 8, 100L, 0L, env.avl)
         assertFalse(env.verifyTopup(inputs, listOf(unchanged, env.topupOut()), topupVars))
         val changed = env.trackerCandidate(tracker.value() + 1L, env.operatorKeys(8), 8, 99L, 0L, env.avl)
         val changedOutputs = listOf(changed, env.topupOut())
         assertFalse(env.verifyTopup(inputs, changedOutputs, topupVars))
+        val changedRegister = env.trackerCandidate(tracker.value() + 1L, env.operatorKeys(8), 7, 100L, 0L, env.avl)
+        assertFalse(env.verifyTopup(inputs, listOf(changedRegister, env.topupOut()), topupVars))
 
         val modifiedAction = SigmaBridge.candidate(
             env.topupBox.value() - 1L, env.topupBox.ergoTree(), env.topupBox.creationHeight(),
@@ -227,8 +209,23 @@ class RosenPoolSpec {
         val permitVars = mapOf(0 to SigmaBridge.byteConst(1))
         assertTrue(env.verifyDispute(dispute, inputs, outputs, disputeVars, dataInputs = dataInputs))
         assertTrue(env.verifyPermit(permit, inputs, outputs, permitVars, env.operators.take(1), dataInputs = dataInputs))
+        assertFalse(env.verifyPermit(
+            permit, inputs, outputs, mapOf(0 to SigmaBridge.byteConst(11)),
+            env.operators.take(1), dataInputs = dataInputs,
+        ))
         assertFalse(env.verifyPermit(permit, inputs, outputs, permitVars, dataInputs = dataInputs))
+        assertFalse(env.verifyPermit(
+            permit, inputs, outputs, permitVars, env.operators.take(1),
+            dataInputs = listOf(env.tracker(formedCount = 7)),
+        ))
         assertFalse(env.verifyDispute(dispute, inputs, outputs, disputeVars, dataInputs = dataInputs, height = 1181))
+
+        val foreignDispute = env.dispute(poolId = ByteArray(32) { 9 })
+        val foreignOut = env.disputeCandidate(foreignDispute, votes = env.votes(0, digest))
+        assertFalse(env.verifyPermit(
+            permit, listOf(foreignDispute, permit), listOf(foreignOut, permitOut), permitVars,
+            env.operators.take(1), dataInputs = dataInputs,
+        ))
 
         val changedPermit = SigmaBridge.candidate(
             permit.value() + 1L, permit.ergoTree(), permit.creationHeight(),
@@ -252,8 +249,17 @@ class RosenPoolSpec {
         val output = env.disputeCandidate(dispute, result = 1L, finalHeight = 1000L, votes = votes, eventDigest = digest)
         val vars = mapOf(0 to SigmaBridge.byteConst(10), 1 to SigmaBridge.bytesConst(digest))
         assertTrue(env.verifyDispute(dispute, listOf(dispute), listOf(output), vars))
-        val insufficient = env.dispute(votes = votes.take(4) + List(4) { ByteArray(0) })
-        assertFalse(env.verifyDispute(insufficient, listOf(insufficient), listOf(output), vars))
+        val wrongDigestOutput = env.disputeCandidate(
+            dispute, result = 1L, finalHeight = 1000L, votes = votes, eventDigest = ByteArray(32) { 43 },
+        )
+        assertFalse(env.verifyDispute(dispute, listOf(dispute), listOf(wrongDigestOutput), vars))
+
+        val insufficientVotes = votes.take(4) + List(4) { ByteArray(0) }
+        val insufficient = env.dispute(votes = insufficientVotes)
+        val insufficientOutput = env.disputeCandidate(
+            insufficient, result = 1L, finalHeight = 1000L, votes = insufficientVotes, eventDigest = digest,
+        )
+        assertFalse(env.verifyDispute(insufficient, listOf(insufficient), listOf(insufficientOutput), vars))
     }
 
     @Test
@@ -266,8 +272,10 @@ class RosenPoolSpec {
         assertFalse(env.verifyDispute(dispute, listOf(dispute), listOf(output), vars, height = 1180))
 
         val digest = ByteArray(32) { 42 }
-        val quorum = env.dispute(votes = (0..4).map { digest } + List(3) { ByteArray(0) })
-        assertFalse(env.verifyDispute(quorum, listOf(quorum), listOf(output), vars, height = 1181))
+        val quorumVotes = (0..4).map { digest } + List(3) { ByteArray(0) }
+        val quorum = env.dispute(votes = quorumVotes)
+        val quorumOutput = env.disputeCandidate(quorum, result = 2L, finalHeight = 1181L, votes = quorumVotes)
+        assertFalse(env.verifyDispute(quorum, listOf(quorum), listOf(quorumOutput), vars, height = 1181))
     }
 
     @Test
@@ -293,7 +301,7 @@ class PoolEnvironment {
     val poolId = ByteArray(32) { 2 }
     val disputeTokenId = ByteArray(32) { 14 }
     val operatorTokenId = ByteArray(32) { 13 }
-    private val rsnTokenId = ByteArray(32) { 12 }
+    val rsnTokenId = ByteArray(32) { 12 }
     private val vaultId = ByteArray(32) { 1 }
     private val dealId = ByteArray(32) { 42 }
     private val originId = ByteArray(32) { 43 }
@@ -340,34 +348,15 @@ class PoolEnvironment {
         "SERVICE_MERGE_ACTION_NFT" to ConstValue.Bytes(actionNfts[3]),
         "USER_PAYOUT_ACTION_NFT" to ConstValue.Bytes(actionNfts[4]),
         "ADMIT_OPERATOR_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 25 }),
-        "OPERATOR_EXIT_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 28 }),
         "TOP_UP_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 29 }),
     ))
     val admissionTree: ErgoTree = ContractCompiler.compileResourceV6("rosen_pool_admit_operator.es", mapOf(
         "PERMIT_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(permitTree.bytes())),
         "PERMIT_MIN_NANOERG" to ConstValue.LongNum(1_000_000L),
     ))
-    val exitTree: ErgoTree = ContractCompiler.compileResourceV6("rosen_pool_operator_exit.es", mapOf(
-        "TRACKER_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(poolTree.bytes())),
-        "PERMIT_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(permitTree.bytes())),
-        "PERMIT_MIN_NANOERG" to ConstValue.LongNum(1_000_000L),
-    ))
     val topupTree: ErgoTree = ContractCompiler.compileResourceV6("rosen_pool_top_up.es")
     fun operatorKey(index: Int) = SigmaBridge.ecpEncoded(SigmaBridge.ecp(operators[index]), true)
     fun operatorKeys(count: Int) = List(8) { if (it < count) operatorKey(it) else ByteArray(0) }
-
-    private val exitActionNft = ByteArray(32) { 28 }
-    val exitBox = SigmaBridge.box(
-        1_000_000L,
-        exitTree,
-        SigmaBridge.tokens(listOf(poolT(exitActionNft, 1L))),
-        SigmaBridge.emptyRegs(),
-        "b3".repeat(32), 0, 1000,
-    )
-    fun exitOut() = SigmaBridge.candidate(
-        1_000_000L, exitTree, 1000,
-        SigmaBridge.tokens(listOf(poolT(exitActionNft, 1L))), SigmaBridge.emptyRegs(),
-    )
 
     private val admissionActionNft = ByteArray(32) { 25 }
     val admissionBox = SigmaBridge.box(
@@ -458,14 +447,6 @@ class PoolEnvironment {
         permit.value(), permitTree, 1000, permit.additionalTokens(), permit.additionalRegisters(),
     )
 
-    fun ownerCandidate(permit: ErgoBox): ErgoBoxCandidate = SigmaBridge.candidate(
-        permit.value(),
-        SigmaBridge.p2pkTree(operators[0].publicImage()),
-        1000,
-        SigmaBridge.tokens(listOf(poolT(rsnTokenId, 50_000L))),
-        SigmaBridge.emptyRegs(),
-    )
-
     fun dispute(
         result: Long = 0L,
         finalHeight: Long = 0L,
@@ -541,13 +522,6 @@ class PoolEnvironment {
         vars: Map<Int, EvaluatedValue<out SType>>,
         secrets: List<DLogProtocol.DLogProverInput>,
     ) = driver.verifySpend(admissionTree, admissionBox, inputs, emptyList(), outputs, 1000, vars = vars, secrets = secrets)
-
-    fun verifyExit(
-        inputs: List<ErgoBox>,
-        outputs: List<ErgoBoxCandidate>,
-        vars: Map<Int, EvaluatedValue<out SType>>,
-        secrets: List<DLogProtocol.DLogProverInput>,
-    ) = driver.verifySpend(exitTree, exitBox, inputs, emptyList(), outputs, 1000, vars = vars, secrets = secrets)
 
     fun verifyTopup(
         inputs: List<ErgoBox>,

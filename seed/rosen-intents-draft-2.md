@@ -166,7 +166,7 @@ Threshold signatures are not used in oracle pool design. In 2026, threshold sign
 operators are often insecure (see TSSHOCK attacks against Thorchain, or infrastructure exploits against Chainflip 
 operators). There is no inter-operator offchain communication in the oracle pool protocol.
 
-(TODO: unlock operation ?)
+Admission is irreversible, including while the pool is forming.
 
 ## Offchain
 

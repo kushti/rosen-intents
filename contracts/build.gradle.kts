@@ -1,5 +1,6 @@
 plugins {
     kotlin("jvm") version "2.2.21"
+    jacoco
 }
 
 group = "org.p2pgate"
@@ -46,5 +47,14 @@ sourceSets {
         resources {
             srcDir("src/main/ergoscript")
         }
+    }
+}
+
+
+tasks.jacocoTestReport {
+    dependsOn(tasks.test)
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
     }
 }

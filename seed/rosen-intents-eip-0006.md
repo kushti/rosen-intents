@@ -71,7 +71,7 @@ If a singleton is spent outside a recognized action, burned, or loses its requir
 | 8 | `sourceAmount` | `i64` | 17 | `maxDisputeNanoErg` | `i64` |
 | 9 | `destinationChain` | `i32` | | |
 
-`dealId = blake2b256(ASCII("RIOpenDispute") || encodedDealTerms)`.
+`dealId = blake2b256(ASCII("RID1") || encodedDealTerms)`.
 
 Decoders use `Global.fromBigEndianBytes[Short]`, `[Int]`, and `[Long]` for fixed-width signed integers rather than manual zero-padding. They reject non-canonical lengths, trailing bytes, negative values, zero amounts, invalid ranges, `A < MIN_PAYOUT_AMOUNT`, and `maxDisputeNanoErg` outside the signed `i64` range or below `2 * DISPUTE_MIN_NANOERG`. Commit's exact ERG equality and vault-minimum rule provide its upper bound. The attestation pool id comes from the vault. `UI_FEE_BPS = 5` and the 32-byte `UI_RECIPIENT_HASH` are compile-time deployment constants, not deal-term fields.
 
@@ -220,6 +220,8 @@ Self transitions:
 
 ### 4.4 Actions
 
+The current mainnet canary disables TopUp, Freeze, AnnounceWithdrawal, and CompleteWithdrawal with `sigmaProp(false)`; only Commit and final settlement actions are enabled. The action descriptions below specify the target protocol, not behavior enabled by the canary script.
+
 **Commit — OPERATING/WITHDRAWAL_GRACE → same.**
 Off-chain prerequisites: the current vault and selected source, destination, and attestation pools are tracked. These prerequisites are not replaced by the local on-chain checks.
 Data-inputs: source, destination, and attestation trackers, all formed and authenticated. Source is at index 0; destination is at index 1 when different from source, otherwise it reuses index 0. A distinct attestation tracker follows the listed payment trackers (index 1 when source and destination share, otherwise index 2); otherwise it reuses the matching payment tracker. Inputs: one vault. Outputs: recreated vault and deal.
@@ -331,17 +333,17 @@ CreatePool creates no permits and cannot initialize a tracker as FORMED. An inde
 | R9 | `Coll[Coll[Byte]]`, `[operatorTokenId, disputeTokenId]` |
 | Constants | `PERMIT_SCRIPT_HASH`, `DISPUTE_SCRIPT_HASH`, minimum ERG values, stake/timing constants |
 
-States are `FORMING` (`0<=formedCount<8`) and `FORMED` (`formedCount=8`). R7–R9, quorum, voting period, and stake parameters never change. R4 changes only through AdmitOperator/OperatorExit, R5 through CreateDispute, and token balances through the actions below. The tracker has no teardown path.
+States are `FORMING` (`0<=formedCount<8`) and `FORMED` (`formedCount=8`). R7–R9, quorum, voting period, and stake parameters never change. R4 changes only through AdmitOperator, R5 through CreateDispute, and token balances through the actions below. The tracker has no teardown path.
 
 ### 6.3 State transition diagram
 
 ```text
 [*] --CreatePool--> FORMING
-FORMING --AdmitOperator if count<8 / OperatorExit / TopUp--> FORMING
+FORMING --AdmitOperator if count<8 / TopUp--> FORMING
 FORMING --AdmitOperator eighth admission--> FORMED
 FORMED --CreateDispute / ConsumeReport / TopUp--> FORMED
 
-FORMED has no terminal state or post-formation operator exit.
+FORMED has no terminal state or membership changes.
 ```
 
 ### 6.4 Actions
@@ -350,7 +352,7 @@ FORMED has no terminal state or post-formation operator exit.
 Data-inputs: none. Inputs: tracker and permit funding. Outputs: recreated tracker and operator permit.
 Conditions: var 1 selects an empty key slot; var 2 supplies a new unique key; every existing operator and the new key signs; R4 and formedCount update; one operator token and exactly `OPERATOR_RSN_STAKE` RSN plus `PERMIT_MIN_NANOERG+OPERATOR_ERG_STAKE` nanoERG move into the permit. Var 3 selects the permit output. Admission at count 8 is impossible.
 
-Off-chain, a pool advances only through a confirmed AdmitOperator spending its currently tracked tracker and tracked AdmitOperator action box. The indexer creates a permit record only from the resulting exact permit output; permit-shaped boxes from other transactions are not tracked. A pool becomes FORMED in tracked state only after eight such admissions, with zero operator tokens in the tracker and one current tracked permit per index. Tracker CreateDispute, ConsumeReport, TopUp, and pre-formation OperatorExit update tracked state only when their complete authenticated transitions match.
+Off-chain, a pool advances only through a confirmed AdmitOperator spending its currently tracked tracker and tracked AdmitOperator action box. The indexer creates a permit record only from the resulting exact permit output; permit-shaped boxes from other transactions are not tracked. A pool becomes FORMED in tracked state only after eight such admissions, with zero operator tokens in the tracker and one current tracked permit per index. Tracker CreateDispute, ConsumeReport, and TopUp update tracked state only when their complete authenticated transitions match.
 
 **CreateDispute — FORMED → FORMED; executes with OpenDispute.**
 Data-inputs: vault whose `tokens(2)._1` equals the deal's `tokens(0)._1`. Inputs: tracker and deal. Outputs: recreated tracker, deal, and dispute.
@@ -359,10 +361,6 @@ Conditions: report kind matches the pool role; an authenticated insert adds `(va
 **ConsumeReport — FORMED → FORMED; executes with the corresponding deal action.**
 Data-inputs: none. Inputs: tracker and finalized dispute, together with the boxes required by the executing deal action. Outputs: recreated tracker and the deal action's outputs.
 Conditions: the dispute contract validates that the dispute's pool id, dispute-token id, deal id, origin-box id, and report kind match the deal; its result is source `PAID` for SourceReport, source `NOT_PAID` for NoDealMerge, destination `PAID` for ServiceMerge, or destination `NOT_PAID` for UserPayout. The dispute is destroyed, and the dispute contract requires exactly one dispute token and all dispute ERG to return to the tracker with every other tracker field preserved. The tracker core authenticates the executing deal action. No AVL proof or independent time-based cleanup is used.
-
-**OperatorExit — FORMING → FORMING; executes with the permit Exit action.**
-Data-inputs: none. Inputs: tracker, permit at fixed input 1, and action at fixed input 2. Outputs: recreated tracker at var 12 and owner collateral output at var 3.
-Conditions: leaving owner and every other current operator sign; the key slot clears, formedCount decreases, operator token returns to the tracker, and all permit ERG/RSN goes to the owner's P2PK output. Invalid once formed.
 
 **TopUp — any state → same.**
 Data-inputs: none. Inputs: tracker. Outputs: recreated tracker.
@@ -380,7 +378,7 @@ Conditions: ERG increases and all tokens and registers are preserved exactly. Pe
 | R6 | `Long`, operator index `0..7` |
 | R7 | `Long`, creation height |
 
-States are `PRE_FORMATION_ACTIVE`, `LOCKED_ACTIVE` after the tracker reaches 8, and terminal `CLOSED`. The eighth admission locks every permit without spending it. A recreated permit preserves value, tokens, script, and every register.
+States are `PRE_FORMATION_ACTIVE` and `LOCKED_ACTIVE` after the tracker reaches 8. Admission irreversibly locks the permit stake, and the eighth admission enables voting without spending the permits. A recreated permit preserves value, tokens, script, and every register.
 
 A tracked permit is created only by a tracked AdmitOperator and updated only by a valid Vote recreation. Since admission fixes the exact stake and Vote preserves the entire permit, every subsequently tracked permit retains that stake by induction. Direct reports use current keys from a tracked FORMED pool, and dispute processing uses only that pool's tracked permits; neither path needs permit history or extra permit data-inputs in its transaction.
 
@@ -389,20 +387,14 @@ A tracked permit is created only by a tracked AdmitOperator and updated only by 
 ```text
 [*] --AdmitOperator issue permit--> PRE_FORMATION_ACTIVE
 PRE_FORMATION_ACTIVE --eighth AdmitOperator admission--> LOCKED_ACTIVE
-PRE_FORMATION_ACTIVE --OperatorExit unanimous exit--> CLOSED
 LOCKED_ACTIVE --Vote--> LOCKED_ACTIVE
-CLOSED --> [*]
 ```
 
 ### 7.3 Actions
 
 **Vote — LOCKED_ACTIVE → LOCKED_ACTIVE; executes with the dispute Vote action.**
 Data-inputs: pool tracker identified by R5. Inputs: permit and pending dispute. Outputs: identical permit and recreated dispute.
-Conditions: tracker R4(R6) equals permit R4, `proveDlog(decodePoint(R4))` signs the transaction, and the dispute Vote action writes the supplied event digest into this index's previously empty vote slot.
-
-**Exit — PRE_FORMATION_ACTIVE → CLOSED; executes with OperatorExit.**
-Data-inputs: none. Inputs: permit and tracker. Outputs: recreated tracker and owner collateral output.
-Conditions: OperatorExit's unanimous signatures and tracker updates hold; the permit is destroyed and its operator token returns to the tracker. No exit exists from `LOCKED_ACTIVE`.
+Conditions: tracker R4(R6) equals permit R4, `proveDlog(decodePoint(R4))` signs the transaction, and the dispute Vote action writes the supplied event digest into this index's previously empty vote slot. Every other permit action code is rejected.
 
 ## 8. Dispute
 
@@ -497,8 +489,8 @@ Direct payment reports use tracker data-inputs. Dispute reports are spending inp
 
 1. **CreatePool:** an exact genesis output starts a tracked FORMING pool; malformed or directly FORMED genesis outputs are ignored.
 2. **AdmitOperator:** the tracker issues an operator permit with one operator token and the required RSN/ERG stake. Existing operators and the new key approve. Only these exact outputs enter the tracked permit set.
-3. The eighth AdmitOperator admission moves the tracker to `FORMED` and every permit to `LOCKED_ACTIVE`; no further AdmitOperator/OperatorExit membership changes are possible.
-4. **Vote:** a tracked permit authorizes one vote slot in a dispute and is recreated unchanged, inductively preserving its stake. **OperatorExit** permits unanimous exit only before formation. **TopUp** only adds tracker ERG.
+3. The eighth AdmitOperator admission moves the tracker to `FORMED` and every permit to `LOCKED_ACTIVE`; no further admissions or other membership changes are possible.
+4. **Vote:** a tracked permit authorizes one vote slot in a dispute and is recreated unchanged, inductively preserving its stake. Admission is irreversible, and **TopUp** only adds tracker ERG.
 
 ## 10. Invariants and implementation notes
 
@@ -511,7 +503,7 @@ Direct payment reports use tracker data-inputs. Dispute reports are spending inp
 - **Payouts:** recipient hashes, fee outputs, compile-time UI configuration, collateral amounts, and settlement ERG are consensus-checked. No-deal resolution pays no fees.
 - **Reports:** five distinct operator keys are required for direct attestations or matching votes. Source `reportHeight`, not the later application height, determines the service deadline.
 - **Disputes:** one source and one destination dispute are allowed per deal. Each permit writes one slot; a final `PAID` names one quorum digest, while `NOT_PAID` proves no quorum.
-- **Lifecycle:** frozen vaults accept no new commitments; existing deals still settle. Withdrawal requires its delay, zero outstanding, and all deal tokens. Pool membership is immutable at 8.
+- **Lifecycle:** frozen vaults accept no new commitments; existing deals still settle. Withdrawal requires its delay, zero outstanding, and all deal tokens. Admission is irreversible, and pool membership is immutable at 8 after formation.
 - **Report lifecycle:** a dispute is consumed atomically by its deal action, returning its token and ERG to the tracker. It cannot be deleted independently while a deal needs it; abandoned disputes remain until the three-year burn path. Positive collateral and deal-token entries are preserved in every non-terminal vault.
 - **Off-chain trust:** conforming software discovers and uses only tracked deployments, pools, vaults, permits, and deals. Tracking proves protocol conformance, not operator honesty, independence, reputation, or liveness. Pools validate foreign inclusion, confirmations, event uniqueness, payment deadlines, reorgs, and any taint policy. Height durations use nominal two-minute blocks.
 

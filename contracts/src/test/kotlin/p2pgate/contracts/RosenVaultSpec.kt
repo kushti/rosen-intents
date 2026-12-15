@@ -75,6 +75,20 @@ class RosenVaultSpec {
     }
 
     @Test
+    fun `disabled vault actions reject arbitrary draining`() {
+        for (action in listOf(1, 5, 6, 7)) {
+            val fixture = RosenCommitFixture()
+            val drain = SigmaBridge.candidate(
+                1L, fixture.vaultTree, 1000, SigmaBridge.emptyTokens(), SigmaBridge.emptyRegs(),
+            )
+            assertFalse(fixture.verify(
+                vars = mapOf(0 to SigmaBridge.byteConst(action * 10)),
+                outputs = listOf(drain),
+            ), "action $action drained the vault")
+        }
+    }
+
+    @Test
     fun `compiled deal script fits proposition limit`() {
         val size = RosenMergeFixture(action = 2).dealTree.bytes().size
         assertTrue(size <= 4096, "Compiled deal script is $size bytes")
@@ -635,7 +649,6 @@ private class RosenMergeFixture(
         "PERMIT_MIN_NANOERG" to ConstValue.LongNum(1_000_000L),
         "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(1_000_000L),
         "ADMIT_OPERATOR_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 25 }),
-        "OPERATOR_EXIT_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 28 }),
         "TOP_UP_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 29 }),
     ))
     private val trackerScriptHash = SigmaBridge.blake2b256(poolTree.bytes())

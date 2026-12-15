@@ -140,6 +140,9 @@ class RosenReportSpec {
 
         val early = env.dealBox(commitHeight = 1000L)
         assertFalse(env.verifyAction(1, listOf(early, deal, action, tracker), dataInputs, outputs, actionVars))
+
+        val forming = env.pool.tracker(formedCount = 7)
+        assertFalse(env.verifyAction(1, listOf(deal, deal, action, forming), dataInputs, outputs, actionVars))
     }
 
     @Test
@@ -206,6 +209,7 @@ class RosenReportSpec {
         assertTrue(env.verifyDeal(deal, inputs, dataInputs, outputs, mapOf(0 to SigmaBridge.byteConst(10))))
         assertTrue(env.verifyAction(1, inputs, dataInputs, outputs, actionVars))
         assertFalse(env.verifyAction(1, inputs, dataInputs, outputs, actionVars + (3 to SigmaBridge.bytesConst(ByteArray(32)))))
+        assertTrue(env.pool.verifyPool(tracker, inputs, outputs, poolVars))
 
         val duplicate = env.dealBox(status = 1L, flags = 2L, sharedPool = true, origin = origin)
         val duplicateOutputs = listOf(

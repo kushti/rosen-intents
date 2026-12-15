@@ -2,6 +2,7 @@ plugins {
     kotlin("jvm") version "2.2.21"
     kotlin("plugin.serialization") version "2.2.21"
     application
+    jacoco
 }
 
 group = "org.p2pgate"
@@ -21,6 +22,7 @@ val ktorVersion = "3.0.3"
 
 dependencies {
     implementation(project(":oracle-monero"))
+    implementation(project(":rosen-offchain"))
     implementation("org.ergoplatform:ergo-appkit_2.13:6.0.1")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("io.ktor:ktor-server-core:$ktorVersion")
@@ -64,5 +66,14 @@ tasks.test {
     useJUnitPlatform()
     testLogging {
         events("passed", "failed")
+    }
+}
+
+
+tasks.jacocoTestReport {
+    dependsOn(tasks.test)
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
     }
 }

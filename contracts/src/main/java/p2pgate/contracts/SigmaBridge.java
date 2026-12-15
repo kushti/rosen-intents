@@ -85,6 +85,28 @@ public final class SigmaBridge {
         return sigma.ast.AvlTreeConstant$.MODULE$.apply(tree);
     }
 
+    public static sigma.AvlTree avlTreeFromDigest(byte[] digest, int keyLength, int valueLength) {
+        return new sigma.data.CAvlTree(new sigma.data.AvlTreeData(
+                collFrom(digest), sigma.data.AvlTreeFlags.InsertOnly(), keyLength, scala.Option.apply(valueLength)));
+    }
+
+    public static sigma.GroupElement groupElement(byte[] encoded) {
+        return org.ergoplatform.sdk.JavaHelpers$.MODULE$.decodeStringToGE(java.util.HexFormat.of().formatHex(encoded));
+    }
+
+    public static byte[] serializeConstant(sigma.ast.EvaluatedValue<? extends sigma.ast.SType> constant) {
+        sigma.serialization.SigmaByteWriter writer = sigma.serialization.SigmaSerializer$.MODULE$.startWriter();
+        sigma.serialization.ConstantSerializer$.MODULE$.apply(sigma.ast.DeserializationSigmaBuilder$.MODULE$)
+                .serialize((sigma.ast.Constant<sigma.ast.SType>) constant, writer);
+        return writer.toBytes();
+    }
+
+    public static sigma.ast.EvaluatedValue<? extends sigma.ast.SType> deserializeConstant(byte[] bytes) {
+        return sigma.serialization.ConstantSerializer$.MODULE$
+                .apply(sigma.ast.DeserializationSigmaBuilder$.MODULE$)
+                .deserialize(sigma.serialization.SigmaSerializer$.MODULE$.startReader(bytes, 0));
+    }
+
     public static <T> sigma.ast.EvaluatedValue<? extends sigma.ast.SType> collConst(
             List<T> items, sigma.data.RType<T> rtype, sigma.ast.SType elementType) {
         return sigma.ast.CollectionConstant$.MODULE$.apply((sigma.Coll<Object>) collOf(items, rtype), elementType);
@@ -120,6 +142,12 @@ public final class SigmaBridge {
 
         public void lookup(byte[] key) {
             prover.performOneOperation(new scorex.crypto.authds.avltree.batch.Lookup(key));
+        }
+
+        public byte[] lookupValue(byte[] key) {
+            scala.util.Try<scala.Option<byte[]>> result = prover.performOneOperation(
+                    new scorex.crypto.authds.avltree.batch.Lookup(key));
+            return result.isSuccess() && result.get().isDefined() ? result.get().get() : null;
         }
 
         public byte[] proof() {

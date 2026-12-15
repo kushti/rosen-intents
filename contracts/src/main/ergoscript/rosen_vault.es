@@ -1,6 +1,6 @@
 // This box: Rosen collateral vault.
-// TopUp, Freeze, AnnounceWithdrawal, and CompleteWithdrawal are accept-all
-// sketches. Do not deploy.
+// TopUp, Freeze, AnnounceWithdrawal, and CompleteWithdrawal are disabled in
+// this version. Only Commit and final settlement actions may spend the vault.
 //
 // TOKENS
 //   tokens(0): vault NFT, identifies the vault and its deals.
@@ -47,18 +47,18 @@
 //   Outputs: the deal action selects the vault output (NoDealMerge/UserPayout
 //     var 1, ServiceMerge var 6) and the recreated action output (var 0).
 //
-// TOP UP (code 1; sketch)
+// TOP UP (code 1; disabled for now)
 //   Intended to add collateral/ERG while preserving vault registers and token
 //   ids. Currently only var 0 is checked; no inputs, data-inputs, outputs,
 //   tokens, or registers are validated.
-// FREEZE (code 5; sketch)
+// FREEZE (code 5; disabled for now)
 //   Intended to set R8 frozen using equivocation evidence. Currently only var 0
 //   is checked; no evidence inputs, data-inputs, outputs, tokens, or registers
 //   are validated.
-// ANNOUNCE WITHDRAWAL (code 6; sketch)
+// ANNOUNCE WITHDRAWAL (code 6; disabled for now)
 //   Intended to set R7 under owner signature. Currently only var 0 is checked;
 //   no inputs, data-inputs, outputs, tokens, or registers are validated.
-// COMPLETE WITHDRAWAL (code 7; sketch)
+// COMPLETE WITHDRAWAL (code 7; disabled for now)
 //   Intended to drain an empty vault after the R7 delay. Currently only var 0
 //   is checked; no inputs, data-inputs, outputs, tokens, or registers are
 //   validated.
@@ -254,8 +254,7 @@
     sigmaProp(termsValid && trackersValid && serviceValid && stampValid &&
       operating && quotaValid && ergValid && vaultOutValid && dealOutValid)
   } else if (action == topUp) {
-    // TopUp: Add ERG to the vault (sketch only).
-    sigmaProp(true)
+    sigmaProp(false)
   } else if (action >= noDealMerge && action <= userPayout) {
     // NoDealMerge/ServiceMerge/UserPayout: Require this vault at input 0 and the
     // deployment deal at input 1, with the vault's deal-token id and vault NFT in
@@ -269,14 +268,11 @@
       deal.R6[Coll[Coll[Byte]]].get(0) == vaultNftId
     )
   } else if (action == freeze) {
-    // Freeze: Freeze the vault for equivocation (sketch only).
-    sigmaProp(true)
+    sigmaProp(false)
   } else if (action == announceWithdrawal) {
-    // AnnounceWithdrawal: Announce withdrawal (sketch only).
-    sigmaProp(true)
+    sigmaProp(false)
   } else if (action == completeWithdrawal) {
-    // CompleteWithdrawal: Complete withdrawal (sketch only).
-    sigmaProp(true)
+    sigmaProp(false)
   } else {
     // Reject unknown action codes.
     sigmaProp(false)
