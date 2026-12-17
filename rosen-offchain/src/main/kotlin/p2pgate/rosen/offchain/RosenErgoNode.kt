@@ -134,6 +134,10 @@ class RosenErgoNode(
 
     suspend fun postJson(path: String, body: JsonElement): JsonElement {
         val response = client.post("${baseUrl.trimEnd('/')}$path") {
+            timeout {
+                requestTimeoutMillis = 180_000
+                socketTimeoutMillis = 180_000
+            }
             contentType(ContentType.Application.Json)
             setBody(body.toString())
         }

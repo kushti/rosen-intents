@@ -54,8 +54,10 @@ internal class BasisDriver(
 
     suspend fun tracker(): RosenBox {
         val current = state()["trackerId"]?.jsonPrimitive?.content
-            ?: Json.parseToJsonElement(output.resolve("top-up-state.json").readText()).jsonObject.getValue("trackerId").jsonPrimitive.content
-        return box(current).first
+        if (current != null) return box(current).first
+        val boxes = node.getJson("/blockchain/box/unspent/byTokenId/$poolNft?limit=100").jsonArray
+        return boxes.map { chain.parseBox(it.jsonObject, it.jsonObject["transactionId"]?.jsonPrimitive?.content ?: "") }
+            .single { it.scriptHash == poolNftScriptHash() }
     }
 
     suspend fun vault(): RosenBox = box(stateId("vaultBoxId")).first

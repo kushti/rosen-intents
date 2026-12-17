@@ -121,8 +121,7 @@ private class RealDealDriver(
 
     private suspend fun setup() {
         journal.optional("vaultGenesisTransactionId")?.let { txid ->
-            val transaction = waitErgo(txid)
-            recordVault(transaction)
+            recordVault(txid)
             println(txid)
             return
         }
@@ -143,8 +142,7 @@ private class RealDealDriver(
         val txid = journal.transactionId("vaultGenesisTransactionId") {
             node.postJson("/wallet/transaction/send", request).jsonPrimitive.content
         }
-        val transaction = waitErgo(txid)
-        recordVault(transaction)
+        recordVault(txid)
         println(txid)
     }
 
@@ -188,20 +186,23 @@ private class RealDealDriver(
             require(tracker.byteLists(4)[index].contentEquals(publicKey))
         }
         val helper = SigmaBridge.avlEmptyInsertOnly()
-        helper.insert(ByteBuffer.allocate(8).putLong(terms.nonce).array(), terms.dealId)
+        helper.insert(ByteBuffer.allocate(8).putLong(terms.nonce + 1).array(), terms.dealId)
         val proof = helper.proof()
         val updatedTree = SigmaBridge.avlDigest(helper.tree().updateDigest(SigmaBridge.collFrom(helper.digest())))
         val verifier = SigmaBridge.avlVerifier(vault.tree(5), proof, 8, -1)
-        require(SigmaBridge.avlInsert(verifier, ByteBuffer.allocate(8).putLong(terms.nonce).array(), terms.dealId))
+        require(SigmaBridge.avlInsert(verifier, ByteBuffer.allocate(8).putLong(terms.nonce + 1).array(), terms.dealId))
         require(SigmaBridge.avlVerifierDigest(verifier).contentEquals(updatedTree))
         val indexer = RosenIndexer(manifest)
         indexer.pools[poolNft] = TrackedPool(tracker)
         indexer.vaults[vault.token(0).id] = TrackedVault(vault)
         val serviceSignature = RosenSchnorr.sign(basis.secret(fundingAddress), RosenProtocol.serviceMessage(terms.encode()))
+        require(RosenSchnorr.verify(ownerPublicKey, RosenProtocol.serviceMessage(terms.encode()), serviceSignature)) {
+            "vault owner signature does not match address"
+        }
         val quorum = basis.quorum(RosenProtocol.preDealMessage(poolNft.hexToBytes(), terms.dealId))
         val transaction = RosenTransactionFactory.commit(
             indexer, terms, serviceSignature, quorum, updatedTree, proof, "real-commit",
-            maxOf(node.fullHeight() + 1, vault.creationHeight),
+            maxOf(currentHeight() + 1, vault.creationHeight),
         )
         val funding = basis.funding()
         val signed = basis.execute(
@@ -240,7 +241,7 @@ private class RealDealDriver(
                 }.toString())
             }
         }
-        val reportHeight = journal.optional("sourceReportHeight")?.toLong() ?: node.fullHeight().toLong().also {
+        val reportHeight = journal.optional("sourceReportHeight")?.toLong() ?: currentHeight().toLong().also {
             journal.update("sourceReportHeight", it)
         }
         val stamps = sourceStamps(terms, paymentTxid, signature, reportHeight)
@@ -260,7 +261,7 @@ private class RealDealDriver(
         val funding = basis.funding()
         val transaction = RosenTransactionFactory.sourceReport(
             indexer, deal, funding, digest, reportHeight, quorum, "real-source",
-            maxOf(node.fullHeight() + 1, deal.creationHeight),
+            maxOf(currentHeight() + 1, deal.creationHeight),
         )
         val types = mapOf(
             0 to RosenContextTypes(longVariables = setOf(3), byteVariables = setOf(0, 1, 6)),
@@ -274,7 +275,7 @@ private class RealDealDriver(
 
     private suspend fun destination() {
         journal.optional("real-mergeTransactionId")?.let { txid ->
-            recordMerge(waitErgo(txid))
+            recordMerge(txid)
             println(txid)
             return
         }
@@ -282,20 +283,23 @@ private class RealDealDriver(
         val userAddress = journal.required("userErgoAddress")
         val testUsd = journal.required("testUsdTokenId")
         val paymentTxid = journal.transactionId("destinationPaymentTransactionId") {
-            val request = JsonArray(listOf(buildJsonObject {
-                put("address", userAddress)
-                put("value", 1_000_000L)
-                put("assets", JsonArray(listOf(buildJsonObject {
-                    put("tokenId", testUsd)
-                    put("amount", REAL_DEAL_TESTUSD_RAW)
+            val request = buildJsonObject {
+                put("requests", JsonArray(listOf(buildJsonObject {
+                    put("address", userAddress)
+                    put("value", 1_000_000L)
+                    put("assets", JsonArray(listOf(buildJsonObject {
+                        put("tokenId", testUsd)
+                        put("amount", REAL_DEAL_TESTUSD_RAW)
+                    })))
                 })))
-            }))
-            node.postJson("/wallet/payment/send", request).jsonPrimitive.content
+                put("fee", 1_000_000L)
+            }
+            node.postJson("/wallet/transaction/send", request).jsonPrimitive.content
         }
-        val payment = waitErgo(paymentTxid)
+        val payment = waitErgo(paymentTxid, 1)
         val outputIndex = destinationOutputIndex(payment, userAddress, testUsd)
         journal.update("destinationPaymentOutputIndex", outputIndex)
-        val reportHeight = journal.optional("destinationReportHeight")?.toLong() ?: node.fullHeight().toLong().also {
+        val reportHeight = journal.optional("destinationReportHeight")?.toLong() ?: currentHeight().toLong().also {
             journal.update("destinationReportHeight", it)
         }
         val stamps = destinationStamps(terms, paymentTxid, outputIndex, userAddress, testUsd, reportHeight)
@@ -317,7 +321,7 @@ private class RealDealDriver(
         val funding = basis.funding()
         val transaction = RosenTransactionFactory.serviceMerge(
             indexer, deal, funding, digest, reportHeight, quorum, "real-merge",
-            maxOf(node.fullHeight() + 1, deal.creationHeight),
+            maxOf(currentHeight() + 1, deal.creationHeight),
         )
         val types = mapOf(
             0 to RosenContextTypes(longVariables = setOf(3), byteVariables = setOf(0, 1, 6, 7, 8, 9, 10)),
@@ -326,13 +330,14 @@ private class RealDealDriver(
         )
         val signed = basis.execute("real-merge", transaction, funding, appendFunding = false, types = types)
         val txid = signed.getValue("id").jsonPrimitive.content
-        recordMerge(waitErgo(txid))
+        recordMerge(txid)
         println(txid)
     }
 
     private suspend fun verify() {
         val mergeTxid = journal.required("real-mergeTransactionId")
-        val merge = waitErgo(mergeTxid)
+        recordMerge(mergeTxid)
+        val merge = Json.parseToJsonElement(output.resolve("real-merge-signed.json").readText()).jsonObject
         val vault = basis.vault()
         require(vault.value == 16_000_000L)
         require(vault.token(1).amount == REAL_DEAL_VAULT_TESTUSD_RAW - 24)
@@ -463,9 +468,30 @@ private class RealDealDriver(
         return terms
     }
 
-    private suspend fun waitErgo(txid: String): JsonObject {
+    private suspend fun currentHeight(): Int {
         repeat(360) {
-            node.transactionById(txid)?.let { return it }
+            try {
+                return node.fullHeight()
+            } catch (_: io.ktor.client.plugins.HttpRequestTimeoutException) {
+                delay(5_000)
+            } catch (_: java.io.IOException) {
+                delay(5_000)
+            }
+        }
+        error("timed out reading Ergo height")
+    }
+
+    private suspend fun waitErgo(txid: String, confirmations: Int = 0): JsonObject {
+        repeat(360) {
+            val transaction = try {
+                node.transactionById(txid)
+            } catch (_: io.ktor.client.plugins.HttpRequestTimeoutException) {
+                null
+            } catch (_: java.io.IOException) {
+                null
+            }
+            val confirmed = transaction?.get("numConfirmations")?.jsonPrimitive?.longOrNull?.let { it >= confirmations } == true
+            if (transaction != null && confirmed) return transaction
             delay(5_000)
         }
         error("timed out waiting for Ergo transaction $txid")
@@ -477,18 +503,39 @@ private class RealDealDriver(
             val inclusion = transaction?.blockHeight
             if (transaction != null && !transaction.inPool && inclusion != null) {
                 val current = daemon.getInfo().height
-                if (current - inclusion >= confirmations) return
+                if (current - inclusion + 1 >= confirmations) return
             }
             delay(10_000)
         }
         error("timed out waiting for Monero transaction $txid")
     }
 
-    private fun recordVault(transaction: JsonObject) {
-        val output = transaction.getValue("outputs").jsonArray.single {
-            it.jsonObject["assets"]?.jsonArray.orEmpty().any { asset -> asset.jsonObject["tokenId"]?.jsonPrimitive?.content == journal.required("vaultNftId") }
-        }.jsonObject
-        journal.update("vaultBoxId", output.getValue("boxId").jsonPrimitive.content)
+    private suspend fun recordVault(transactionId: String) {
+        repeat(360) {
+            val vault = try {
+                node.getJson("/blockchain/box/unspent/byTokenId/${journal.required("vaultNftId")}?limit=100").jsonArray
+                    .map { it.jsonObject }.singleOrNull {
+                        it["transactionId"]?.jsonPrimitive?.content == transactionId
+                    }
+            } catch (_: io.ktor.client.plugins.HttpRequestTimeoutException) {
+                null
+            } catch (_: java.io.IOException) {
+                null
+            }
+            if (vault != null) {
+                require(vault.getValue("value").jsonPrimitive.long == 20_000_000L)
+                val assets = vault.getValue("assets").jsonArray.associate {
+                    it.jsonObject.getValue("tokenId").jsonPrimitive.content to it.jsonObject.getValue("amount").jsonPrimitive.long
+                }
+                require(assets[journal.required("vaultNftId")] == 1L)
+                require(assets[journal.required("testUsdTokenId")] == REAL_DEAL_VAULT_TESTUSD_RAW)
+                require(assets[journal.required("dealTokenId")] == 2L)
+                journal.update("vaultBoxId", vault.getValue("boxId").jsonPrimitive.content)
+                return
+            }
+            delay(5_000)
+        }
+        error("timed out waiting for vault transaction $transactionId")
     }
 
     private suspend fun recordCommit(transaction: JsonObject) {
@@ -505,11 +552,29 @@ private class RealDealDriver(
         journal.update("sourceActionId", action.getValue("boxId").jsonPrimitive.content)
     }
 
-    private fun recordMerge(transaction: JsonObject) {
-        val vault = basis.outputsByToken(transaction, journal.required("vaultNftId")).single()
-        val action = basis.outputsByToken(transaction, manifest.serviceMergeActionNft).single()
+    private suspend fun recordMerge(transactionId: String) {
+        val vault = confirmedOutputByToken(journal.required("vaultNftId"), transactionId)
+        val action = confirmedOutputByToken(manifest.serviceMergeActionNft, transactionId)
         journal.update("vaultBoxId", vault.getValue("boxId").jsonPrimitive.content)
         journal.update("mergeActionId", action.getValue("boxId").jsonPrimitive.content)
+    }
+
+    private suspend fun confirmedOutputByToken(tokenId: String, transactionId: String): JsonObject {
+        repeat(360) {
+            val output = try {
+                node.getJson("/blockchain/box/unspent/byTokenId/$tokenId?limit=100").jsonArray
+                    .map { it.jsonObject }.singleOrNull {
+                        it["transactionId"]?.jsonPrimitive?.content == transactionId
+                    }
+            } catch (_: io.ktor.client.plugins.HttpRequestTimeoutException) {
+                null
+            } catch (_: java.io.IOException) {
+                null
+            }
+            if (output != null) return output
+            delay(5_000)
+        }
+        error("timed out waiting for output of $transactionId with token $tokenId")
     }
 
     private fun destinationOutputIndex(transaction: JsonObject, userAddress: String, testUsd: String): Long {
@@ -567,7 +632,7 @@ fun main(args: Array<String>) = runBlocking {
     val poolDirectory = File(args[3]).absoluteFile
     val output = File(args[4]).absoluteFile
     output.mkdirs()
-    listOf("assets.json", "action-assets.json", "test-rsn.json", "operators.json").forEach { name ->
+    listOf("assets.json", "action-assets.json", "test-rsn.json", "operators.json", "top-up-state.json").forEach { name ->
         val target = output.resolve(name)
         if (!target.exists()) poolDirectory.resolve(name).copyTo(target)
     }
