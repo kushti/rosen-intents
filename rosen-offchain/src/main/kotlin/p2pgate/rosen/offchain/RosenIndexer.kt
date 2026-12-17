@@ -19,6 +19,7 @@ data class RosenBox(
     val tokens: List<RosenToken>,
     val registers: Map<Int, RegisterValue>,
     val transactionId: String = id,
+    val outputIndex: Int? = null,
 ) {
     fun bytes(r: Int): ByteArray = (registers[r] as? BytesValue)?.bytes ?: error("R$r is not bytes")
     fun long(r: Int): Long = (registers[r] as? LongValue)?.value ?: error("R$r is not a long")
@@ -187,7 +188,9 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         } ?: return false
         val keys = pool.box.byteLists(4).mapIndexed { i, key -> if (i == index) newKey else key }
         val count = pool.box.longs(6)[0] + 1
-        val expectedTokens = listOf(input.tokens[0], input.tokens[1], input.tokens[2].copy(amount = input.tokens[2].amount - 1))
+        val remainingOperatorTokens = input.tokens[2].amount - 1
+        val expectedTokens = input.tokens.take(2) +
+            if (remainingOperatorTokens > 0) listOf(input.tokens[2].copy(amount = remainingOperatorTokens)) else emptyList()
         val validPool = output.scriptHash == input.scriptHash && output.tokens == expectedTokens &&
             output.byteLists(4) sameBytes keys && output.longs(6) == pool.box.longs(6).toMutableList().also { it[0] = count } &&
             output.tree(5).contentEquals(pool.box.tree(5)) && output.bytes(7).contentEquals(pool.box.bytes(7)) &&

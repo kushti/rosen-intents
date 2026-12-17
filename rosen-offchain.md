@@ -3,6 +3,7 @@
 Status: implementation draft for the contracts in `contracts/src/main/ergoscript`.
 The contract bytes and prover/interpreter vectors are authoritative.
 The production per-pool/per-operator runtime is `rosen-operator`; its configuration, recovery, monitoring, and MCP control plane are documented in `rosen-operator.md`.
+Monero addresses, proof verification, event encoding, watch state, and live checks are documented in `monero-implementation.md`.
 
 ## 1. Actors and transports
 

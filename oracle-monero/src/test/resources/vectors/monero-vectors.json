@@ -92,50 +92,6 @@
       "network": "stagenet"
     }
   ],
-  "dealTerms": [
-    {
-      "address": "73LhUiix4DVFMcKhsPRG51QmCsv8dYYbL6GcQoLwEEFvPvkVvc7BhebfA4pnEFF9Lq66hwvLqBvpHjTcqvpJMHmmNjPPBqa",
-      "amount": "1000000000000",
-      "buyerPubKey": "021111111111111111111111111111111111111111111111111111111111111111",
-      "bytes": "02a0a1a2a3a4a5a6a7a8a9aaabacadaeaf0303000000e8d4a510000000000000003cf05553440211111111111111111111111111111111111111111111111111111111111111110322222222222222222222222222222222222222222222222222222222222222226b49d2002f88d7c2225378ff40288f3337640135525fd36534e05f451d231112ebf90881",
-      "dealId": "d522871654337ffde5af01d853b501972b184e580b895767845c904644004ce4",
-      "fiatAmount": "15600",
-      "fiatCurrency": "USD",
-      "name": "xmr-v2-stagenet",
-      "nonce": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
-      "quoteExpiry": 1800000000,
-      "recipientHash": "2f88d7c2225378ff40288f3337640135525fd36534e05f451d231112ebf90881",
-      "sellerPubKey": "032222222222222222222222222222222222222222222222222222222222222222"
-    },
-    {
-      "address": "42ey1afDFnn4886T7196doS9GPMzexD9gXpsZJDwVjeRVdFCSoHnv7KPbBeGpzJBzHRCAs9UxqeoyFQMYbqSWYTfJJQAWDm",
-      "amount": "250000000000",
-      "buyerPubKey": "021111111111111111111111111111111111111111111111111111111111111111",
-      "bytes": "02a0a1a2a3a4a5a6a7a8a9aaabacadaeaf03030000003a3529440000000000000013245553440211111111111111111111111111111111111111111111111111111111111111110322222222222222222222222222222222222222222222222222222222222222226b49d2646839aa18e2f2355652c5f10ed200ffb75ac90568532dc2639a41f62b6fe6ea4d",
-      "dealId": "c95abeb55339baa2a7410634b3f943f026a48b666f5ffd3e3e710dc3b11d4714",
-      "fiatAmount": "4900",
-      "fiatCurrency": "USD",
-      "name": "xmr-v2-mainnet",
-      "nonce": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
-      "quoteExpiry": 1800000100,
-      "recipientHash": "6839aa18e2f2355652c5f10ed200ffb75ac90568532dc2639a41f62b6fe6ea4d",
-      "sellerPubKey": "032222222222222222222222222222222222222222222222222222222222222222"
-    },
-    {
-      "address": null,
-      "amount": "50000000",
-      "buyerPubKey": "021111111111111111111111111111111111111111111111111111111111111111",
-      "bytes": "01a0a1a2a3a4a5a6a7a8a9aaabacadaeaf01010000000002faf0800000000000003cf04547500211111111111111111111111111111111111111111111111111111111111111110322222222222222222222222222222222222222222222222222222222222222226b49d200",
-      "dealId": "32beb9c6ce6b1947e6f6486ad329830551751a531de43c838af60556407fef56",
-      "fiatAmount": "15600",
-      "fiatCurrency": "EGP",
-      "name": "usdt-v1-legacy",
-      "nonce": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
-      "quoteExpiry": 1800000000,
-      "recipientHash": null,
-      "sellerPubKey": "032222222222222222222222222222222222222222222222222222222222222222"
-    }
-  ],
   "events": [
     {
       "address": "42ey1afDFnn4886T7196doS9GPMzexD9gXpsZJDwVjeRVdFCSoHnv7KPbBeGpzJBzHRCAs9UxqeoyFQMYbqSWYTfJJQAWDm",
@@ -196,92 +152,62 @@
     {
       "address": "42ey1afDFnn4886T7196doS9GPMzexD9gXpsZJDwVjeRVdFCSoHnv7KPbBeGpzJBzHRCAs9UxqeoyFQMYbqSWYTfJJQAWDm",
       "addressHash": "27ef9196006d5c3e6b96f594228f6127ab2ebbbaaca93b4fb997ff7b1882a650",
-      "amount": "1000000000000",
       "invoice": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
-      "name": "mainnet-standard-1",
-      "nonce": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
-      "recipientHash": "956b6c9d223eaa078d69f2f031a70f9df33ec55b419dcdd5596f50b108aedce9"
+      "name": "mainnet-standard-1"
     },
     {
       "address": "44Kbx4sJ7JDRDV5aAhLJzQCjDz2ViLRduE3ijDZu3osWKBjMGkV1XPk4pfDUMqt1Aiezvephdqm6YD19GKFD9ZcXVUTp6BW",
       "addressHash": "52e052823bfc2d4cd10abe7413ea65a0ed8b8b0284d671049b648eee443e493a",
-      "amount": "1000000000000",
       "invoice": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
-      "name": "mainnet-standard-2",
-      "nonce": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
-      "recipientHash": "ba3d02b5bf197fa676ba15108d9bb4aff74b3ecc3dafdeae13c1b2df153ff050"
+      "name": "mainnet-standard-2"
     },
     {
       "address": "9ujeXrjzf7bfeK3KZdCqnYaMwZVFuXemPU8Ubw335rj2FN1CdMiWNyFV3ksEfMFvRp9L9qum5UxkP5rN9aLcPxbH1au4WAB",
       "addressHash": "bf484293d9aef9768bd1d1bf809923ab8dfb173bd50666392cc9b73a6d03ba51",
-      "amount": "1000000000000",
       "invoice": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
-      "name": "testnet-standard-1",
-      "nonce": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
-      "recipientHash": "ff98b9bca40605f3ded461d3d90e8138ba01abfa89192c81da97012f3d6343ee"
+      "name": "testnet-standard-1"
     },
     {
       "address": "53teqCAESLxeJ1REzGMAat1ZeHvuajvDiXqboEocPaDRRmqWoVPzy46GLo866qRFjbNhfkNckyhST3WEvBviDwpUDd7DSzB",
       "addressHash": "0594272a020e084ecd0d971e6b98a3a30f855dace821b3697e279416a88f2491",
-      "amount": "1000000000000",
       "invoice": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
-      "name": "stagenet-standard-1",
-      "nonce": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
-      "recipientHash": "8e37cc68268b06bfe062dbf07c954dc69f581a40267e2ca0fba557fb32419659"
+      "name": "stagenet-standard-1"
     },
     {
       "address": "8AsN91rznfkBGTY8psSNkJBg9SZgxxGGRUhGwRptBhgr5XSQ1XzmA9m8QAnoxydecSh5aLJXdrgXwTDMMZ1AuXsN1EX5Mtm",
       "addressHash": "5b4d5b33b915064d73f76e6d407ae94d6afd1edd1657ce2693571ca4675d9e98",
-      "amount": "1000000000000",
       "invoice": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
-      "name": "mainnet-subaddress-1",
-      "nonce": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
-      "recipientHash": "30c0d39bd15d4c847606dafa3175e09f7d77e7d3f90566b4a3efe8a33ccb8bc3"
+      "name": "mainnet-subaddress-1"
     },
     {
       "address": "86kKnBKFqzCLxtK1Jmx2BkNBDBSMDEVaRYMMyVbeURYDWs8uNGDZURKCA5yRcyMxHzPcmCf1q2fSdhQVcaKsFrtGRsdGfNk",
       "addressHash": "46fab738cb9379da3ddaa2b4c596282016e25e6b36ca572386cee8e6118ebb08",
-      "amount": "1000000000000",
       "invoice": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
-      "name": "mainnet-subaddress-2",
-      "nonce": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
-      "recipientHash": "85388dad8b55869d432248530d28c83c20427a73136b599701db83009a674088"
+      "name": "mainnet-subaddress-2"
     },
     {
       "address": "BdKg9udkvckC5T58a8Nmtb6BNsgRAxs7uA2D49sWNNX5HPW5Us6Wxu8QMXrnSx3xPBQQ2iu9kwEcRGAoiz6EPmcZKbF62GS",
       "addressHash": "abae12e4c9bae505f0fc0f45519ca4bc811580a7a10fcb7922c3f9fa47737fb5",
-      "amount": "1000000000000",
       "invoice": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
-      "name": "testnet-subaddress-1",
-      "nonce": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
-      "recipientHash": "d1d72d7f7ad3c9b1127d2cceeccc907265721909fed8565c94a6f868c5d2bfb9"
+      "name": "testnet-subaddress-1"
     },
     {
       "address": "BcFvPa3fT4gVt5QyRDe5Vv7VtUFao9ci8NFEy3r254KF7R1N2cNB5FYhGvrHbMStv4D6VDzZ5xtxeKV8vgEPMnDcNFuwZb9",
       "addressHash": "ddc363256298be1c3d66bbed1e266c89fb5daa40b5f4da5b5936f4728225d977",
-      "amount": "1000000000000",
       "invoice": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
-      "name": "testnet-subaddress-2",
-      "nonce": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
-      "recipientHash": "c1d7f6510a160a9e2724830d4e0e3abeffc037f13b2f12a2914ee2d896149ccb"
+      "name": "testnet-subaddress-2"
     },
     {
       "address": "73LhUiix4DVFMcKhsPRG51QmCsv8dYYbL6GcQoLwEEFvPvkVvc7BhebfA4pnEFF9Lq66hwvLqBvpHjTcqvpJMHmmNjPPBqa",
       "addressHash": "3a20d8477018e5fb5d9646589a0d122872ba1bf059825a224b3299b8ca463b3d",
-      "amount": "1000000000000",
       "invoice": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
-      "name": "stagenet-subaddress-1",
-      "nonce": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
-      "recipientHash": "2f88d7c2225378ff40288f3337640135525fd36534e05f451d231112ebf90881"
+      "name": "stagenet-subaddress-1"
     },
     {
       "address": "7A1Hr63MfgUa8pkWxueD5xBqhQczkusYiCMYMnJGcGmuQxa7aDBxN1G7iCuLCNB3VPeb2TW7U9FdxB27xKkWKfJ8VhUZthF",
       "addressHash": "b1845d96d3174b6103ee36160699413f080ec8615c4cae6213e5563175dd63c8",
-      "amount": "1000000000000",
       "invoice": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
-      "name": "stagenet-subaddress-2",
-      "nonce": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
-      "recipientHash": "dd7928792432029c64b79c792987e740869535817f9a185c07b12416cf554142"
+      "name": "stagenet-subaddress-2"
     }
   ],
   "messages": [
@@ -289,11 +215,6 @@
       "input": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
       "message": "ergo-intent/monero-payment/v1:000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
       "name": "intent-invoice"
-    },
-    {
-      "input": "d522871654337ffde5af01d853b501972b184e580b895767845c904644004ce4",
-      "message": "p2pgate/monero-payment/v1:d522871654337ffde5af01d853b501972b184e580b895767845c904644004ce4",
-      "name": "p2pgate-deal"
     }
   ],
   "moneroVersion": "v0.18.0.0-2841-g8340be5e9"

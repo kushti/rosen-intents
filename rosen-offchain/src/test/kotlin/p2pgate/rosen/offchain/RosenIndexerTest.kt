@@ -151,7 +151,8 @@ class RosenIndexerTest {
         val keys = pool.box.byteLists(4).mapIndexed { i, old -> if (i == index) key else old }
         val output = pool.box.copy(
             id = "pool${index + 1}", creationHeight = index + 2,
-            tokens = listOf(pool.box.tokens[0], pool.box.tokens[1], pool.box.tokens[2].copy(amount = 7L - index)),
+            tokens = pool.box.tokens.take(2) +
+                if (index < 7) listOf(pool.box.tokens[2].copy(amount = 7L - index)) else emptyList(),
             registers = pool.box.registers + (4 to BytesListValue(keys)) + (6 to LongsValue(pool.box.longs(6).mapIndexed { i, v -> if (i == 0) index + 1L else v })),
         )
         val permit = RosenBox(

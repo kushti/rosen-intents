@@ -74,6 +74,60 @@ class RosenMoneroPipelineSpec {
         assertEquals(RosenWatchStatus.REORGED, h.store.find(first)?.status)
     }
 
+    @Test
+    fun `bad and in-pool proofs are rejected without signing`() = runBlocking {
+        listOf(
+            TxProofResult(good = false, inPool = false, received = 1_000_000_000_000uL),
+            TxProofResult(good = true, inPool = true, received = 1_000_000_000_000uL),
+        ).forEach { result ->
+            val h = Harness()
+            h.wallet.result = result
+            val dealId = h.register()
+            val outcome = h.pipeline.attest(dealId, txid, proof, 1000, 1000, 1_800_000_000)
+            assertEquals(RosenMoneroPipeline.AttestOutcome.Rejected("bad_proof"), outcome)
+            assertEquals(null, h.lastRequest)
+        }
+    }
+
+    @Test
+    fun `wrong amount unknown transaction and malformed txid are rejected without signing`() = runBlocking {
+        val wrongAmount = Harness()
+        wrongAmount.wallet.result = TxProofResult(good = true, inPool = false, received = 999_999_999_999uL)
+        val wrongAmountDeal = wrongAmount.register()
+        assertEquals(
+            RosenMoneroPipeline.AttestOutcome.Rejected("wrong_amount"),
+            wrongAmount.pipeline.attest(wrongAmountDeal, txid, proof, 1000, 1000, 1_800_000_000),
+        )
+        assertEquals(RosenWatchStatus.REJECTED, wrongAmount.store.find(wrongAmountDeal)?.status)
+        assertEquals(null, wrongAmount.lastRequest)
+
+        val unknownTransaction = Harness()
+        val unknownTransactionDeal = unknownTransaction.register()
+        assertEquals(
+            RosenMoneroPipeline.AttestOutcome.Rejected("tx_not_found"),
+            unknownTransaction.pipeline.attest(unknownTransactionDeal, txid, proof, 1000, 1000, 1_800_000_000),
+        )
+        assertEquals(null, unknownTransaction.lastRequest)
+
+        val malformedTxid = Harness()
+        val malformedTxidDeal = malformedTxid.register()
+        assertEquals(
+            RosenMoneroPipeline.AttestOutcome.Rejected("bad_txid"),
+            malformedTxid.pipeline.attest(malformedTxidDeal, "not-a-txid", proof, 1000, 1000, 1_800_000_000),
+        )
+        assertEquals(null, malformedTxid.lastRequest)
+    }
+
+    @Test
+    fun `expired watch is rejected without signing`() = runBlocking {
+        val h = Harness()
+        val dealId = h.register()
+        val outcome = h.pipeline.attest(dealId, txid, proof, 1000, 1000, 1_900_000_000)
+        assertEquals(RosenMoneroPipeline.AttestOutcome.Rejected("expired"), outcome)
+        assertEquals(RosenWatchStatus.EXPIRED, h.store.find(dealId)?.status)
+        assertEquals(null, h.lastRequest)
+    }
+
     private inner class Harness {
         val store = InMemoryRosenWatchStore()
         val daemon = FakeDaemonRpc()

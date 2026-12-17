@@ -58,6 +58,62 @@ application {
     mainClass.set("p2pgate.rosen.operator.MainKt")
 }
 
+tasks.register<JavaExec>("admissionDeploy") {
+    group = "application"
+    description = "Build and sign one Rosen operator admission"
+    mainClass.set("p2pgate.rosen.operator.RosenAdmissionDeployKt")
+    classpath = sourceSets["main"].runtimeClasspath
+}
+
+tasks.register<JavaExec>("topUpDeploy") {
+    group = "application"
+    description = "Build and sign one Rosen pool top-up"
+    mainClass.set("p2pgate.rosen.operator.RosenTopUpDeployKt")
+    classpath = sourceSets["main"].runtimeClasspath
+}
+
+tasks.register<JavaExec>("realMoneroCheck") {
+    group = "application"
+    description = "Verify a real Monero testnet payment proof through the Rosen pipeline"
+    mainClass.set("p2pgate.rosen.operator.RosenRealMoneroCheckKt")
+    classpath = sourceSets["main"].runtimeClasspath
+}
+
+tasks.register<JavaExec>("realMoneroNegativeCheck") {
+    group = "application"
+    description = "Reject mutations of a real Monero testnet payment proof"
+    mainClass.set("p2pgate.rosen.operator.RosenRealMoneroNegativeCheckKt")
+    classpath = sourceSets["main"].runtimeClasspath
+}
+
+tasks.register<JavaExec>("realDealDeploy") {
+    group = "application"
+    description = "Run a staged real XMR to testUSD Rosen deal"
+    mainClass.set("p2pgate.rosen.operator.RosenRealDealDeployKt")
+    classpath = sourceSets["main"].runtimeClasspath
+}
+
+tasks.register<JavaExec>("basisDeploy") {
+    group = "application"
+    description = "Build and sign one staged Rosen direct/dispute transaction"
+    mainClass.set("p2pgate.rosen.operator.RosenBasisDeployKt")
+    classpath = sourceSets["main"].runtimeClasspath
+}
+
+tasks.register<JavaExec>("vaultLiveDeploy") {
+    group = "application"
+    description = "Generate Rosen mainnet vault genesis request"
+    mainClass.set("p2pgate.rosen.operator.RosenVaultLiveDeployKt")
+    classpath = sourceSets["main"].runtimeClasspath
+}
+
+tasks.register<JavaExec>("liveDeploy") {
+    group = "application"
+    description = "Generate Rosen mainnet pool deployment requests"
+    mainClass.set("p2pgate.rosen.operator.RosenLiveDeployKt")
+    classpath = sourceSets["main"].runtimeClasspath
+}
+
 tasks.test {
     useJUnitPlatform()
     testLogging {

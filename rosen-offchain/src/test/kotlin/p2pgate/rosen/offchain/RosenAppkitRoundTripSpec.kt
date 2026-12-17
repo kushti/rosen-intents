@@ -29,17 +29,31 @@ class RosenAppkitRoundTripSpec {
         val digest = ByteArray(32) { 9 }
         val sourceQuorum = env.quorum(RosenProtocol.paymentMessage(env.sourcePoolIdBytes(), deal.bytes(4), 0, digest, 990))
         val source = RosenTransactionFactory.sourceReport(env.indexer, deal, env.feeInput(), digest, 990, sourceQuorum, "source", 1000)
-        assertRoundTrip(env, source, mapOf(0 to RosenContextTypes(setOf(3), setOf(0, 1, 6))))
+        assertRoundTrip(env, source, mapOf(
+            0 to RosenContextTypes(setOf(3), setOf(0, 1, 6)), 2 to RosenContextTypes(setOf(3), setOf(0, 1, 6)),
+        ))
 
         val paid = env.deal(status = 1)
         val destinationQuorum = env.quorum(RosenProtocol.paymentMessage(env.destinationId, paid.bytes(4), 1, digest, 990))
         val merge = RosenTransactionFactory.serviceMerge(env.indexer, paid, env.feeInput(), digest, 990, destinationQuorum, "merge", 1000)
-        assertRoundTrip(env, merge, mapOf(0 to RosenContextTypes(setOf(3), setOf(0, 1, 6, 7, 8, 9, 10))))
+        assertRoundTrip(env, merge, mapOf(
+            0 to RosenContextTypes(setOf(3), setOf(0, 1, 6, 7, 8, 9, 10)),
+            1 to RosenContextTypes(setOf(3), setOf(0, 1, 6, 7, 8, 9, 10)),
+            2 to RosenContextTypes(setOf(3), setOf(0, 1, 6, 7, 8, 9, 10)),
+        ))
 
         val noDeal = RosenTransactionFactory.noDealMerge(env.indexer, deal, env.feeInput(), "noDeal", 1161)
-        assertRoundTrip(env, noDeal, mapOf(0 to RosenContextTypes(byteVariables = setOf(0, 1))))
+        assertRoundTrip(env, noDeal, mapOf(
+            0 to RosenContextTypes(byteVariables = setOf(0, 1)),
+            1 to RosenContextTypes(byteVariables = setOf(0, 1)),
+            2 to RosenContextTypes(byteVariables = setOf(0, 1)),
+        ))
         val payout = RosenTransactionFactory.userPayout(env.indexer, paid, env.feeInput(), "payout", 1101)
-        assertRoundTrip(env, payout, mapOf(0 to RosenContextTypes(byteVariables = setOf(0, 1, 2, 3, 4, 5, 6))))
+        assertRoundTrip(env, payout, mapOf(
+            0 to RosenContextTypes(byteVariables = setOf(0, 1, 2, 3, 4, 5, 6)),
+            1 to RosenContextTypes(byteVariables = setOf(0, 1, 2, 3, 4, 5, 6)),
+            2 to RosenContextTypes(byteVariables = setOf(0, 1, 2, 3, 4, 5, 6)),
+        ))
 
         val topUp = RosenTransactionFactory.topUpPool(env.indexer, env.indexer.pools.getValue(env.sourceIdHex), env.feeInput(), 1_000_000, "topUp", 1000)
         assertRoundTrip(env, topUp, mapOf(0 to RosenContextTypes(byteVariables = setOf(0)), 2 to RosenContextTypes(byteVariables = setOf(0, 12))))
@@ -81,7 +95,7 @@ class RosenAppkitRoundTripSpec {
             env.feeInput(), "consume", 1011,
         )
         assertRoundTrip(env, report, mapOf(
-            0 to RosenContextTypes(setOf(3), setOf(0, 1, 6)), 2 to RosenContextTypes(byteVariables = setOf(0)),
+            0 to RosenContextTypes(setOf(3), setOf(0, 1, 6)), 2 to RosenContextTypes(setOf(3), setOf(0, 1, 6)),
             3 to RosenContextTypes(byteVariables = setOf(0, 1)), 4 to RosenContextTypes(byteVariables = setOf(0, 1)),
         ))
 
@@ -89,8 +103,9 @@ class RosenAppkitRoundTripSpec {
         val notPaidSource = env.finalizedDispute(sourceExpired, result = 2)
         val noDeal = RosenTransactionFactory.noDealMerge(env.indexer, sourceExpired, env.feeInput(), "noDealDispute", 1161, notPaidSource)
         assertRoundTrip(env, noDeal, mapOf(
-            0 to RosenContextTypes(byteVariables = setOf(0, 1)), 3 to RosenContextTypes(byteVariables = setOf(0, 1)),
-            4 to RosenContextTypes(byteVariables = setOf(0, 1)),
+            0 to RosenContextTypes(byteVariables = setOf(0, 1)), 1 to RosenContextTypes(byteVariables = setOf(0, 1)),
+            2 to RosenContextTypes(byteVariables = setOf(0, 1)),
+            3 to RosenContextTypes(byteVariables = setOf(0, 1)), 4 to RosenContextTypes(byteVariables = setOf(0, 1)),
         ))
 
         val destinationExpired = env.withDisputeFlag(env.deal(status = 1), 2)
@@ -98,6 +113,8 @@ class RosenAppkitRoundTripSpec {
         val payout = RosenTransactionFactory.userPayout(env.indexer, destinationExpired, env.feeInput(), "payoutDispute", 1101, notPaidDestination)
         assertRoundTrip(env, payout, mapOf(
             0 to RosenContextTypes(byteVariables = setOf(0, 1, 2, 3, 4, 5, 6)),
+            1 to RosenContextTypes(byteVariables = setOf(0, 1, 2, 3, 4, 5, 6)),
+            2 to RosenContextTypes(byteVariables = setOf(0, 1, 2, 3, 4, 5, 6)),
             3 to RosenContextTypes(byteVariables = setOf(0, 1)), 4 to RosenContextTypes(byteVariables = setOf(0, 1)),
         ))
 
@@ -107,6 +124,8 @@ class RosenAppkitRoundTripSpec {
         val mergeDispute = RosenTransactionFactory.serviceMergeDispute(env.indexer, destinationExpired, paidDestination, env.feeInput(), "mergeDispute", 1011)
         assertRoundTrip(env, mergeDispute, mapOf(
             0 to RosenContextTypes(setOf(3), setOf(0, 1, 6, 7, 8, 9, 10)),
+            1 to RosenContextTypes(setOf(3), setOf(0, 1, 6, 7, 8, 9, 10)),
+            2 to RosenContextTypes(setOf(3), setOf(0, 1, 6, 7, 8, 9, 10)),
             3 to RosenContextTypes(byteVariables = setOf(0, 1)), 4 to RosenContextTypes(byteVariables = setOf(0, 1)),
         ))
 
@@ -123,6 +142,15 @@ class RosenAppkitRoundTripSpec {
         val unsigned = builder.build(transaction, types, timestampMs = 1_800_000_000_000L)
         val json = unsigned.toJson(true)
         assertTrue(json.contains("inputs") && json.contains("outputs"))
+        types.forEach { (inputIndex, contextTypes) ->
+            val extension = unsigned.tx.inputs().apply(inputIndex).extension()
+            contextTypes.byteVariables.forEach { variable ->
+                assertTrue(extension.values().apply(variable.toByte()).value() is Byte)
+            }
+            contextTypes.longVariables.forEach { variable ->
+                assertTrue(extension.values().apply(variable.toByte()).value() is Long)
+            }
+        }
         val proofs = (0 until unsigned.tx.inputs().size()).map {
             sigma.interpreter.ProverResult(ByteArray(0), unsigned.tx.inputs().apply(it).extension())
         }

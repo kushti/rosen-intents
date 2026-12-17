@@ -47,6 +47,34 @@ class ErgoEvidenceConnectorTest {
         })
         assertTrue(connector.attest(evidenceRequest(terms, EventLocator("cd".repeat(32), 1))) is AttestOutcome.Accepted)
     }
+
+    @Test
+    fun `token evidence rejects wrong asset amount and recipient`() = runTest {
+        val address = testAddress()
+        val proposition = Address.create(address).ergoAddress.script().bytes()
+        val token = ByteArray(32) { 9 }
+        val commitment = ChainRecipient.commitment("ergo", 4, 1, ByteArray(32) { 1 }, 0, proposition, 100_000)
+        val terms = conformanceTerms(4, commitment, token)
+        val rpc = FakeErgoRpc(address, proposition.toHex())
+        val connector = ErgoEvidenceConnector(4, "testnet", conformanceIndexer(terms), InMemoryEvidenceWatchStore(), AcceptingSigner(), 1, rpc, token)
+        connector.register(watchRequest(terms, address))
+        rpc.head = 101
+
+        rpc.tx = rpc.tx.copy(outputs = rpc.tx.outputs.map {
+            if (it.index == 1L) it.copy(tokens = listOf(RosenToken("08".repeat(32), 100_000))) else it
+        })
+        assertEquals("wrong_amount", (connector.attest(evidenceRequest(terms, EventLocator("cd".repeat(32), 1))) as AttestOutcome.Rejected).reason)
+
+        rpc.tx = rpc.tx.copy(outputs = rpc.tx.outputs.map {
+            if (it.index == 1L) it.copy(tokens = listOf(RosenToken(token.toHex(), 99_999))) else it
+        })
+        assertEquals("wrong_amount", (connector.attest(evidenceRequest(terms, EventLocator("cd".repeat(32), 1))) as AttestOutcome.Rejected).reason)
+
+        rpc.tx = rpc.tx.copy(outputs = rpc.tx.outputs.map {
+            if (it.index == 1L) it.copy(propositionBytes = "00", tokens = listOf(RosenToken(token.toHex(), 100_000))) else it
+        })
+        assertEquals("wrong_recipient", (connector.attest(evidenceRequest(terms, EventLocator("cd".repeat(32), 1))) as AttestOutcome.Rejected).reason)
+    }
 }
 
 private fun testAddress(): String = Address.fromSigmaBoolean(

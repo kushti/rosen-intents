@@ -48,6 +48,7 @@ class OperatorConfigTest {
         val attestation = OperatorConfig.fromEnv(requiredEnv() + mapOf("ROSEN_ROLES" to "attestation"))
         assertEquals(setOf("monero", "bitcoin", "ergo", "tron", "ethereum"), attestation.evidence.connectors)
         assertEquals(4, attestation.evidence.wireChainId("ergo"))
+        assertEquals(null, attestation.evidence.ergoAssetId)
         val payment = OperatorConfig.fromEnv(requiredEnv() + mapOf(
             "ROSEN_ROLES" to "source",
             "MONERO_DAEMON_URL" to "http://monero:18081",
@@ -57,10 +58,13 @@ class OperatorConfigTest {
             "ETHEREUM_RPC_URL" to "http://ethereum:8545",
             "TRON_TOKEN_CONTRACTS" to "${"09".repeat(32)}:TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t",
             "ETHEREUM_TOKEN_CONTRACTS" to "${"09".repeat(32)}:${"22".repeat(20)}",
+            "ERGO_ASSET_ID" to "09".repeat(32),
         ))
         assertEquals(5, payment.evidence.wireChainId("tron"))
         assertEquals(1, payment.evidence.tronTokenContracts.size)
         assertEquals(1, payment.evidence.ethereumTokenContracts.size)
+        assertEquals("09".repeat(32), payment.evidence.ergoAssetId)
+        assertFailsWith<IllegalArgumentException> { EvidenceSettings(ergoAssetId = "bad") }
     }
 
     private fun requiredEnv() = mapOf(

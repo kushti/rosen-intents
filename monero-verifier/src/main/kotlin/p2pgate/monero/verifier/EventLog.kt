@@ -3,7 +3,7 @@ package p2pgate.monero.verifier
 import org.slf4j.LoggerFactory
 
 /**
- * The verifier's log sink (`phase-1-monero-oracle.md` §4.7). Log lines carry
+ * The verifier's log sink (`monero-implementation.md` §6). Log lines carry
  * `dealId`, status and counts — never the full address, a proof, or a txid.
  * The interface exists so the redaction test (§7.2.6) can capture a full
  * happy-path run without scraping a logging framework's output.

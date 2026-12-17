@@ -139,6 +139,9 @@ class RosenPoolSpec {
         )
         assertFalse(env.verifyAdmission(inputs, listOf(outputs[0], wrongAssets, outputs[2]), vars, env.operators.take(2)))
 
+        val wrongRegisteredHeight = env.permitCandidate(1, registeredHeight = 999L)
+        assertFalse(env.verifyAdmission(inputs, listOf(outputs[0], wrongRegisteredHeight, outputs[2]), vars, env.operators.take(2)))
+
         val wrongTrackerValue = env.trackerCandidate(
             tracker.value() + 1L, env.operatorKeys(2), 2, 100L, 6L, env.avl,
         )
@@ -282,12 +285,12 @@ class RosenPoolSpec {
     fun `Burn requires the delay and rejects token preservation`() {
         val env = PoolEnvironment()
         val dispute = env.dispute()
-        val output = SigmaBridge.candidate(1_000_000L, env.driver.oracleTree, 1181, SigmaBridge.emptyTokens(), SigmaBridge.emptyRegs())
+        val output = SigmaBridge.candidate(1_000_000L, env.driver.p2pkTree, 1181, SigmaBridge.emptyTokens(), SigmaBridge.emptyRegs())
         val vars = mapOf(0 to SigmaBridge.byteConst(40))
         assertTrue(env.verifyDispute(dispute, listOf(dispute), listOf(output), vars, height = 789401))
         assertFalse(env.verifyDispute(dispute, listOf(dispute), listOf(output), vars, height = 789400))
         val withToken = SigmaBridge.candidate(
-            1_000_000L, env.driver.oracleTree, 1181,
+            1_000_000L, env.driver.p2pkTree, 1181,
             SigmaBridge.tokens(listOf(poolT(env.disputeTokenId, 1L))), SigmaBridge.emptyRegs(),
         )
         assertFalse(env.verifyDispute(dispute, listOf(dispute), listOf(withToken), vars, height = 789401))
@@ -295,7 +298,7 @@ class RosenPoolSpec {
 }
 
 class PoolEnvironment {
-    val driver = OracleFixture(activatedVersion = 3)
+    val driver = RosenContractFixture(activatedVersion = 3)
     val operators = List(8) { DLogProtocol.DLogProverInput(BigInteger.valueOf(it + 2L)) }
     private val actionNfts = (0..4).map { action -> ByteArray(32) { (20 + action).toByte() } }
     val poolId = ByteArray(32) { 2 }
@@ -383,7 +386,8 @@ class PoolEnvironment {
     fun tracker(formedCount: Int = 8, tree: AvlTree = avl): ErgoBox = SigmaBridge.box(
         10_000_000L,
         poolTree,
-        SigmaBridge.tokens(listOf(poolT(poolId, 1L), poolT(disputeTokenId, 100L), poolT(operatorTokenId, (8 - formedCount).toLong()))),
+        SigmaBridge.tokens(listOf(poolT(poolId, 1L), poolT(disputeTokenId, 100L)) +
+            if (formedCount < 8) listOf(poolT(operatorTokenId, (8 - formedCount).toLong())) else emptyList()),
         SigmaBridge.regs(listOf(
             poolReg(4, poolBytes(operatorKeys(formedCount))),
             poolReg(5, SigmaBridge.avlConst(tree)),
@@ -406,7 +410,8 @@ class PoolEnvironment {
         value,
         poolTree,
         1000,
-        SigmaBridge.tokens(listOf(poolT(poolId, 1L), poolT(disputeTokenId, disputeTokens), poolT(operatorTokenId, operatorTokens))),
+        SigmaBridge.tokens(listOf(poolT(poolId, 1L), poolT(disputeTokenId, disputeTokens)) +
+            if (operatorTokens > 0) listOf(poolT(operatorTokenId, operatorTokens)) else emptyList()),
         SigmaBridge.regs(listOf(
             poolReg(4, poolBytes(keys)),
             poolReg(5, SigmaBridge.avlConst(tree)),
@@ -430,7 +435,7 @@ class PoolEnvironment {
         "b1".repeat(32), 0, 1000,
     )
 
-    fun permitCandidate(index: Int, key: ByteArray = operatorKey(index)): ErgoBoxCandidate = SigmaBridge.candidate(
+    fun permitCandidate(index: Int, key: ByteArray = operatorKey(index), registeredHeight: Long = 1000L): ErgoBoxCandidate = SigmaBridge.candidate(
         500_001_000_000L,
         permitTree,
         1000,
@@ -439,7 +444,7 @@ class PoolEnvironment {
             poolReg(4, SigmaBridge.bytesConst(key)),
             poolReg(5, SigmaBridge.bytesConst(poolId)),
             poolReg(6, SigmaBridge.longConst(index.toLong())),
-            poolReg(7, SigmaBridge.longConst(1000L)),
+            poolReg(7, SigmaBridge.longConst(registeredHeight)),
         )),
     )
 

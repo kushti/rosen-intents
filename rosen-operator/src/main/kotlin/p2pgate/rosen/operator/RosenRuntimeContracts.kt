@@ -24,6 +24,10 @@ class RosenRuntimeContracts(private val manifest: DeploymentManifest, network: S
     val permitTree = ContractCompiler.compileResourceV6("rosen_permit.es", mapOf(
         "DISPUTE_SCRIPT_HASH" to bytes(hash(disputeTree)),
     ), prefix)
+    val admitOperatorTree = ContractCompiler.compileResourceV6("rosen_pool_admit_operator.es", mapOf(
+        "PERMIT_SCRIPT_HASH" to bytes(hash(permitTree)),
+        "PERMIT_MIN_NANOERG" to ConstValue.LongNum(manifest.permitMinNanoErg),
+    ), prefix)
     val poolTree = ContractCompiler.compileResourceV6("rosen_pool.es", actionConstants + mapOf(
         "DEAL_SCRIPT_HASH" to bytes(hash(dealTree)),
         "PERMIT_SCRIPT_HASH" to bytes(hash(permitTree)),
@@ -33,6 +37,18 @@ class RosenRuntimeContracts(private val manifest: DeploymentManifest, network: S
         "ADMIT_OPERATOR_ACTION_NFT" to bytes(manifest.admitOperatorActionNft),
         "TOP_UP_ACTION_NFT" to bytes(manifest.topUpActionNft),
     ), prefix)
+    private val settlementActionConstants = mapOf(
+        "DEAL_SCRIPT_HASH" to bytes(hash(dealTree)),
+        "DISPUTE_SCRIPT_HASH" to bytes(hash(disputeTree)),
+        "TRACKER_SCRIPT_HASH" to bytes(hash(poolTree)),
+        "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(manifest.disputeMinNanoErg),
+        "FEE_OUTPUT_NANOERG" to ConstValue.LongNum(manifest.feeOutputNanoErg),
+        "UI_FEE_BPS" to ConstValue.LongNum(manifest.uiFeeBps),
+    )
+    val sourceReportTree = ContractCompiler.compileResourceV6("rosen_deal_source_report.es", settlementActionConstants, prefix)
+    val serviceMergeTree = ContractCompiler.compileResourceV6("rosen_deal_service_merge.es", settlementActionConstants, prefix)
+    val noDealMergeTree = ContractCompiler.compileResourceV6("rosen_deal_no_deal_merge.es", settlementActionConstants, prefix)
+    val userPayoutTree = ContractCompiler.compileResourceV6("rosen_deal_user_payout.es", settlementActionConstants, prefix)
     val openDisputeTree = ContractCompiler.compileResourceV6("rosen_deal_open_dispute.es", mapOf(
         "DEAL_SCRIPT_HASH" to bytes(hash(dealTree)),
         "DISPUTE_SCRIPT_HASH" to bytes(hash(disputeTree)),
@@ -57,30 +73,45 @@ class RosenRuntimeContracts(private val manifest: DeploymentManifest, network: S
     ), prefix)
 
     init {
-        require(manifest.dealScriptHash == hash(dealTree)) { "deal script hash mismatch" }
+        require(manifest.dealScriptHash == hash(dealTree)) { "deal script hash mismatch: expected ${manifest.dealScriptHash}, got ${hash(dealTree)}" }
         require(manifest.disputeScriptHash == hash(disputeTree)) { "dispute script hash mismatch" }
         require(manifest.permitScriptHash == hash(permitTree)) { "permit script hash mismatch" }
         require(manifest.poolScriptHash == hash(poolTree)) { "pool script hash mismatch" }
         require(manifest.vaultScriptHash == hash(vaultTree)) { "vault script hash mismatch" }
+        require(manifest.actionScripts[manifest.admitOperatorActionNft] == hash(admitOperatorTree)) { "AdmitOperator script hash mismatch" }
+        require(manifest.actionScripts[manifest.sourceReportActionNft] == hash(sourceReportTree)) { "SourceReport script hash mismatch" }
+        require(manifest.actionScripts[manifest.serviceMergeActionNft] == hash(serviceMergeTree)) { "ServiceMerge script hash mismatch" }
+        require(manifest.actionScripts[manifest.noDealMergeActionNft] == hash(noDealMergeTree)) { "NoDealMerge script hash mismatch" }
+        require(manifest.actionScripts[manifest.userPayoutActionNft] == hash(userPayoutTree)) { "UserPayout script hash mismatch" }
         require(manifest.actionScripts[manifest.openDisputeActionNft] == hash(openDisputeTree)) { "OpenDispute script hash mismatch" }
         require(manifest.actionScripts[manifest.topUpActionNft] == hash(topUpTree)) { "TopUp script hash mismatch" }
     }
 
-    fun adapter(additionalTrees: Map<String, sigma.ast.ErgoTree> = emptyMap()): RosenAppkitAdapter = RosenAppkitAdapter(
-        trees = mapOf(
-            manifest.dealScriptHash to dealTree,
-            manifest.disputeScriptHash to disputeTree,
-            manifest.permitScriptHash to permitTree,
-            manifest.poolScriptHash to poolTree,
-            manifest.vaultScriptHash to vaultTree,
-            manifest.actionScripts.getValue(manifest.openDisputeActionNft) to openDisputeTree,
-            manifest.actionScripts.getValue(manifest.topUpActionNft) to topUpTree,
-        ) + additionalTrees,
+    fun trees(additionalTrees: Map<String, sigma.ast.ErgoTree> = emptyMap()): Map<String, sigma.ast.ErgoTree> = mapOf(
+        manifest.dealScriptHash to dealTree,
+        manifest.disputeScriptHash to disputeTree,
+        manifest.permitScriptHash to permitTree,
+        manifest.poolScriptHash to poolTree,
+        manifest.vaultScriptHash to vaultTree,
+        manifest.actionScripts.getValue(manifest.admitOperatorActionNft) to admitOperatorTree,
+        manifest.actionScripts.getValue(manifest.sourceReportActionNft) to sourceReportTree,
+        manifest.actionScripts.getValue(manifest.serviceMergeActionNft) to serviceMergeTree,
+        manifest.actionScripts.getValue(manifest.noDealMergeActionNft) to noDealMergeTree,
+        manifest.actionScripts.getValue(manifest.userPayoutActionNft) to userPayoutTree,
+        manifest.actionScripts.getValue(manifest.openDisputeActionNft) to openDisputeTree,
+        manifest.actionScripts.getValue(manifest.topUpActionNft) to topUpTree,
+    ) + additionalTrees
+
+    fun adapter(
+        additionalTrees: Map<String, sigma.ast.ErgoTree> = emptyMap(),
+        additionalPoolScriptHashes: Set<String> = emptySet(),
+    ): RosenAppkitAdapter = RosenAppkitAdapter(
+        trees = trees(additionalTrees),
         avlTrees = emptyMap(),
         groups = emptyMap(),
         avlTreeResolver = { scriptHash, encoded ->
-            if (scriptHash == manifest.poolScriptHash) SigmaBridge.avlTreeFromDigest(encoded, 40, 32)
-            else SigmaBridge.avlTreeFromDigest(encoded, 8, 32)
+            if (scriptHash == manifest.poolScriptHash || scriptHash in additionalPoolScriptHashes) SigmaBridge.avlTreeFromDigest(encoded, 40, 32)
+            else sigma.data.CAvlTree(sigma.data.AvlTreeData(SigmaBridge.collFrom(encoded), sigma.data.AvlTreeFlags.InsertOnly(), 8, scala.Option.empty()))
         },
         groupResolver = SigmaBridge::groupElement,
     )

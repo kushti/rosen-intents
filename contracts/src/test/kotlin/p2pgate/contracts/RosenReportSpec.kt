@@ -353,7 +353,7 @@ private class ReportEnvironment {
 
     fun vaultData(sharedPool: Boolean = false): ErgoBox = SigmaBridge.box(
         20_000_000L,
-        driver.oracleTree,
+        driver.p2pkTree,
         SigmaBridge.tokens(listOf(reportT(vaultId, 1L), reportT(collateralTokenId, 1_000_000L), reportT(dealTokenId, 10L))),
         SigmaBridge.emptyRegs(),
         "d0".repeat(32), 0, 1000,

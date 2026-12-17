@@ -71,6 +71,14 @@ class RosenNodeChainGatewayTest {
         node.close()
     }
 
+    @Test
+    fun `empty byte collections preserve their serialized type`() {
+        val bytes = SigmaNodeParsing.register("0e00")
+        assertTrue(bytes is BytesValue && bytes.bytes.isEmpty())
+        val nested = SigmaNodeParsing.register("1a00")
+        assertTrue(nested is BytesListValue && nested.values.isEmpty())
+    }
+
     private fun boxJson(id: String, tree: String, registers: Map<String, String>) = """
         {"boxId":"$id","value":2000000,"creationHeight":1,"transactionId":"tx-id","ergoTree":"$tree",
         "assets":[],"additionalRegisters":{${registers.entries.joinToString(",") { "\"${it.key}\":\"${it.value}\"" }}}}

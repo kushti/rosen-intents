@@ -63,14 +63,13 @@ class MoneroAddressTest {
     }
 
     @Test
-    fun `integrated addresses decode but the hash functions reject them`() {
+    fun `integrated addresses decode but the address hash rejects them`() {
         for (vector in TestVectors.section("addresses")) {
             if (vector.str("kind") != "integrated") continue
             val info = MoneroAddress.decodeAddress(vector.str("address"))
             assertEquals(AddressKind.INTEGRATED, info.kind, vector.str("name"))
             assertEquals(MoneroAddress.INTEGRATED_SIZE, info.bytes.size, vector.str("name"))
             assertFailsWith<IllegalArgumentException> { Hashes.addressHash(info, ByteArray(32)) }
-            assertFailsWith<IllegalArgumentException> { Hashes.recipientHash(info, ByteArray(16), 1uL) }
         }
     }
 }

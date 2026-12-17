@@ -3,7 +3,7 @@ package p2pgate.monero
 import p2pgate.dealprotocol.Blake2b256
 
 /**
- * Intents payment event (`phase-0-monero-encoding.md` §4.4): 142 bytes,
+ * Intents payment event (`monero-implementation.md` §3.2): 142 bytes,
  * `eventId = blake2b256(eventBytes)`. The `network` byte and `addressHash`
  * are derived from the decoded address, so a network/prefix mismatch is
  * unrepresentable. Amounts are unsigned 64-bit (`ULong`), big-endian, and

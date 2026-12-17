@@ -377,8 +377,8 @@ private class RosenCommitFixture(
 ) {
     val owner: DLogProtocol.DLogProverInput = DLogProtocol.DLogProverInput(BigInteger.ONE)
     val operators = List(8) { DLogProtocol.DLogProverInput(BigInteger.valueOf(it + 2L)) }
-    private val driver = OracleFixture(activatedVersion = 3)
-    private val trackerTree = driver.oracleTree
+    private val driver = RosenContractFixture(activatedVersion = 3)
+    private val trackerTree = driver.p2pkTree
 
     private val vaultId = ByteArray(32) { 1 }
     private val sourcePoolId = ByteArray(32) { 2 }
@@ -605,7 +605,7 @@ private class RosenMergeFixture(
     private val attestationWithDestination: Boolean = false,
     private val payoutAmount: Long = 100_000L,
 ) {
-    private val driver = OracleFixture(activatedVersion = 3)
+    private val driver = RosenContractFixture(activatedVersion = 3)
     private val owner = DLogProtocol.DLogProverInput(BigInteger.ONE)
     private val operators = List(8) { DLogProtocol.DLogProverInput(BigInteger.valueOf(it + 2L)) }
     private val vaultId = ByteArray(32) { 1 }
@@ -625,8 +625,8 @@ private class RosenMergeFixture(
     private val collateralAmount = payoutAmount * 10L
     private val reportHeight = 990L
     private val eventDigest = ByteArray(32) { 22 }
-    private val backupHash = SigmaBridge.blake2b256(driver.oracleTree.bytes())
-    private val uiHash = SigmaBridge.blake2b256(driver.oracleTree.bytes())
+    private val backupHash = SigmaBridge.blake2b256(driver.p2pkTree.bytes())
+    private val uiHash = SigmaBridge.blake2b256(driver.p2pkTree.bytes())
     private val avl = SigmaBridge.avlEmptyInsertOnly().tree()
     private val actionNftIds = (0..4).map { action -> ByteArray(32) { (20 + action).toByte() } }
     private val actionNftId = actionNftIds[action]
@@ -710,7 +710,7 @@ private class RosenMergeFixture(
             reg(4, bytesCollConst(operators.map { SigmaBridge.ecpEncoded(SigmaBridge.ecp(it), true) })),
             reg(5, SigmaBridge.avlConst(avl)),
             reg(6, longsConst(8L, 5L, 180L, 50_000L, 500_000_000_000L)),
-            reg(7, SigmaBridge.bytesConst(SigmaBridge.blake2b256(driver.oracleTree.bytes()))),
+            reg(7, SigmaBridge.bytesConst(SigmaBridge.blake2b256(driver.p2pkTree.bytes()))),
             reg(8, SigmaBridge.bytesConst(ByteArray(32) { 12 })),
             reg(9, bytesCollConst(listOf(operatorTokenId, disputeTokenId))),
         )),
@@ -800,7 +800,7 @@ private class RosenMergeFixture(
 
     private fun feeOut(amount: Long): ErgoBoxCandidate = SigmaBridge.candidate(
         1_000_000L,
-        driver.oracleTree,
+        driver.p2pkTree,
         1000,
         SigmaBridge.tokens(listOf(token(collateralTokenId, amount))),
         SigmaBridge.emptyRegs(),

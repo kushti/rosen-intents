@@ -11,9 +11,10 @@
 //   Tracker R4=eight key slots, R5=dispute AVL tree, R6=[formedCount,quorum,
 //     votingPeriod,operatorRsnStake,operatorErgStake], R7=fee recipient hash,
 //     R8=RSN token id, R9=[operatorTokenId,disputeTokenId]. Output changes only
-//     R4 at the admitted slot, R6 formedCount, and the operator-token balance.
+//     R4 at the admitted slot, R6 formedCount, and the operator-token balance;
+//     the final admission removes the empty operator-token entry.
 //   Permit R4=new 33-byte operator key, R5=pool NFT, R6=admitted slot index,
-//     R7=admission height. No permit registers exist before this action.
+//     R7=permit output creation height. No permit registers exist before this action.
 //
 // TRANSACTIONS
 //   Inputs: 0 tracker; 2 this action. Input 1 supplies permit ERG/RSN funding
@@ -57,13 +58,19 @@
     permitOut.R4[Coll[Byte]].get == newKey &&
     permitOut.R5[Coll[Byte]].get == poolNft &&
     permitOut.R6[Long].get == operatorIndex.toLong &&
-    permitOut.R7[Long].get == HEIGHT.toLong
+    permitOut.R7[Long].get == permitOut.creationInfo._1.toLong
 
   // Move one operator token and update only the key slot and formed count.
+  val remainingOperatorTokens = tracker.tokens(2)._2 - 1L
+  val expectedTrackerTokens = if (remainingOperatorTokens == 0L) {
+    Coll(tracker.tokens(0), tracker.tokens(1))
+  } else {
+    tracker.tokens.updated(2, (operatorTokenId, remainingOperatorTokens))
+  }
   val trackerValid =
     trackerOut.propositionBytes == tracker.propositionBytes &&
     trackerOut.value == tracker.value &&
-    trackerOut.tokens == tracker.tokens.updated(2, (operatorTokenId, tracker.tokens(2)._2 - 1L)) &&
+    trackerOut.tokens == expectedTrackerTokens &&
     trackerOut.R4[Coll[Coll[Byte]]].get == keys.updated(operatorIndex, newKey) &&
     trackerOut.R5[AvlTree].get == tracker.R5[AvlTree].get &&
     trackerOut.R6[Coll[Long]].get == params.updated(0, formedCount + 1L) &&

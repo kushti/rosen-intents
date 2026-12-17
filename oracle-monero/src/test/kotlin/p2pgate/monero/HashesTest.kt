@@ -6,65 +6,42 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
-/** Spec §8.3: hash vectors, salt sensitivity, proof messages, hash primitives. */
+/** Address-hash, message, and primitive vectors from `monero-implementation.md` §2-§3. */
 class HashesTest {
 
     @Test
-    fun `every hash vector matches`() {
+    fun `every address hash vector matches`() {
         for (vector in TestVectors.section("hashes")) {
             val name = vector.str("name")
             val info = MoneroAddress.decodeAddress(vector.str("address"))
             val invoiceId = hexToBytes(vector.str("invoice"))
-            val dealNonce = hexToBytes(vector.str("nonce"))
-            val amount = vector.str("amount").toULong()
             assertEquals(vector.str("addressHash"), Hashes.addressHash(info, invoiceId).toHex(), name)
-            assertEquals(vector.str("recipientHash"), Hashes.recipientHash(info, dealNonce, amount).toHex(), name)
         }
     }
 
     @Test
-    fun `different nonce invoice or amount changes the hash`() {
+    fun `different invoice changes the address hash`() {
         val vector = TestVectors.byName("hashes", "mainnet-standard-1")
         val info = MoneroAddress.decodeAddress(vector.str("address"))
         val invoiceId = hexToBytes(vector.str("invoice"))
-        val dealNonce = hexToBytes(vector.str("nonce"))
-        val amount = vector.str("amount").toULong()
-
         val otherInvoice = invoiceId.copyOf()
         otherInvoice[0] = (otherInvoice[0].toInt() xor 1).toByte()
         assertNotEquals(
             Hashes.addressHash(info, invoiceId).toHex(),
             Hashes.addressHash(info, otherInvoice).toHex(),
         )
-
-        val otherNonce = dealNonce.copyOf()
-        otherNonce[0] = (otherNonce[0].toInt() xor 1).toByte()
-        assertNotEquals(
-            Hashes.recipientHash(info, dealNonce, amount).toHex(),
-            Hashes.recipientHash(info, otherNonce, amount).toHex(),
-        )
-
-        assertNotEquals(
-            Hashes.recipientHash(info, dealNonce, amount).toHex(),
-            Hashes.recipientHash(info, dealNonce, amount + 1uL).toHex(),
-        )
     }
 
     @Test
-    fun `message vectors match exactly`() {
+    fun `message vector matches exactly`() {
         val intent = TestVectors.byName("messages", "intent-invoice")
         val intentMessage = ProofMessage.proofMessage(hexToBytes(intent.str("input")))
         assertEquals(intent.str("message"), intentMessage)
         assertEquals(94, intentMessage.length)
-
-        val deal = TestVectors.byName("messages", "p2pgate-deal")
-        val dealMessage = ProofMessage.dealProofMessage(hexToBytes(deal.str("input")))
-        assertEquals(deal.str("message"), dealMessage)
-        assertEquals(90, dealMessage.length)
     }
 
     @Test
-    fun `messages are lowercase ASCII without newline or NUL`() {
+    fun `message is lowercase ASCII without newline or NUL`() {
         for (vector in TestVectors.section("messages")) {
             val message = vector.str("message")
             assertTrue(message.all { it.code in 1..127 }, vector.str("name"))

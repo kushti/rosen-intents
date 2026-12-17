@@ -31,11 +31,27 @@ class RosenRuntimeContractsTest {
             "ADMIT_OPERATOR_ACTION_NFT" to ConstValue.Bytes(nfts[5].hexToBytes()),
             "TOP_UP_ACTION_NFT" to ConstValue.Bytes(nfts[6].hexToBytes()),
         ))
+        val settlementConstants = mapOf(
+            "DEAL_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(deal.bytes())),
+            "DISPUTE_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(dispute.bytes())),
+            "TRACKER_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(pool.bytes())),
+            "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(1_000_000),
+            "FEE_OUTPUT_NANOERG" to ConstValue.LongNum(1_000_000),
+            "UI_FEE_BPS" to ConstValue.LongNum(5L),
+        )
+        val sourceReport = ContractCompiler.compileResourceV6("rosen_deal_source_report.es", settlementConstants)
+        val serviceMerge = ContractCompiler.compileResourceV6("rosen_deal_service_merge.es", settlementConstants)
+        val noDealMerge = ContractCompiler.compileResourceV6("rosen_deal_no_deal_merge.es", settlementConstants)
+        val userPayout = ContractCompiler.compileResourceV6("rosen_deal_user_payout.es", settlementConstants)
         val open = ContractCompiler.compileResourceV6("rosen_deal_open_dispute.es", mapOf(
             "DEAL_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(deal.bytes())),
             "DISPUTE_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(dispute.bytes())),
             "TRACKER_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(pool.bytes())),
             "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(1_000_000),
+        ))
+        val admission = ContractCompiler.compileResourceV6("rosen_pool_admit_operator.es", mapOf(
+            "PERMIT_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(permit.bytes())),
+            "PERMIT_MIN_NANOERG" to ConstValue.LongNum(1_000_000),
         ))
         val topUp = ContractCompiler.compileResourceV6("rosen_pool_top_up.es")
         val vault = ContractCompiler.compileResourceV6("rosen_vault.es", mapOf(
@@ -59,7 +75,15 @@ class RosenRuntimeContractsTest {
             vaultScriptHash = SigmaBridge.blake2b256(vault.bytes()).toHex(), dealScriptHash = SigmaBridge.blake2b256(deal.bytes()).toHex(),
             disputeScriptHash = SigmaBridge.blake2b256(dispute.bytes()).toHex(),
             permitScriptHash = SigmaBridge.blake2b256(permit.bytes()).toHex(),
-            actionScripts = mapOf(nfts[1] to SigmaBridge.blake2b256(open.bytes()).toHex(), nfts[6] to SigmaBridge.blake2b256(topUp.bytes()).toHex()),
+            actionScripts = mapOf(
+                nfts[5] to SigmaBridge.blake2b256(admission.bytes()).toHex(),
+                nfts[0] to SigmaBridge.blake2b256(sourceReport.bytes()).toHex(),
+                nfts[3] to SigmaBridge.blake2b256(serviceMerge.bytes()).toHex(),
+                nfts[2] to SigmaBridge.blake2b256(noDealMerge.bytes()).toHex(),
+                nfts[4] to SigmaBridge.blake2b256(userPayout.bytes()).toHex(),
+                nfts[1] to SigmaBridge.blake2b256(open.bytes()).toHex(),
+                nfts[6] to SigmaBridge.blake2b256(topUp.bytes()).toHex(),
+            ),
             admitOperatorActionNft = nfts[5], topUpActionNft = nfts[6], sourceReportActionNft = nfts[0],
             openDisputeActionNft = nfts[1], serviceMergeActionNft = nfts[3], noDealMergeActionNft = nfts[2], userPayoutActionNft = nfts[4],
             operatorRsnStake = 50_000, operatorErgStake = 500_000_000, rsnTokenId = "ee".repeat(32), emptyTree = ByteArray(33),

@@ -18,8 +18,8 @@ class RosenContractCompatibilitySpec {
     fun `production terms and signatures pass Rosen vault Commit`() {
         val owner = BigInteger.ONE
         val operators = List(8) { BigInteger.valueOf(it + 2L) }
-        val driver = OffchainOracleFixture(activatedVersion = 3)
-        val trackerTree = driver.oracleTree
+        val driver = RosenOffchainFixture(activatedVersion = 3)
+        val trackerTree = driver.p2pkTree
         val vaultId = ByteArray(32) { 1 }
         val poolId = ByteArray(32) { 2 }
         val collateralId = ByteArray(32) { 5 }
@@ -100,8 +100,8 @@ class RosenContractCompatibilitySpec {
 
     @Test
     fun `production payment signatures pass SourceReport contract`() {
-        val driver = OffchainOracleFixture(activatedVersion = 3)
-        val tree = driver.oracleTree
+        val driver = RosenOffchainFixture(activatedVersion = 3)
+        val tree = driver.p2pkTree
         val operators = List(8) { BigInteger.valueOf(it + 1L) }
         val poolId = ByteArray(32) { 2 }
         val dealId = ByteArray(32) { 42 }

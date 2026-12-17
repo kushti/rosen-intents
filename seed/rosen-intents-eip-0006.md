@@ -511,4 +511,4 @@ Before deployment, compile and cost every contract and run prover/interpreter te
 
 Off-chain tracking tests must cover exact CreatePool acceptance; exclusion of directly FORMED or otherwise malformed genesis; eight valid admissions and duplicate/missing admission exclusion; foreign permit-shaped boxes remaining untracked; stake preservation across repeated Vote recreations; unrecognized tracker/action/vault successor spends ending their lineages; exact CreateVault acceptance; rejection of nonzero initial outstanding, wrong trees, and hidden deal-token supplies; tracked deal creation only from tracked vaults and pools; and independent indexers deriving identical tracked state from the same confirmed chain.
 
-Reference: `seed/rosen-intents-draft-2.md`, `contracts/src/main/ergoscript/rosen_vault.es`, `contracts/src/main/ergoscript/rosen_deal.es`, and the five `rosen_deal_*.es` action contracts, `monero-oracle.md`, `ergo-intents-crosschain.md`, and EIP-0006.
+Reference: `seed/rosen-intents-draft-2.md`, `contracts/src/main/ergoscript/rosen_vault.es`, `contracts/src/main/ergoscript/rosen_deal.es`, the five `rosen_deal_*.es` action contracts, and EIP-0006.

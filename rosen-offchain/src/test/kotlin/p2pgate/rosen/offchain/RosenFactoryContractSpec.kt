@@ -157,8 +157,8 @@ class RosenFactoryContractSpec {
     }
 
     internal inner class FactoryEnvironment {
-        val driver = OffchainOracleFixture(activatedVersion = 3)
-        private val tree = driver.oracleTree
+        val driver = RosenOffchainFixture(activatedVersion = 3)
+        private val tree = driver.p2pkTree
         private val treeHash = SigmaBridge.blake2b256(tree.bytes())
         private val owner = BigInteger.valueOf(100)
         private val operators = List(8) { BigInteger.valueOf(it + 1L) }
@@ -398,13 +398,16 @@ class RosenFactoryContractSpec {
             return dispute
         }
 
-        fun preFormationPool(): TrackedPool {
+        fun preFormationPool(formedCount: Int = 1): TrackedPool {
             val source = indexer.pools.getValue(sourceIdHex)
+            val tokens = source.box.tokens.take(2) +
+                if (formedCount < 8) listOf(source.box.tokens[2].copy(amount = (8 - formedCount).toLong())) else emptyList()
             val pool = source.box.copy(
-                registers = source.box.registers + (4 to BytesListValue(source.box.byteLists(4).mapIndexed { index, key -> if (index == 0) key else ByteArray(0) })) +
-                    (6 to LongsValue(source.box.longs(6).toMutableList().also { it[0] = 1 })),
+                tokens = tokens,
+                registers = source.box.registers + (4 to BytesListValue(source.box.byteLists(4).mapIndexed { index, key -> if (index < formedCount) key else ByteArray(0) })) +
+                    (6 to LongsValue(source.box.longs(6).toMutableList().also { it[0] = formedCount.toLong() })),
             )
-            return TrackedPool(pool, mutableMapOf(0 to source.permits.getValue(0)))
+            return TrackedPool(pool, source.permits.filterKeys { it < formedCount }.toMutableMap())
         }
 
         private fun pool(id: ByteArray): RosenBox = RosenBox(

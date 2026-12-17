@@ -2,18 +2,22 @@ package p2pgate.rosen.offchain
 
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
-import io.ktor.client.plugins.defaultRequest
+import io.ktor.client.plugins.*
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
+import io.ktor.http.HttpMethod
 import io.ktor.http.contentType
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -22,6 +26,17 @@ class RosenErgoNode(
     private val baseUrl: String,
     apiKey: String? = null,
     private val client: HttpClient = HttpClient(CIO) {
+        install(HttpTimeout) {
+            requestTimeoutMillis = 90_000
+            connectTimeoutMillis = 20_000
+            socketTimeoutMillis = 90_000
+        }
+        install(HttpRequestRetry) {
+            maxRetries = 5
+            retryIf { request, response -> request.method == HttpMethod.Get && response.status.value >= 500 }
+            retryOnExceptionIf { request, _ -> request.method == HttpMethod.Get }
+            exponentialDelay()
+        }
         defaultRequest {
             apiKey?.let { header("api_key", it) }
         }
@@ -71,9 +86,16 @@ class RosenErgoNode(
 
     suspend fun boxById(boxId: String): JsonObject {
         val response = client.get("${baseUrl.trimEnd('/')}/blockchain/box/byId/$boxId")
+        if (response.status == HttpStatusCode.NotFound) {
+            val unconfirmed = client.get("${baseUrl.trimEnd('/')}/transactions/unconfirmed/outputs/byBoxId/$boxId")
+            require(unconfirmed.status == HttpStatusCode.OK) { "node box lookup returned ${unconfirmed.status}" }
+            return Json.parseToJsonElement(unconfirmed.bodyAsText()).jsonObject
+        }
         require(response.status == HttpStatusCode.OK) { "node box lookup returned ${response.status}" }
         return Json.parseToJsonElement(response.bodyAsText()).jsonObject
     }
+
+    suspend fun utxoBoxById(boxId: String): JsonObject = getJson("/utxo/withPool/byId/$boxId").jsonObject
 
     suspend fun transactionById(transactionId: String): JsonObject? {
         val response = client.get("${baseUrl.trimEnd('/')}/blockchain/transaction/byId/$transactionId")
@@ -88,6 +110,13 @@ class RosenErgoNode(
         return Json.parseToJsonElement(response.bodyAsText()).jsonArray
     }
 
+    suspend fun unconfirmedInputByBoxId(boxId: String): JsonObject? {
+        val response = client.get("${baseUrl.trimEnd('/')}/transactions/unconfirmed/inputs/byBoxId/$boxId")
+        if (response.status == HttpStatusCode.NotFound) return null
+        require(response.status == HttpStatusCode.OK) { "node unconfirmed input lookup returned ${response.status}" }
+        return Json.parseToJsonElement(response.bodyAsText()).jsonObject
+    }
+
     suspend fun submitTransaction(transactionJson: String): String {
         val response = client.post("${baseUrl.trimEnd('/')}/transactions") {
             contentType(ContentType.Application.Json)
@@ -97,8 +126,33 @@ class RosenErgoNode(
         return response.bodyAsText().trim().trim('"')
     }
 
+    suspend fun getJson(path: String): JsonElement {
+        val response = client.get("${baseUrl.trimEnd('/')}$path")
+        require(response.status == HttpStatusCode.OK) { "node $path returned ${response.status}: ${response.bodyAsText()}" }
+        return Json.parseToJsonElement(response.bodyAsText())
+    }
+
+    suspend fun postJson(path: String, body: JsonElement): JsonElement {
+        val response = client.post("${baseUrl.trimEnd('/')}$path") {
+            contentType(ContentType.Application.Json)
+            setBody(body.toString())
+        }
+        require(response.status == HttpStatusCode.OK) { "node $path returned ${response.status}: ${response.bodyAsText()}" }
+        return Json.parseToJsonElement(response.bodyAsText())
+    }
+
+    suspend fun unconfirmedOutputsByErgoTree(ergoTreeHex: String): JsonArray {
+        return postJson("/transactions/unconfirmed/outputs/byErgoTree", JsonPrimitive(ergoTreeHex)).jsonArray
+    }
+
+    suspend fun unconfirmedOutputsByTokenId(tokenId: String): kotlinx.serialization.json.JsonArray {
+        val response = client.get("${baseUrl.trimEnd('/')}/transactions/unconfirmed/outputs/byTokenId/$tokenId")
+        require(response.status == HttpStatusCode.OK) { "node unconfirmed token outputs returned ${response.status}" }
+        return Json.parseToJsonElement(response.bodyAsText()).jsonArray
+    }
+
     private suspend fun unspent(boxId: String): JsonObject? {
-        val response = client.get("${baseUrl.trimEnd('/')}/blockchain/box/unspent/byId/$boxId")
+        val response = client.get("${baseUrl.trimEnd('/')}/utxo/withPool/byId/$boxId")
         if (response.status != HttpStatusCode.OK) return null
         return runCatching { Json.parseToJsonElement(response.bodyAsText()).jsonObject }.getOrNull()
     }

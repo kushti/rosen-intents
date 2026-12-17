@@ -96,20 +96,25 @@ object RosenDeploymentFactory {
         transactionId: String,
         height: Int,
         traceSink: TraceSink = NoOpTraceSink,
+        operatorKey: ByteArray? = null,
     ): ChainTransaction {
         require(operatorIndex in 0..7)
         val pool = indexer.pools[poolNftId] ?: error("untracked pool")
         require(!pool.formed)
         val action = indexer.actions.values.firstOrNull { it.token(0).id == indexer.manifest.admitOperatorActionNft }
             ?: error("untracked admission action")
-        val key = RosenSchnorr.publicKey(operatorSecret)
+        val key = operatorKey ?: RosenSchnorr.publicKey(operatorSecret)
         require(pool.box.byteLists(4)[operatorIndex].isEmpty())
         require(pool.box.byteLists(4).none { it.contentEquals(key) })
         val keys = pool.box.byteLists(4).mapIndexed { index, old -> if (index == operatorIndex) key else old }
+        val remainingOperatorTokens = pool.box.tokens[2].amount - 1
+        require(remainingOperatorTokens >= 0) { "pool has no operator tokens left" }
+        val trackerTokens = listOf(pool.box.tokens[0], pool.box.tokens[1]) +
+            if (remainingOperatorTokens > 0) listOf(pool.box.tokens[2].copy(amount = remainingOperatorTokens)) else emptyList()
         val trackerOut = pool.box.copy(
             id = "$transactionId:0",
             creationHeight = height,
-            tokens = listOf(pool.box.tokens[0], pool.box.tokens[1], pool.box.tokens[2].copy(amount = pool.box.tokens[2].amount - 1)),
+            tokens = trackerTokens,
             registers = pool.box.registers + (4 to BytesListValue(keys)) +
                 (6 to LongsValue(pool.box.longs(6).toMutableList().also { it[0] += 1 })),
         )

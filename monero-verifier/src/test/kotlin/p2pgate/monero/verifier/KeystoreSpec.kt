@@ -10,8 +10,9 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /**
- * §7.2.5: the keystore (§5.1 — the p2pgate KeyVault format applied to a single
- * 32-byte secp256k1 secret). The vector was produced independently with Python
+ * Operator key storage (`monero-implementation.md` §6): the p2pgate KeyVault
+ * format applied to a single 32-byte secp256k1 secret. The vector was produced
+ * independently with Python
  * (`hashlib.pbkdf2_hmac("sha512", …)` + `cryptography`'s AES-256-GCM, header as
  * AAD) and is frozen here.
  */

@@ -3,7 +3,7 @@ package p2pgate.monero
 import org.bouncycastle.crypto.digests.KeccakDigest
 
 /**
- * Keccak-256 (`phase-0-monero-encoding.md` §3.1) via BouncyCastle. Keccak-256
+ * Keccak-256 (`monero-implementation.md` §2.1) via BouncyCastle. Keccak-256
  * is NOT SHA3-256 — never substitute `MessageDigest.getInstance("SHA3-256")`.
  */
 object Keccak256 {

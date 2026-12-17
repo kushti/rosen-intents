@@ -7,6 +7,7 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
@@ -18,11 +19,11 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
 /**
- * Monero daemon and wallet RPC (`phase-1-monero-oracle.md` §4.3/§4.4), behind
+ * Monero daemon and wallet RPC (`monero-implementation.md` §4-§5), behind
  * interfaces so tests drive the pipeline with fakes — no network access in any
  * test. The HTTP implementations below talk to `monerod` and
- * `monero-wallet-rpc` (a throwaway wallet; `check_tx_proof` is pure
- * verification, the wallet holds no funds).
+ * `monero-wallet-rpc` for proof verification and explicit live-test transfers.
+ * Secrets and proof payloads are never written to logs.
  *
  * Monero version pinned to v0.18.4.x for deployment (§4.1).
  */
@@ -175,5 +176,40 @@ class HttpMoneroWalletRpc(
         )
     }
 
+    suspend fun createAddress(accountIndex: Int = 0): String {
+        val result = jsonRpc("create_address", buildJsonObject { put("account_index", accountIndex) })
+        return result["address"]?.jsonPrimitive?.content
+            ?: throw MoneroRpcException("monero RPC response has no address")
+    }
+
+    suspend fun transfer(address: String, amountPiconero: Long): String {
+        require(amountPiconero > 0)
+        val result = jsonRpc(
+            "transfer",
+            buildJsonObject {
+                put("destinations", JsonArray(listOf(buildJsonObject {
+                    put("address", address)
+                    put("amount", amountPiconero)
+                })))
+                put("account_index", 0)
+            },
+        )
+        return result["tx_hash"]?.jsonPrimitive?.content
+            ?: throw MoneroRpcException("monero RPC response has no transaction hash")
+    }
+
     override suspend fun getHeight(): Long = jsonRpc("get_height")["height"]!!.jsonPrimitive.long
+
+    suspend fun getTxProof(txid: String, address: String, message: String): String {
+        val result = jsonRpc(
+            "get_tx_proof",
+            buildJsonObject {
+                put("txid", txid)
+                put("address", address)
+                put("message", message)
+            },
+        )
+        return result["signature"]?.jsonPrimitive?.content
+            ?: throw MoneroRpcException("monero RPC response has no proof signature")
+    }
 }

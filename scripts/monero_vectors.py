@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Independent Monero/p2pgate encoding vectors.
+"""Independent Rosen Monero encoding vectors.
 
-This script is the Python reference for `phase-0-monero-encoding.md`. It
+This script is the Python reference for `monero-implementation.md`. It
 does not import the Kotlin code. It decodes Monero addresses with an
 independent block-base58 implementation, validates the Keccak-256 checksum
 through the `openssl` CLI, and computes BLAKE2b-256 with hashlib.
@@ -159,13 +159,10 @@ def decode_address(address: str) -> dict:
 # --- hashes and messages ---------------------------------------------------
 
 ADDRESS_DOMAIN = b"ergo-intent/monero-address/v1"
-RECIPIENT_DOMAIN = b"ergo-intent/monero-recipient/v1"
 EVENT_DOMAIN = b"ergo-intent/monero-event/v1"
 INTENT_PREFIX = "ergo-intent/monero-payment/v1:"
-P2PGATE_PREFIX = "p2pgate/monero-payment/v1:"
 
 INVOICE = bytes(range(32))
-NONCE = bytes(range(0xA0, 0xB0))
 TXID = b"\x11" * 32
 AMOUNT = 1_000_000_000_000  # 1 XMR in piconero
 HEIGHT = 3_000_000
@@ -173,10 +170,6 @@ HEIGHT = 3_000_000
 
 def address_hash(raw: bytes, invoice: bytes = INVOICE) -> bytes:
     return blake2b256(ADDRESS_DOMAIN + raw + invoice)
-
-
-def recipient_hash(raw: bytes, nonce: bytes = NONCE, amount: int = AMOUNT) -> bytes:
-    return blake2b256(RECIPIENT_DOMAIN + raw + nonce + amount.to_bytes(8, "big"))
 
 
 def event_bytes(network: str, ah: bytes, invoice: bytes, txid: bytes, amount: int, height: int) -> bytes:
@@ -190,39 +183,6 @@ def event_bytes(network: str, ah: bytes, invoice: bytes, txid: bytes, amount: in
         + txid
         + amount.to_bytes(8, "big")
         + height.to_bytes(8, "big")
-    )
-
-
-def deal_terms_v2(nonce: bytes, amount: int, fiat_amount: int, currency: bytes,
-                  buyer: bytes, seller: bytes, expiry: int, rh: bytes) -> bytes:
-    if len(nonce) != 16 or len(currency) != 3 or len(buyer) != 33 or len(seller) != 33 or len(rh) != 32:
-        raise ValueError("bad field length")
-    return (
-        bytes([2])
-        + nonce
-        + bytes([3, 3])
-        + amount.to_bytes(8, "big")
-        + fiat_amount.to_bytes(8, "big")
-        + currency
-        + buyer
-        + seller
-        + expiry.to_bytes(4, "big")
-        + rh
-    )
-
-
-def deal_terms_v1(nonce: bytes, amount: int, fiat_amount: int, currency: bytes,
-                  buyer: bytes, seller: bytes, expiry: int) -> bytes:
-    return (
-        bytes([1])
-        + nonce
-        + bytes([1, 1])
-        + amount.to_bytes(8, "big")
-        + fiat_amount.to_bytes(8, "big")
-        + currency
-        + buyer
-        + seller
-        + expiry.to_bytes(4, "big")
     )
 
 
@@ -243,9 +203,6 @@ def build_vectors() -> dict:
             "address": info["address"],
             "invoice": INVOICE.hex(),
             "addressHash": address_hash(raw).hex(),
-            "nonce": NONCE.hex(),
-            "amount": str(AMOUNT),
-            "recipientHash": recipient_hash(raw).hex(),
         })
 
     # Event vectors: one per network; use the first standard/subaddress address.
@@ -275,63 +232,11 @@ def build_vectors() -> dict:
             "id": blake2b256(body).hex(),
         })
 
-    # Deal terms: one XMR v2 vector bound to the stagenet subaddress, one to
-    # mainnet, plus the legacy USDT v1 vector.
-    buyer = b"\x02" + b"\x11" * 32
-    seller = b"\x03" + b"\x22" * 32
-    currency = b"USD"
-
-    def v2(name: str, address_name: str, amount: int, fiat_amount: int, expiry: int) -> dict:
-        info = decoded[address_name]
-        raw = bytes.fromhex(info["bytes"])
-        rh = recipient_hash(raw, NONCE, amount)
-        body = deal_terms_v2(NONCE, amount, fiat_amount, currency, buyer, seller, expiry, rh)
-        return {
-            "name": name,
-            "address": info["address"],
-            "nonce": NONCE.hex(),
-            "amount": str(amount),
-            "fiatAmount": str(fiat_amount),
-            "fiatCurrency": currency.decode(),
-            "buyerPubKey": buyer.hex(),
-            "sellerPubKey": seller.hex(),
-            "quoteExpiry": expiry,
-            "recipientHash": rh.hex(),
-            "bytes": body.hex(),
-            "dealId": blake2b256(body).hex(),
-        }
-
-    deals = [
-        v2("xmr-v2-stagenet", "stagenet-subaddress-1", AMOUNT, 15_600, 1_800_000_000),
-        v2("xmr-v2-mainnet", "mainnet-standard-1", 250_000_000_000, 4_900, 1_800_000_100),
-    ]
-    v1_body = deal_terms_v1(NONCE, 50_000_000, 15_600, b"EGP", buyer, seller, 1_800_000_000)
-    deals.append({
-        "name": "usdt-v1-legacy",
-        "address": None,
-        "nonce": NONCE.hex(),
-        "amount": "50000000",
-        "fiatAmount": "15600",
-        "fiatCurrency": "EGP",
-        "buyerPubKey": buyer.hex(),
-        "sellerPubKey": seller.hex(),
-        "quoteExpiry": 1_800_000_000,
-        "recipientHash": None,
-        "bytes": v1_body.hex(),
-        "dealId": blake2b256(v1_body).hex(),
-    })
-
-    first_deal_id = bytes.fromhex(deals[0]["dealId"])
     messages = [
         {
             "name": "intent-invoice",
             "input": INVOICE.hex(),
             "message": INTENT_PREFIX + INVOICE.hex(),
-        },
-        {
-            "name": "p2pgate-deal",
-            "input": first_deal_id.hex(),
-            "message": P2PGATE_PREFIX + first_deal_id.hex(),
         },
     ]
 
@@ -343,7 +248,6 @@ def build_vectors() -> dict:
         "hashes": hash_vectors,
         "messages": messages,
         "events": events,
-        "dealTerms": deals,
     }
 
 

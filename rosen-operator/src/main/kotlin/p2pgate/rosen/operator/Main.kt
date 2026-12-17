@@ -99,7 +99,7 @@ fun main() = runBlocking<Unit> {
                 )
                 "ergo" -> ErgoEvidenceConnector(
                     config.evidence.wireChainId(chain), config.evidence.network(chain), indexer, watchStore, paymentSigner,
-                    config.evidence.confirmations(chain), RosenNodeEvidenceRpc(node),
+                    config.evidence.confirmations(chain), RosenNodeEvidenceRpc(node), config.evidence.ergoAssetId?.hexToBytes() ?: ByteArray(32),
                 )
                 "tron" -> TronEvidenceConnector(
                     config.evidence.wireChainId(chain), config.evidence.network(chain), indexer, watchStore, paymentSigner,

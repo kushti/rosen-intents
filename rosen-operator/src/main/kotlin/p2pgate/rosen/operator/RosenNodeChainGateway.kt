@@ -11,7 +11,7 @@ import sigma.ast.SType
 import sigma.serialization.ConstantSerializer
 import sigma.serialization.SigmaSerializer
 
-class RosenNodeChainGateway(private val node: RosenErgoNode) : ErgoChainGateway {
+class RosenNodeChainGateway(val node: RosenErgoNode) : ErgoChainGateway {
     override suspend fun fullHeight(): Int = node.fullHeight()
     override suspend fun headerIdAt(height: Int): String = node.headerIdAtHeight(height)
 
@@ -77,6 +77,7 @@ class RosenNodeChainGateway(private val node: RosenErgoNode) : ErgoChainGateway 
             tokens = tokens,
             registers = registers,
             transactionId = json["transactionId"]?.jsonPrimitive?.content ?: fallbackTransactionId,
+            outputIndex = json["index"]?.jsonPrimitive?.int,
         )
     }
 }
@@ -89,7 +90,7 @@ object SigmaNodeParsing {
             is Int -> LongValue(value.toLong())
             is sigma.AvlTree -> TreeValue(SigmaBridge.avlDigest(value))
             is sigma.GroupElement -> GroupValue(bytes(value.encoded))
-            is Coll<*> -> collection(value) ?: BytesValue(encoded.hexToBytes())
+            is Coll<*> -> collection(value, encoded) ?: BytesValue(encoded.hexToBytes())
             else -> BytesValue(encoded.hexToBytes())
         }
     }
@@ -109,8 +110,8 @@ object SigmaNodeParsing {
         return nested.map(::bytes)
     }
 
-    private fun collection(value: Coll<*>): RegisterValue? {
-        if (value.length() == 0) return BytesListValue(emptyList())
+    private fun collection(value: Coll<*>, encoded: String): RegisterValue? {
+        if (value.length() == 0) return if (encoded.startsWith("1a")) BytesListValue(emptyList()) else BytesValue(ByteArray(0))
         val first = value.apply(0)
         return when (first) {
             is Byte -> BytesValue(bytes(value))

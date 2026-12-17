@@ -1,8 +1,8 @@
 package p2pgate.rosen.offchain
 
+import java.util.Base64
 import org.ergoplatform.ErgoBox
 import org.ergoplatform.ErgoBoxCandidate
-import p2pgate.contracts.ConstValue
 import p2pgate.contracts.ContractCompiler
 import p2pgate.contracts.SigmaBridge
 import p2pgate.contracts.TestPreHeader
@@ -12,14 +12,10 @@ import sigma.ast.EvaluatedValue
 import sigma.ast.SType
 import sigmastate.crypto.SigmaProtocolPrivateInput
 
-class OffchainOracleFixture(private val activatedVersion: Byte = 1) {
+class RosenOffchainFixture(private val activatedVersion: Byte = 1) {
     private val key = SigmaBridge.dlogRandom()
-    val oracleTree: ErgoTree = ContractCompiler.compileResource(
-        "oracle.es",
-        mapOf(
-            "ORACLE_NFT_ID" to ConstValue.Bytes(SigmaBridge.blake2b256(byteArrayOf(1))),
-            "ORACLE_KEY" to ConstValue.Bytes(SigmaBridge.ecpEncoded(SigmaBridge.ecp(key), true)),
-        ),
+    val p2pkTree: ErgoTree = ContractCompiler.compile(
+        "proveDlog(decodePoint(fromBase64(\"${Base64.getEncoder().encodeToString(SigmaBridge.ecpEncoded(SigmaBridge.ecp(key), true))}\")))",
     )
 
     fun verifySpend(

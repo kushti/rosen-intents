@@ -21,9 +21,13 @@ data class EvidenceSettings(
     val ethereumRpcUrl: String? = null,
     val tronTokenContracts: Map<String, String> = emptyMap(),
     val ethereumTokenContracts: Map<String, String> = emptyMap(),
+    val ergoAssetId: String? = null,
     val requireEndpoints: Boolean = true,
 ) {
     init {
+        require(ergoAssetId?.let { id -> id.length == 64 && runCatching { id.hexToBytes() }.isSuccess } != false) {
+            "ERGO_ASSET_ID must be 32-byte lowercase hex"
+        }
         val known = setOf("monero", "bitcoin", "ergo", "tron", "ethereum")
         require(connectors.isNotEmpty() && connectors.all { it in known }) { "unsupported EVIDENCE_CONNECTORS" }
         if (requireEndpoints) connectors.forEach { chain ->
@@ -181,6 +185,7 @@ private fun evidenceSettings(env: Map<String, String>, requireEndpoints: Boolean
         ethereumRpcUrl = env["ETHEREUM_RPC_URL"]?.trimEnd('/'),
         tronTokenContracts = contracts("TRON_TOKEN_CONTRACTS"),
         ethereumTokenContracts = contracts("ETHEREUM_TOKEN_CONTRACTS"),
+        ergoAssetId = env["ERGO_ASSET_ID"]?.takeIf { it.isNotBlank() },
         requireEndpoints = requireEndpoints,
     )
 }

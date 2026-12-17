@@ -88,4 +88,30 @@ class RosenDeploymentFactorySpec {
         assertEquals(unsigned.id, signed.id)
         assertTrue(signed.toBytes().isNotEmpty())
     }
+
+    @Test
+    fun `final admission removes the empty operator token entry`() {
+        val env = RosenFactoryContractSpec().FactoryEnvironment()
+        env.installPermits()
+        env.indexer.pools[env.sourceIdHex] = env.preFormationPool(7)
+        val actionNft = env.indexer.manifest.admitOperatorActionNft
+        env.indexer.registerActionGenesis(
+            RosenBox("admit0", "admit", 1_000_000, 100, listOf(RosenToken(actionNft, 1)), emptyMap()), actionNft,
+        )
+        val funding = env.feeInput().copy(
+            scriptHash = env.ownerTreeHash(),
+            value = env.indexer.manifest.permitMinNanoErg + env.indexer.manifest.operatorErgStake,
+            tokens = listOf(RosenToken(env.indexer.manifest.rsnTokenId, env.indexer.manifest.operatorRsnStake)),
+        )
+        val transaction = RosenDeploymentFactory.admitOperator(
+            env.indexer, env.sourceIdHex, funding, 7, env.operatorBigInteger(7), "admit7", 1001,
+        )
+        assertEquals(2, transaction.outputs[0].tokens.size)
+        assertTrue(transaction.outputs[0].tokens.all { it.amount > 0 })
+        val secrets = List(8) { env.operatorSecret(it) }
+        assertTrue(env.verifyAction(env.poolTree(), 0, transaction, byteVars = setOf(0), secrets = secrets))
+        assertTrue(env.verifyAction(env.admitTree(), 2, transaction, byteVars = setOf(0, 1, 3, 12), secrets = secrets))
+        assertTrue(env.indexer.apply(transaction))
+        assertEquals(2, env.indexer.pools.getValue(env.sourceIdHex).box.tokens.size)
+    }
 }

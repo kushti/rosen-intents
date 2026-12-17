@@ -36,7 +36,7 @@ The module has four small parts:
 3. **Pipeline:** deal registration, receipt verification, output/amount checks, finality gate, replay prevention, and reorg monitoring.
 4. **Rosen signer:** canonical `eventDigest` generation and operator signatures compatible with the existing direct `RIP1` payment attestation.
 
-Do not deploy `oracle.es` for this integration. Use the existing Rosen tracker and direct payment-attestation path. The oracle operators need Parano1d Core nodes, not active wallets or spending keys.
+Do not deploy a separate oracle box for this integration. Use the existing Rosen tracker and direct payment-attestation path. The oracle operators need Parano1d Core nodes, not active wallets or spending keys.
 
 ## 3. Deal and event binding
 

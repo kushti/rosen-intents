@@ -27,15 +27,15 @@ class RosenAppkitAdapter(
 ) {
     fun box(model: RosenBox): ErgoBox = SigmaBridge.box(
         model.value,
-        trees.getValue(model.scriptHash),
+        tree(model),
         SigmaBridge.tokens(model.tokens.map { Tuple2.apply(it.id.hexToBytes(), it.amount) }),
         SigmaBridge.regs(model.registers.map { Tuple2.apply(SigmaBridge.regId(it.key), value(model.scriptHash, it.value)) }),
-        model.transactionId.ergoTransactionId(), 0, model.creationHeight,
+        model.transactionId.ergoTransactionId(), (model.outputIndex ?: model.id.substringAfterLast(':').toIntOrNull() ?: 0).toShort(), model.creationHeight,
     )
 
     fun candidate(model: RosenBox): ErgoBoxCandidate = SigmaBridge.candidate(
         model.value,
-        trees.getValue(model.scriptHash),
+        tree(model),
         model.creationHeight,
         SigmaBridge.tokens(model.tokens.map { Tuple2.apply(it.id.hexToBytes(), it.amount) }),
         SigmaBridge.regs(model.registers.map { Tuple2.apply(SigmaBridge.regId(it.key), value(model.scriptHash, it.value)) }),
@@ -43,6 +43,9 @@ class RosenAppkitAdapter(
 
     fun boxes(models: List<RosenBox>): List<ErgoBox> = models.map(::box)
     fun candidates(models: List<RosenBox>): List<ErgoBoxCandidate> = models.map(::candidate)
+
+    private fun tree(model: RosenBox): ErgoTree = trees[model.scriptHash]
+        ?: error("missing ErgoTree for ${model.scriptHash} (${model.id})")
 
     fun unsignedTransaction(transaction: ChainTransaction, types: Map<Int, RosenContextTypes>): UnsignedErgoLikeTransaction {
         val inputs = boxes(transaction.inputs)

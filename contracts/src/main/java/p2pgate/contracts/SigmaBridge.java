@@ -70,6 +70,11 @@ public final class SigmaBridge {
     // ---------------------------------------------------------------- constants / registers
 
     public static sigma.ast.EvaluatedValue<? extends sigma.ast.SType> bytesConst(byte[] b) {
+        if (b.length == 0) {
+            sigma.Coll<Object> empty = (sigma.Coll<Object>) sigma.package$.MODULE$.Colls().emptyColl(sigma.package$.MODULE$.ByteType());
+            return sigma.ast.ConstantNode.apply(empty,
+                    new sigma.ast.SCollectionType(sigma.ast.SByte$.MODULE$));
+        }
         return sigma.ast.ByteArrayConstant.apply(b);
     }
 
