@@ -22,6 +22,7 @@ class RosenDealTerms(
     val destinationPoolId: ByteArray,
     val payoutAmount: Long,
     val maxDisputeNanoErg: Long,
+    val minimumPayoutAmount: Long = MIN_PAYOUT_AMOUNT,
 ) {
     val version: Int = VERSION
     val dealId: ByteArray get() = RosenProtocol.dealId(encode())
@@ -71,7 +72,8 @@ class RosenDealTerms(
         require(nonce >= 0) { "nonce must be non-negative" }
         require(sourceAmount > 0 && minimumReceiveAmount > 0) { "amounts must be positive" }
         require(signedAt >= 0) { "signedAt must be non-negative" }
-        require(payoutAmount >= MIN_PAYOUT_AMOUNT) { "payoutAmount is below $MIN_PAYOUT_AMOUNT" }
+        require(minimumPayoutAmount > 0) { "minimumPayoutAmount must be positive" }
+        require(payoutAmount >= minimumPayoutAmount) { "payoutAmount is below $minimumPayoutAmount" }
         require(maxDisputeNanoErg >= 0) { "maxDisputeNanoErg must be non-negative" }
     }
 
@@ -84,7 +86,7 @@ class RosenDealTerms(
         const val MIN_PAYOUT_AMOUNT = 10_000L
         private const val FIXED_SIZE = 255
 
-        fun decode(bytes: ByteArray, disputeMinNanoErg: Long): RosenDealTerms {
+        fun decode(bytes: ByteArray, disputeMinNanoErg: Long, minimumPayoutAmount: Long = MIN_PAYOUT_AMOUNT): RosenDealTerms {
             require(bytes.size >= FIXED_SIZE + 3) { "deal terms are too short" }
             require(bytes[0].toInt() == VERSION) { "unsupported deal terms version ${bytes[0]}" }
             var offset = 1
@@ -119,6 +121,7 @@ class RosenDealTerms(
                 destinationPoolId = take(32),
                 payoutAmount = i64(),
                 maxDisputeNanoErg = i64(),
+                minimumPayoutAmount = minimumPayoutAmount,
             )
             require(offset == bytes.size) { "trailing bytes after deal terms" }
             require(terms.encode().contentEquals(bytes)) { "non-canonical deal terms" }

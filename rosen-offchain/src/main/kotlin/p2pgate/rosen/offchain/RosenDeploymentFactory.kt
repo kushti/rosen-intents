@@ -57,7 +57,7 @@ object RosenDeploymentFactory {
             ),
             registers = mapOf(
                 4 to GroupValue(vault.ownerPublicKey.hexToBytes()),
-                5 to TreeValue(manifest.emptyTree),
+                5 to TreeValue(manifest.vaultEmptyTree),
                 6 to LongValue(-1),
                 7 to LongValue(0),
                 8 to LongsValue(listOf(0, 0)),

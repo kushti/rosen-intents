@@ -43,6 +43,8 @@ class RosenVaultSpec {
                 "SETTLEMENT_RESERVE" to ConstValue.LongNum(5_000_000L),
                 "VAULT_MIN_NANOERG" to ConstValue.LongNum(1_000_000L),
                 "FEE_OUTPUT_NANOERG" to ConstValue.LongNum(1_000_000L),
+                "MIN_PAYOUT_AMOUNT" to ConstValue.Raw("10000L"),
+                "WITHDRAWAL_DELAY" to ConstValue.Raw("5040L"),
                 "WITHDRAWAL_COMMIT_GRACE" to ConstValue.LongNum(720L),
                 "UI_FEE_BPS" to ConstValue.LongNum(5L),
                 "UI_RECIPIENT_HASH" to ConstValue.Bytes(ByteArray(32) { 8 }),

@@ -1,5 +1,6 @@
 package p2pgate.rosen.offchain
 
+import p2pgate.contracts.SigmaBridge
 import p2pgate.dealprotocol.Blake2b256
 
 sealed interface RegisterValue
@@ -60,10 +61,13 @@ data class DeploymentManifest(
     val uiRecipientHash: ByteArray,
     val feeOutputNanoErg: Long = 1_000_000L,
     val uiFeeBps: Long = 5L,
+    val minimumPayoutAmount: Long = 10_000L,
+    val vaultEmptyTree: ByteArray = SigmaBridge.avlDigest(SigmaBridge.avlEmptyInsertOnly().tree()),
 ) {
     init {
         deploymentId.requireSize(32, "deploymentId")
         emptyTree.requireSize(33, "emptyTree")
+        vaultEmptyTree.requireSize(33, "vaultEmptyTree")
         uiRecipientHash.requireSize(32, "uiRecipientHash")
     }
 }
@@ -220,7 +224,7 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         val input = tx.inputs.firstOrNull { input -> vaults.values.any { it.box.id == input.id } } ?: return false
         val vault = vaults.values.first { it.box.id == input.id }
         val termsBytes = tx.context[0]?.get(1) ?: return false
-        val terms = runCatching { RosenDealTerms.decode(termsBytes, manifest.disputeMinNanoErg) }.getOrElse { return false }
+        val terms = runCatching { RosenDealTerms.decode(termsBytes, manifest.disputeMinNanoErg, manifest.minimumPayoutAmount) }.getOrElse { return false }
         if (!terms.vaultId.contentEquals(input.token(0).id.hexToBytes()) || terms.nonce != input.long(6) + 1) return false
         val source = tx.dataInputs.firstOrNull { pools[it.token(0).id]?.formed == true && it.token(0).id == terms.sourcePoolId.toHex() } ?: return false
         val destination = if (terms.destinationPoolId.contentEquals(terms.sourcePoolId)) source else tx.dataInputs.firstOrNull { pools[it.token(0).id]?.formed == true && it.token(0).id == terms.destinationPoolId.toHex() } ?: return false
@@ -605,7 +609,7 @@ class RosenIndexer(val manifest: DeploymentManifest) {
     private fun validVaultGenesis(box: RosenBox): Boolean {
         if (box.scriptHash != manifest.vaultScriptHash || box.value < manifest.vaultMinNanoErg) return false
         if (box.token(0).amount != 1L || box.token(1).amount <= 0 || box.token(2).amount <= 1) return false
-        if (!box.tree(5).contentEquals(manifest.emptyTree) || box.long(6) != -1L || box.longs(8) != listOf(0L, 0L)) return false
+        if (!box.tree(5).contentEquals(manifest.vaultEmptyTree) || box.long(6) != -1L || box.longs(8) != listOf(0L, 0L)) return false
         return pools[box.bytes(9).toHex()]?.formed == true
     }
 

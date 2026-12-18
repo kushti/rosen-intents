@@ -48,7 +48,7 @@ class RosenMoneroPipeline(
         if (expiresAt <= now) return RegisterResult.Invalid("expiresAt")
         val confirmations = minConfirmations ?: defaultConfirmations
         if (confirmations !in 1..100) return RegisterResult.Invalid("minConfirmations")
-        val terms = runCatching { RosenDealTerms.decode(encodedTerms, indexer.manifest.disputeMinNanoErg) }.getOrElse {
+        val terms = runCatching { RosenDealTerms.decode(encodedTerms, indexer.manifest.disputeMinNanoErg, indexer.manifest.minimumPayoutAmount) }.getOrElse {
             return RegisterResult.Invalid("encodedTerms")
         }
         val field = if (reportKind == 0) RosenMonero.AddressField.SERVICE_DEPOSIT else RosenMonero.AddressField.RECEIVING

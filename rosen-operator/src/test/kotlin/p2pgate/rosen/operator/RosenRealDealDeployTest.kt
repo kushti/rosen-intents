@@ -1,6 +1,7 @@
 package p2pgate.rosen.operator
 
 import java.math.BigInteger
+import java.nio.ByteBuffer
 import java.nio.file.Path
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -12,9 +13,11 @@ import org.ergoplatform.appkit.Address
 import org.ergoplatform.appkit.NetworkType
 import org.junit.jupiter.api.io.TempDir
 import p2pgate.monero.ProofMessage
+import p2pgate.contracts.SigmaBridge
 import p2pgate.monero.verifier.HttpMoneroWalletRpc
 import p2pgate.rosen.evidence.ChainRecipient
 import p2pgate.rosen.offchain.RosenDealTerms
+import p2pgate.rosen.offchain.RosenMonero
 import p2pgate.rosen.offchain.hexToBytes
 import p2pgate.rosen.offchain.toHex
 import kotlinx.coroutines.runBlocking
@@ -63,6 +66,42 @@ class RosenRealDealDeployTest {
         assertContentEquals(terms.sourceAddress, decoded.sourceAddress)
         assertContentEquals(terms.serviceDepositAddress, decoded.serviceDepositAddress)
         assertContentEquals(terms.receivingAddress, decoded.receivingAddress)
+    }
+
+    @Test
+    fun `reverse terms bind Ergo source payment and unpaid Monero destination`() {
+        val vaultNft = "01".repeat(32)
+        val poolNft = "02".repeat(32)
+        val testUsd = "03".repeat(32)
+        val userMonero = "9yR95nyHJ7j65ZHvJFUPGSJsxuTqm8vF6QaczWasJKquURhvDp4Cv7296qkaFgTa4ceGhLCefwMjeZxEjcbZakNhFkmrHTP"
+        val userErgo = Address.fromSigmaBoolean(DLogProtocol.DLogProverInput(BigInteger.ONE).publicImage(), NetworkType.MAINNET).toString()
+        val serviceErgo = Address.fromSigmaBoolean(DLogProtocol.DLogProverInput(BigInteger.TWO).publicImage(), NetworkType.MAINNET).toString()
+        val terms = reverseNonpaymentTerms(vaultNft, poolNft, testUsd, userMonero, userErgo, serviceErgo, "07".repeat(32), 1, 123, 2_000_000)
+
+        assertEquals(4, terms.sourceChain)
+        assertEquals(1, terms.destinationChain)
+        assertEquals(REVERSE_TESTUSD_RAW, terms.sourceAmount)
+        assertEquals(REVERSE_XMR_PICONERO, terms.minimumReceiveAmount)
+        assertEquals(REVERSE_TESTUSD_RAW, terms.payoutAmount)
+        assertEquals(REVERSE_TESTUSD_RAW - 27, REVERSE_BACKUP_TESTUSD_RAW)
+        assertEquals(testUsd, terms.sourceAsset.toHex())
+        assertTrue(terms.destinationAsset.all { it == 0.toByte() })
+        val serviceScript = Address.create(serviceErgo).ergoAddress.script().bytes()
+        val expectedDeposit = ChainRecipient.commitment("ergo", 4, 1, vaultNft.hexToBytes(), 1, serviceScript, REVERSE_TESTUSD_RAW)
+        assertContentEquals(expectedDeposit, terms.serviceDepositAddress)
+        val monero = p2pgate.monero.MoneroAddress.decodeAddress(userMonero)
+        val expectedReceiving = RosenMonero.addressCommitment(monero, RosenMonero.AddressField.RECEIVING, vaultNft.hexToBytes(), 1, REVERSE_XMR_PICONERO)
+        assertContentEquals(expectedReceiving, terms.receivingAddress)
+        assertEquals(terms.dealId.toHex(), RosenDealTerms.decode(terms.encode(), 1_000_000, REVERSE_TESTUSD_RAW).dealId.toHex())
+        val helper = SigmaBridge.avlEmptyInsertOnly()
+        val initialDigest = SigmaBridge.avlDigest(helper.tree())
+        val key = ByteBuffer.allocate(8).putLong(terms.nonce + 1).array()
+        helper.insert(key, terms.dealId)
+        val proof = helper.proof()
+        val updatedTree = SigmaBridge.avlDigest(helper.tree().updateDigest(SigmaBridge.collFrom(helper.digest())))
+        val verifier = SigmaBridge.avlVerifier(initialDigest, proof, 8, -1)
+        assertTrue(SigmaBridge.avlInsert(verifier, key, terms.dealId))
+        assertContentEquals(updatedTree, SigmaBridge.avlVerifierDigest(verifier))
     }
 
     @Test

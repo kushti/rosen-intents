@@ -47,7 +47,7 @@ class AttestationOperator(
     }
 
     private fun attestInternal(request: PreDealRequest, now: Long): OperatorResult<PreDealStamp> {
-        val terms = runCatching { RosenDealTerms.decode(request.encodedTerms, indexer.manifest.disputeMinNanoErg) }.getOrElse {
+        val terms = runCatching { RosenDealTerms.decode(request.encodedTerms, indexer.manifest.disputeMinNanoErg, indexer.manifest.minimumPayoutAmount) }.getOrElse {
             return OperatorResult.Rejected("invalid_terms")
         }
         val vault = indexer.vaults[terms.vaultId.toHex()] ?: return OperatorResult.Rejected("untracked_vault")

@@ -97,7 +97,7 @@ class OperatorNostrWorker(
     private suspend fun handlePreDeal(envelope: ProtocolEnvelope): String {
         val operator = attestation ?: return "wrong_role"
         val encoded = envelope.body.required("encodedTerms").hexToBytes()
-        val terms = RosenDealTerms.decode(encoded, indexer.manifest.disputeMinNanoErg)
+        val terms = RosenDealTerms.decode(encoded, indexer.manifest.disputeMinNanoErg, indexer.manifest.minimumPayoutAmount)
         val vault = indexer.vaults[terms.vaultId.toHex()] ?: return "untracked_vault"
         if (!envelope.verifySignature(vault.box.group(4))) return "invalid_request_signature"
         val request = PreDealRequest(
@@ -116,7 +116,7 @@ class OperatorNostrWorker(
     private suspend fun handlePayment(envelope: ProtocolEnvelope): String {
         val pipeline = payments ?: return "wrong_role"
         val encoded = envelope.body.required("encodedTerms").hexToBytes()
-        val terms = RosenDealTerms.decode(encoded, indexer.manifest.disputeMinNanoErg)
+        val terms = RosenDealTerms.decode(encoded, indexer.manifest.disputeMinNanoErg, indexer.manifest.minimumPayoutAmount)
         val vault = indexer.vaults[terms.vaultId.toHex()] ?: return "untracked_vault"
         if (!envelope.verifySignature(vault.box.group(4))) return "invalid_request_signature"
         val reportKind = envelope.body.required("reportKind").toInt()

@@ -93,6 +93,13 @@ tasks.register<JavaExec>("realDealDeploy") {
     classpath = sourceSets["main"].runtimeClasspath
 }
 
+tasks.register<JavaExec>("reverseNonpaymentDeploy") {
+    group = "application"
+    description = "Run a staged testUSD to testXMR non-payment refund"
+    mainClass.set("p2pgate.rosen.operator.RosenReverseNonpaymentDeployKt")
+    classpath = sourceSets["main"].runtimeClasspath
+}
+
 tasks.register<JavaExec>("basisDeploy") {
     group = "application"
     description = "Build and sign one staged Rosen direct/dispute transaction"

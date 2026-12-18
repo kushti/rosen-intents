@@ -27,9 +27,9 @@ class RosenErgoNode(
     apiKey: String? = null,
     private val client: HttpClient = HttpClient(CIO) {
         install(HttpTimeout) {
-            requestTimeoutMillis = 90_000
+            requestTimeoutMillis = 180_000
             connectTimeoutMillis = 20_000
-            socketTimeoutMillis = 90_000
+            socketTimeoutMillis = 180_000
         }
         install(HttpRequestRetry) {
             maxRetries = 5

@@ -141,7 +141,7 @@
       nonce == SELF.R6[Long].get + 1L &&
       sourceChain >= 0L && destinationChain >= 0L &&
       sourceAmount > 0L && minimumReceiveAmount > 0L && signedAt >= 0L &&
-      payoutAmount >= 10000L &&
+      payoutAmount >= %%MIN_PAYOUT_AMOUNT%% &&
       maxDisputeNanoErg >= 2L * %%DISPUTE_MIN_NANOERG%%
 
     // 3. Select pool trackers by role position; check NFTs and formation.

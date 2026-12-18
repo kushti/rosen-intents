@@ -6,7 +6,13 @@ import p2pgate.contracts.ContractParams
 import p2pgate.contracts.SigmaBridge
 import p2pgate.rosen.offchain.*
 
-class RosenRuntimeContracts(private val manifest: DeploymentManifest, network: String) {
+class RosenRuntimeContracts(
+    private val manifest: DeploymentManifest,
+    network: String,
+    minPayoutAmount: Long = manifest.minimumPayoutAmount,
+    checkVaultScriptHash: Boolean = true,
+    checkSourceReportScriptHash: Boolean = true,
+) {
     private val prefix = when (network.lowercase()) {
         "mainnet" -> ContractParams.NETWORK_PREFIX_MAINNET
         "testnet" -> ContractParams.NETWORK_PREFIX_TESTNET
@@ -68,7 +74,7 @@ class RosenRuntimeContracts(private val manifest: DeploymentManifest, network: S
         "WITHDRAWAL_COMMIT_GRACE" to ConstValue.LongNum(720L),
         "UI_FEE_BPS" to ConstValue.LongNum(manifest.uiFeeBps),
         "FEE_OUTPUT_NANOERG" to ConstValue.LongNum(manifest.feeOutputNanoErg),
-        "MIN_PAYOUT_AMOUNT" to ConstValue.Raw("10000L"),
+        "MIN_PAYOUT_AMOUNT" to ConstValue.Raw("${minPayoutAmount}L"),
         "UI_RECIPIENT_HASH" to ConstValue.Bytes(manifest.uiRecipientHash),
     ), prefix)
 
@@ -77,9 +83,9 @@ class RosenRuntimeContracts(private val manifest: DeploymentManifest, network: S
         require(manifest.disputeScriptHash == hash(disputeTree)) { "dispute script hash mismatch" }
         require(manifest.permitScriptHash == hash(permitTree)) { "permit script hash mismatch" }
         require(manifest.poolScriptHash == hash(poolTree)) { "pool script hash mismatch" }
-        require(manifest.vaultScriptHash == hash(vaultTree)) { "vault script hash mismatch" }
+        if (checkVaultScriptHash) require(manifest.vaultScriptHash == hash(vaultTree)) { "vault script hash mismatch" }
         require(manifest.actionScripts[manifest.admitOperatorActionNft] == hash(admitOperatorTree)) { "AdmitOperator script hash mismatch" }
-        require(manifest.actionScripts[manifest.sourceReportActionNft] == hash(sourceReportTree)) { "SourceReport script hash mismatch" }
+        if (checkSourceReportScriptHash) require(manifest.actionScripts[manifest.sourceReportActionNft] == hash(sourceReportTree)) { "SourceReport script hash mismatch" }
         require(manifest.actionScripts[manifest.serviceMergeActionNft] == hash(serviceMergeTree)) { "ServiceMerge script hash mismatch" }
         require(manifest.actionScripts[manifest.noDealMergeActionNft] == hash(noDealMergeTree)) { "NoDealMerge script hash mismatch" }
         require(manifest.actionScripts[manifest.userPayoutActionNft] == hash(userPayoutTree)) { "UserPayout script hash mismatch" }

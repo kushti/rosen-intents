@@ -42,8 +42,17 @@ internal class BasisDriver(
     fun stateId(name: String): String = state().getValue(name).jsonPrimitive.content
 
     suspend fun box(id: String): Pair<RosenBox, JsonObject> {
-        val json = node.utxoBoxById(id)
-        return chain.parseBox(json, id) to json
+        repeat(60) {
+            try {
+                val json = node.utxoBoxById(id)
+                return chain.parseBox(json, id) to json
+            } catch (_: io.ktor.client.plugins.HttpRequestTimeoutException) {
+                kotlinx.coroutines.delay(2_000)
+            } catch (_: java.io.IOException) {
+                kotlinx.coroutines.delay(2_000)
+            }
+        }
+        error("timed out loading box $id")
     }
 
     suspend fun action(nft: String): RosenBox {
@@ -63,18 +72,50 @@ internal class BasisDriver(
     suspend fun vault(): RosenBox = box(stateId("vaultBoxId")).first
     suspend fun deal(): RosenBox = box(stateId("dealBoxId")).first
     suspend fun dispute(): RosenBox {
-        val terms = RosenDealTerms.decode(stateId("termsHex").hexToBytes(), manifest.disputeMinNanoErg)
+        val terms = RosenDealTerms.decode(stateId("termsHex").hexToBytes(), manifest.disputeMinNanoErg, manifest.minimumPayoutAmount)
         val boxes = node.getJson("/blockchain/box/unspent/byTokenId/$disputeToken?limit=100").jsonArray
         return boxes.map { chain.parseBox(it.jsonObject, it.jsonObject["transactionId"]?.jsonPrimitive?.content ?: "") }
             .single { it.scriptHash == manifest.disputeScriptHash && it.byteLists(7)[1].contentEquals(terms.dealId) }
     }
 
-    suspend fun funding(): RosenBox {
-        val candidates = node.unconfirmedOutputsByErgoTree(fundingTree.bytes().toHex())
+    suspend fun funding(): RosenBox = funding(fundingAddress)
+
+    suspend fun funding(address: String): RosenBox {
+        val tree = Address.create(address).ergoAddress.script()
+        val candidates = node.unconfirmedOutputsByErgoTree(tree.bytes().toHex())
             .map { chain.parseBox(it.jsonObject, it.jsonObject["transactionId"]?.jsonPrimitive?.content ?: "") } +
-            node.unspentByAddress(fundingAddress).map { chain.parseBox(it.jsonObject, it.jsonObject["transactionId"]?.jsonPrimitive?.content ?: "") }
+            node.unspentByAddress(address).map { chain.parseBox(it.jsonObject, it.jsonObject["transactionId"]?.jsonPrimitive?.content ?: "") }
         return candidates.firstOrNull { it.value >= 1_000_000L && node.unconfirmedInputByBoxId(it.id) == null }
             ?: error("no free basis funding box")
+    }
+
+    suspend fun funding(address: String, tokenId: String, amount: Long): RosenBox {
+        val tree = Address.create(address).ergoAddress.script()
+        val candidates = node.unconfirmedOutputsByErgoTree(tree.bytes().toHex())
+            .map { chain.parseBox(it.jsonObject, it.jsonObject["transactionId"]?.jsonPrimitive?.content ?: "") } +
+            node.unspentByAddress(address).map { chain.parseBox(it.jsonObject, it.jsonObject["transactionId"]?.jsonPrimitive?.content ?: "") }
+        return candidates.firstOrNull { box ->
+            box.value >= 1_000_000L && box.tokens.any { it.id == tokenId && it.amount >= amount } &&
+                node.unconfirmedInputByBoxId(box.id) == null
+        } ?: error("no free basis funding box with token $tokenId")
+    }
+
+    suspend fun confirmedFunding(address: String, tokenId: String, amount: Long): RosenBox {
+        repeat(60) {
+            try {
+                val candidates = node.unspentByAddress(address).map {
+                    chain.parseBox(it.jsonObject, it.jsonObject["transactionId"]?.jsonPrimitive?.content ?: "")
+                }
+                return candidates.firstOrNull { box ->
+                    box.value >= 1_000_000L && box.tokens.any { it.id == tokenId && it.amount >= amount }
+                } ?: error("no free confirmed funding box with token $tokenId")
+            } catch (_: io.ktor.client.plugins.HttpRequestTimeoutException) {
+                kotlinx.coroutines.delay(2_000)
+            } catch (_: java.io.IOException) {
+                kotlinx.coroutines.delay(2_000)
+            }
+        }
+        error("timed out loading confirmed funding with token $tokenId")
     }
 
     suspend fun secret(address: String): BigInteger {
@@ -97,28 +138,51 @@ internal class BasisDriver(
         transaction: ChainTransaction,
         funding: RosenBox,
         appendFunding: Boolean,
+        fundedOutputsNanoErg: Long = 0L,
+        fundedTokens: List<RosenToken> = emptyList(),
         types: Map<Int, RosenContextTypes>,
         verificationTree: sigma.ast.ErgoTree? = null,
-        signingAddresses: List<String> = listOf(fundingAddress),
+        feeAddress: String = fundingAddress,
+        signingAddresses: List<String> = listOf(feeAddress),
+        signingSecrets: List<BigInteger>? = null,
         useWalletSigner: Boolean = false,
+        additionalFunding: List<RosenBox> = emptyList(),
     ): JsonObject {
-        val withFunding = if (appendFunding) transaction.copy(inputs = transaction.inputs + funding) else transaction
+        val fundingInputs = listOf(funding) + additionalFunding
+        require(fundingInputs.map { it.id }.distinct().size == fundingInputs.size) { "duplicate basis funding input" }
+        val withFunding = if (appendFunding) transaction.copy(inputs = transaction.inputs + fundingInputs) else transaction
+        val feeTree = Address.create(feeAddress).ergoAddress.script()
+        val feeHash = SigmaBridge.blake2b256(feeTree.bytes()).toHex()
         val height = withFunding.height
         require(height >= withFunding.inputs.maxOf { it.creationHeight }) { "transaction height is below an input creation height" }
-        val changeValue = funding.value - 1_000_000L
+        val changeValue = fundingInputs.sumOf { it.value } - fundedOutputsNanoErg - 1_000_000L
         require(changeValue >= 0) { "insufficient basis funding" }
-        val change = if (changeValue > 0) listOf(funding.copy(id = "$stage:change", value = changeValue, creationHeight = height)) else emptyList()
+        val inputTokens = fundingInputs.flatMap { it.tokens }.groupBy { it.id }.map { (id, tokens) ->
+            RosenToken(id, tokens.sumOf { it.amount })
+        }
+        val change = if (changeValue > 0) listOf(funding.copy(
+            id = "$stage:change",
+            value = changeValue,
+            creationHeight = height,
+            tokens = inputTokens.map { token ->
+                val funded = fundedTokens.firstOrNull { it.id == token.id }?.amount ?: 0L
+                require(token.amount >= funded) { "insufficient ${token.id} in funding inputs" }
+                token.copy(amount = token.amount - funded)
+            }.filter { it.amount > 0 },
+        )) else emptyList()
         val complete = withFunding.copy(
             id = stage,
             outputs = withFunding.outputs + change + RosenLiveTransactionSupport.minerFeeBox(stage, height),
         )
         val trees = contracts.trees(mapOf(
             fundingHash to fundingTree,
+            feeHash to feeTree,
             RosenLiveTransactionSupport.minerFeeScriptHash to RosenLiveTransactionSupport.minerFeeTree,
         ))
         val adapter = contracts.adapter(
             mapOf(
                 fundingHash to fundingTree,
+                feeHash to feeTree,
                 RosenLiveTransactionSupport.minerFeeScriptHash to RosenLiveTransactionSupport.minerFeeTree,
             ),
             setOf(poolNftScriptHash()),
@@ -129,15 +193,15 @@ internal class BasisDriver(
             require(verification == "OK") { "local $stage verification failed: $verification; failing predicates: $details" }
         }
         val request = RosenLiveTransactionSupport.signingRequest(
-            complete, types, adapter, trees, Address.create(fundingAddress), NetworkType.MAINNET,
+            complete, types, adapter, trees, Address.create(feeAddress), NetworkType.MAINNET,
         )
         output.resolve("$stage-signing-request.json").writeText(request.toString())
         val signed = if (useWalletSigner) {
             node.postJson("/wallet/transaction/sign", request).jsonObject
         } else {
             RosenLiveTransactionSupport.signLocally(
-                complete, types, adapter, trees, Address.create(fundingAddress), NetworkType.MAINNET,
-                signingAddresses.map { secret(it) },
+                complete, types, adapter, trees, Address.create(feeAddress), NetworkType.MAINNET,
+                signingSecrets ?: signingAddresses.map { secret(it) },
             )
         }
         output.resolve("$stage-signed.json").writeText(signed.toString())
@@ -160,7 +224,7 @@ internal class BasisDriver(
             "WITHDRAWAL_COMMIT_GRACE" to ConstValue.LongNum(720L),
             "UI_FEE_BPS" to ConstValue.LongNum(manifest.uiFeeBps),
             "FEE_OUTPUT_NANOERG" to ConstValue.LongNum(manifest.feeOutputNanoErg),
-            "MIN_PAYOUT_AMOUNT" to ConstValue.Raw("10000L"),
+            "MIN_PAYOUT_AMOUNT" to ConstValue.Raw("${manifest.minimumPayoutAmount}L"),
             "UI_RECIPIENT_HASH" to ConstValue.Bytes(manifest.uiRecipientHash),
         )
         val expression = "sigmaProp(termsValid && trackersValid && serviceValid && stampValid &&\n      operating && quotaValid && ergValid && vaultOutValid && dealOutValid)"

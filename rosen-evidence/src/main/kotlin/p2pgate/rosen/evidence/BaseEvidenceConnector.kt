@@ -25,7 +25,7 @@ abstract class BaseEvidenceConnector(
         if (request.expiresAt <= request.now) return RegisterResult.Invalid("expiresAt")
         val confirmations = request.minConfirmations ?: defaultConfirmations
         if (confirmations !in 1..100_000) return RegisterResult.Invalid("minConfirmations")
-        val terms = runCatching { RosenDealTerms.decode(request.encodedTerms, indexer.manifest.disputeMinNanoErg) }.getOrElse {
+        val terms = runCatching { RosenDealTerms.decode(request.encodedTerms, indexer.manifest.disputeMinNanoErg, indexer.manifest.minimumPayoutAmount) }.getOrElse {
             return RegisterResult.Invalid("encodedTerms")
         }
         if (indexer.deals.values.none { it.box.bytes(4).contentEquals(terms.dealId) }) return RegisterResult.Invalid("untracked_deal")
