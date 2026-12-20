@@ -24,7 +24,9 @@
 //
 // TRANSACTIONS
 //   Inputs: 0 deal; 2 this action; 3 selected formed pool tracker. Input 1 is
-//     not read. Data-input 0 is the vault authenticating deal-token lineage.
+//     not read; conventionally it is the fee/change funding input, keeping the
+//     action box at the common INPUTS(2) position. Data-input 0 is the vault
+//     authenticating deal-token lineage.
 //   Outputs: var 2 new dispute; var 6 recreated deal; var 12 recreated tracker.
 //     The core preserves the action box.
 //   Context vars: 0=actionCode*10+selfOutputIndex (not read here); 1=report kind
