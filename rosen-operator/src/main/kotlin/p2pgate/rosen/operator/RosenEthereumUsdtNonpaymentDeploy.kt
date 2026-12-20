@@ -182,7 +182,7 @@ private class EthereumUsdtNonpaymentDriver(
         val admission = Json.parseToJsonElement(output.resolve("admission-state.json").readText()).jsonObject
         journal.update("trackerId", admission.getValue("trackerId").jsonPrimitive.content)
         val tracker = basis.tracker()
-        require(tracker.longs(6) == listOf(8L, 5L, manifest.timing.votingPeriod, 1L, 10_000_000L))
+        require(tracker.longs(6) == listOf(8L, 5L, RosenContractTiming.VOTING_PERIOD, 1L, 10_000_000L))
         require(tracker.byteLists(4).size == 8 && tracker.byteLists(4).all { it.size == 33 })
         require(tracker.tokens.none { it.id == tracker.byteLists(9)[0].toHex() })
         val permits = node.getJson("/blockchain/box/unspent/byTokenId/${manifest.rsnTokenId}?limit=100").jsonArray
@@ -194,7 +194,7 @@ private class EthereumUsdtNonpaymentDriver(
             put("trackerBoxId", tracker.id)
             put("formedCount", 8)
             put("quorum", 5)
-            put("votingPeriod", manifest.timing.votingPeriod)
+            put("votingPeriod", RosenContractTiming.VOTING_PERIOD)
             put("permitCount", permits.size)
         }.toString())
         journal.update("formationComplete", "true")
@@ -211,7 +211,7 @@ private class EthereumUsdtNonpaymentDriver(
         val tracker = basis.tracker()
         val vault = basis.vault()
         val action = basis.action(manifest.noDealMergeActionNft)
-        require(tracker.longs(6) == listOf(8L, 5L, manifest.timing.votingPeriod, 1L, 10_000_000L))
+        require(tracker.longs(6) == listOf(8L, 5L, RosenContractTiming.VOTING_PERIOD, 1L, 10_000_000L))
         require(tracker.byteLists(4).all { it.size == 33 })
         require(vault.long(6) == -1L && vault.longs(8) == listOf(0L, 0L))
         require(vault.value == 20_000_000L && vault.token(1).amount == USDT_NONPAYMENT_VAULT_TESTUSD_RAW && vault.token(2).amount == 2L)
@@ -283,10 +283,10 @@ private class EthereumUsdtNonpaymentDriver(
         val deal = basis.deal()
         val commitHeight = deal.longs(7)[2]
         require(deal.longs(7)[3] == 0L && deal.longs(7)[6] == 0L)
-        val prematureHeight = commitHeight + timing.sourceTimeout
+        val prematureHeight = commitHeight + RosenContractTiming.SOURCE_TIMEOUT
         val premature = noDealTransaction(prematureHeight.toInt())
         val prematureResult = verifyNoDeal(premature.first, premature.second)
-        require(prematureResult != "OK") { "NoDealMerge unexpectedly passed at Commit+5: $prematureResult" }
+        require(prematureResult != "OK") { "NoDealMerge unexpectedly passed at Commit+${RosenContractTiming.SOURCE_TIMEOUT}: $prematureResult" }
         journal.update("prematureCheckHeight", prematureHeight)
         journal.update("prematureVerification", prematureResult)
         while (currentHeight() <= prematureHeight) {
@@ -303,7 +303,7 @@ private class EthereumUsdtNonpaymentDriver(
             return
         }
         val deal = basis.deal()
-        val eligibleHeight = deal.longs(7)[2] + timing.sourceTimeout + 1
+        val eligibleHeight = deal.longs(7)[2] + RosenContractTiming.SOURCE_TIMEOUT + 1
         while (currentHeight() < eligibleHeight) delay(10_000)
         val (transaction, funding) = noDealTransaction(maxOf(currentHeight() + 1, deal.creationHeight))
         require(verifyNoDeal(transaction, funding) == "OK")

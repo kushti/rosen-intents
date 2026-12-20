@@ -44,8 +44,6 @@ class RosenContractCompatibilitySpec {
             "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(1_000_000L),
             "SETTLEMENT_RESERVE" to ConstValue.LongNum(5_000_000L),
             "VAULT_MIN_NANOERG" to ConstValue.LongNum(1_000_000L),
-            "WITHDRAWAL_DELAY" to ConstValue.Raw("5040L"),
-            "WITHDRAWAL_COMMIT_GRACE" to ConstValue.LongNum(720L),
             "UI_FEE_BPS" to ConstValue.LongNum(5L),
             "FEE_OUTPUT_NANOERG" to ConstValue.LongNum(1_000_000L),
             "MIN_PAYOUT_AMOUNT" to ConstValue.Raw("10000L"),
@@ -113,7 +111,7 @@ class RosenContractCompatibilitySpec {
             "TRACKER_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(tree.bytes())),
             "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(1_000_000L),
             "FEE_OUTPUT_NANOERG" to ConstValue.LongNum(1_000_000L), "UI_FEE_BPS" to ConstValue.LongNum(5L),
-        ) + RosenTiming.DEFAULT.compilerConstants())
+        ))
         val avl = SigmaBridge.avlEmptyInsertOnly().tree()
         val tracker = SigmaBridge.box(
             1_000_000L, tree, SigmaBridge.tokens(listOf(t(poolId, 1))),

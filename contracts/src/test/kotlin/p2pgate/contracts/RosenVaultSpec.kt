@@ -44,11 +44,10 @@ class RosenVaultSpec {
                 "VAULT_MIN_NANOERG" to ConstValue.LongNum(1_000_000L),
                 "FEE_OUTPUT_NANOERG" to ConstValue.LongNum(1_000_000L),
                 "MIN_PAYOUT_AMOUNT" to ConstValue.Raw("10000L"),
-                "WITHDRAWAL_DELAY" to ConstValue.Raw("5040L"),
                 "WITHDRAWAL_COMMIT_GRACE" to ConstValue.LongNum(720L),
                 "UI_FEE_BPS" to ConstValue.LongNum(5L),
                 "UI_RECIPIENT_HASH" to ConstValue.Bytes(ByteArray(32) { 8 }),
-            ) + defaultRosenTimingConstants(), prefix)
+            ), prefix)
             val actionNfts = (0..4).map { action -> ByteArray(32) { (20 + action).toByte() } }
             val dealTree = ContractCompiler.compileResourceV6("rosen_deal.es", mapOf(
                 "SOURCE_REPORT_ACTION_NFT" to ConstValue.Bytes(actionNfts[0]),
@@ -56,7 +55,7 @@ class RosenVaultSpec {
                 "NO_DEAL_MERGE_ACTION_NFT" to ConstValue.Bytes(actionNfts[2]),
                 "SERVICE_MERGE_ACTION_NFT" to ConstValue.Bytes(actionNfts[3]),
                 "USER_PAYOUT_ACTION_NFT" to ConstValue.Bytes(actionNfts[4]),
-            ) + defaultRosenTimingConstants(), prefix)
+            ), prefix)
             for (action in 0..4) {
                 ContractCompiler.compileResourceV6(ROSEN_DEAL_ACTION_RESOURCES[action], mapOf(
                     "DEAL_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(dealTree.bytes())),
@@ -65,7 +64,7 @@ class RosenVaultSpec {
                     "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(1_000_000L),
                     "FEE_OUTPUT_NANOERG" to ConstValue.LongNum(1_000_000L),
                     "UI_FEE_BPS" to ConstValue.LongNum(5L),
-                ) + defaultRosenTimingConstants(), prefix)
+                ), prefix)
             }
         }
     }
@@ -448,7 +447,7 @@ private class RosenCommitFixture(
         "WITHDRAWAL_COMMIT_GRACE" to ConstValue.LongNum(720L),
         "UI_FEE_BPS" to ConstValue.LongNum(5L),
         "UI_RECIPIENT_HASH" to ConstValue.Bytes(ByteArray(32) { 8 }),
-    ) + defaultRosenTimingConstants())
+    ))
     val dealErg = 1_000_000L + 2_000_000L + 5_000_000L
 
     private val vaultBox = SigmaBridge.box(
@@ -663,7 +662,7 @@ private class RosenMergeFixture(
         "NO_DEAL_MERGE_ACTION_NFT" to ConstValue.Bytes(actionNftIds[2]),
         "SERVICE_MERGE_ACTION_NFT" to ConstValue.Bytes(actionNftIds[3]),
         "USER_PAYOUT_ACTION_NFT" to ConstValue.Bytes(actionNftIds[4]),
-    ) + defaultRosenTimingConstants()
+    )
     val dealTree: ErgoTree = ContractCompiler.compileResourceV6("rosen_deal.es", actionNftConstants)
     private val disputeTree = ContractCompiler.compileResourceV6("rosen_dispute.es", actionNftConstants)
     private val permitTree = ContractCompiler.compileResourceV6("rosen_permit.es", mapOf(
@@ -687,7 +686,7 @@ private class RosenMergeFixture(
         "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(1_000_000L),
         "FEE_OUTPUT_NANOERG" to ConstValue.LongNum(1_000_000L),
         "UI_FEE_BPS" to ConstValue.LongNum(5L),
-    ) + defaultRosenTimingConstants())
+    ))
     private val vaultTree: ErgoTree = ContractCompiler.compileResourceV6("rosen_vault.es", mapOf(
         "DEAL_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(dealTree.bytes())),
         "DISPUTE_SCRIPT_HASH" to ConstValue.Bytes(disputeScriptHash),
@@ -701,7 +700,7 @@ private class RosenMergeFixture(
         "WITHDRAWAL_COMMIT_GRACE" to ConstValue.LongNum(720L),
         "UI_FEE_BPS" to ConstValue.LongNum(5L),
         "UI_RECIPIENT_HASH" to ConstValue.Bytes(uiHash),
-    ) + defaultRosenTimingConstants())
+    ))
     private val dealId = SigmaBridge.blake2b256("deal".toByteArray())
 
     private fun token(id: ByteArray, amount: Long) = t(id, amount)

@@ -274,11 +274,11 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         val signatures = tx.signatureLists[0]?.get(5) ?: return false
         val poolId = input.byteLists(6)[1].toHex()
         val tracker = tx.dataInputs.firstOrNull { pools[it.token(0).id]?.formed == true && it.token(0).id == poolId } ?: return false
-        if (!ReportHeightPolicy.acceptableForContract(height, output.creationHeight.toLong(), input.longs(7)[2], manifest.timing.reportMaxAge) ||
+        if (!ReportHeightPolicy.acceptableForContract(height, output.creationHeight.toLong(), input.longs(7)[2], RosenContractTiming.REPORT_MAX_AGE) ||
             !validQuorum(indices, signatures, tracker.byteLists(4), RosenProtocol.paymentMessage(poolId.hexToBytes(), input.bytes(4), 0, digest, height)) ||
             !preserveAction(tx, action)
         ) return false
-        val expected = input.longs(7).toMutableList().also { it[3] = 1; it[4] = height + manifest.timing.serviceTimeout }
+        val expected = input.longs(7).toMutableList().also { it[3] = 1; it[4] = height + RosenContractTiming.SERVICE_TIMEOUT }
         if (output.value != input.value || output.tokens != input.tokens || !output.bytes(5).contentEquals(input.bytes(5)) ||
             !(output.byteLists(6) sameBytes input.byteLists(6)) || output.longs(7) != expected || !output.bytes(8).contentEquals(input.bytes(8))
         ) return false
@@ -302,7 +302,7 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         val output = tx.outputs.firstOrNull { it.scriptHash == manifest.dealScriptHash && it.bytes(4).contentEquals(deal.bytes(4)) } ?: return false
         val trackerOut = tx.outputs.firstOrNull { it.token(0).id == pool.box.token(0).id } ?: return false
         val height = dispute.longs(6)[4]
-        val expected = deal.longs(7).toMutableList().also { it[3] = 1; it[4] = height + manifest.timing.serviceTimeout }
+        val expected = deal.longs(7).toMutableList().also { it[3] = 1; it[4] = height + RosenContractTiming.SERVICE_TIMEOUT }
         val expectedTokens = listOf(pool.box.tokens[0], pool.box.tokens[1].copy(amount = pool.box.tokens[1].amount + 1)) + pool.box.tokens.drop(2)
         if (output.value != deal.value || output.tokens != deal.tokens || !output.bytes(5).contentEquals(deal.bytes(5)) ||
             !(output.byteLists(6) sameBytes deal.byteLists(6)) || output.longs(7) != expected ||
@@ -386,7 +386,7 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         val deal = tx.inputs.firstOrNull { deals.containsKey(it.id) } ?: return false
         val numbers = deal.longs(7)
         val payout = numbers[1]
-        if (numbers[3] != 0L || tx.height.toLong() <= numbers[2] + manifest.timing.sourceTimeout || vault.box.longs(8)[0] < payout) return false
+        if (numbers[3] != 0L || tx.height.toLong() <= numbers[2] + RosenContractTiming.SOURCE_TIMEOUT || vault.box.longs(8)[0] < payout) return false
         val sourceForm = numbers[6] % 2 == 1L
         val source = if (sourceForm) {
             tx.inputs.getOrNull(3)?.let { candidate -> pools.values.firstOrNull { it.box.id == candidate.id } }
@@ -514,7 +514,7 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         if (kind != 0 && kind != 1) return false
         val numbers = deal.longs(7)
         val height = tx.height
-        if (kind == 0 && (numbers[3] != 0L || numbers[6] % 2 != 0L || height < numbers[2] + manifest.timing.sourceDisputeOpenDelay || height > numbers[2] + manifest.timing.sourceTimeout)) return false
+        if (kind == 0 && (numbers[3] != 0L || numbers[6] % 2 != 0L || height < numbers[2] + RosenContractTiming.SOURCE_DISPUTE_OPEN_DELAY || height > numbers[2] + RosenContractTiming.SOURCE_TIMEOUT)) return false
         if (kind == 1 && (numbers[3] != 1L || numbers[6] >= 2L || height > numbers[4])) return false
         val selectedPool = deal.byteLists(6)[if (kind == 0) 1 else 2].toHex()
         if (tracker.box.token(0).id != selectedPool || !tracker.formed) return false
@@ -531,7 +531,7 @@ class RosenIndexer(val manifest: DeploymentManifest) {
             dealOut.longs(7) == expectedNumbers && dealOut.bytes(8).contentEquals(origin) && dealOut.bytes(5).contentEquals(deal.bytes(5)) &&
             dealOut.byteLists(6) sameBytes deal.byteLists(6)
         val validDispute = dispute.value == manifest.disputeMinNanoErg && dispute.token(0).id == tracker.box.token(1).id && dispute.token(0).amount == 1L &&
-            dispute.bytes(5).contentEquals(dealKey) && dispute.longs(6) == listOf(height.toLong(), height + manifest.timing.votingPeriod, kind.toLong(), 0, 0) &&
+            dispute.bytes(5).contentEquals(dealKey) && dispute.longs(6) == listOf(height.toLong(), height + RosenContractTiming.VOTING_PERIOD, kind.toLong(), 0, 0) &&
             dispute.byteLists(7) sameBytes listOf(selectedPool.hexToBytes(), deal.bytes(4)) &&
             dispute.byteLists(8).let { it.size == 8 && it.all(ByteArray::isEmpty) } && dispute.bytes(9).isEmpty()
         val expectedTrackerTokens = listOf(tracker.box.tokens[0], tracker.box.tokens[1].copy(amount = tracker.box.tokens[1].amount - 1)) + tracker.box.tokens.drop(2)
@@ -555,7 +555,7 @@ class RosenIndexer(val manifest: DeploymentManifest) {
     }
 
     private fun applyBurn(tx: ChainTransaction, dispute: RosenBox): Boolean {
-        if (tx.height.toLong() <= dispute.longs(6)[0] + manifest.timing.disputeBurnDelay || tx.outputs.any { it.tokens.isNotEmpty() }) return false
+        if (tx.height.toLong() <= dispute.longs(6)[0] + RosenContractTiming.DISPUTE_BURN_DELAY || tx.outputs.any { it.tokens.isNotEmpty() }) return false
         disputes.remove(dispute.id)
         return true
     }
@@ -603,7 +603,7 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         box.scriptHash == manifest.poolScriptHash && box.value >= manifest.trackerMinNanoErg && box.tokens == listOf(
             RosenToken(box.token(0).id, 1), RosenToken(box.token(1).id, manifest.initialDisputeTokens), RosenToken(box.token(2).id, manifest.initialOperatorTokens),
         ) && box.byteLists(4).let { it.size == 8 && it.all(ByteArray::isEmpty) } && box.tree(5).contentEquals(manifest.emptyTree) &&
-            box.longs(6) == listOf(0, 5, manifest.timing.votingPeriod, manifest.operatorRsnStake, manifest.operatorErgStake) &&
+            box.longs(6) == listOf(0, 5, RosenContractTiming.VOTING_PERIOD, manifest.operatorRsnStake, manifest.operatorErgStake) &&
             box.bytes(8).toHex() == manifest.rsnTokenId && box.byteLists(9) sameBytes listOf(box.token(2).id.hexToBytes(), box.token(1).id.hexToBytes())
     }.getOrDefault(false)
 

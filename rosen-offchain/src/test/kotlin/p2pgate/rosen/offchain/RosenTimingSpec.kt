@@ -2,6 +2,7 @@ package p2pgate.rosen.offchain
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
@@ -10,7 +11,7 @@ import kotlinx.serialization.json.jsonObject
 
 class RosenTimingSpec {
     @Test
-    fun `descriptor defaults and five-block profile are validated`() {
+    fun `descriptor defaults fixed timing validation and grace profile`() {
         val descriptor = exampleRosenCanaryDescriptor()
         val encoded = Json.encodeToJsonElement(RosenCanaryDescriptor.serializer(), descriptor).jsonObject
         val manifest = encoded.getValue("manifest").jsonObject
@@ -21,85 +22,134 @@ class RosenTimingSpec {
         assertEquals(RosenTiming.DEFAULT, descriptor.deploymentManifest().timing)
         assertEquals(RosenTiming.FIVE_BLOCK_CANARY, RosenTiming.named("five-block"))
         assertEquals(RosenTiming.DEFAULT, RosenTiming.named(null))
-        assertEquals(180L, RosenTiming.FIVE_BLOCK_CANARY.votingPeriod)
-        assertTrue(RosenTiming.FIVE_BLOCK_CANARY.compilerConstants().filterKeys { it != "VOTING_PERIOD" }.values.all {
-            (it as p2pgate.contracts.ConstValue.LongNum).value == 5L
-        })
+        assertEquals(5L, RosenTiming.FIVE_BLOCK_CANARY.withdrawalCommitGrace)
+        assertEquals(RosenContractTiming.SOURCE_DISPUTE_OPEN_DELAY, RosenTiming.FIVE_BLOCK_CANARY.sourceDisputeOpenDelay)
+        assertEquals(RosenContractTiming.SOURCE_TIMEOUT, RosenTiming.FIVE_BLOCK_CANARY.sourceTimeout)
+        assertEquals(RosenContractTiming.SERVICE_TIMEOUT, RosenTiming.FIVE_BLOCK_CANARY.serviceTimeout)
+        assertEquals(RosenContractTiming.VOTING_PERIOD, RosenTiming.FIVE_BLOCK_CANARY.votingPeriod)
+        assertEquals(RosenContractTiming.REPORT_MAX_AGE, RosenTiming.FIVE_BLOCK_CANARY.reportMaxAge)
+        assertEquals(RosenContractTiming.DISPUTE_BURN_DELAY, RosenTiming.FIVE_BLOCK_CANARY.disputeBurnDelay)
+        assertEquals(setOf("WITHDRAWAL_COMMIT_GRACE"), RosenTiming.FIVE_BLOCK_CANARY.compilerConstants().keys)
+
+        val invalidProfiles = listOf<() -> RosenTiming>(
+            { RosenTiming(sourceDisputeOpenDelay = 5) },
+            { RosenTiming(sourceTimeout = 5) },
+            { RosenTiming(serviceTimeout = 5) },
+            { RosenTiming(votingPeriod = 5) },
+            { RosenTiming(reportMaxAge = 5) },
+            { RosenTiming(disputeBurnDelay = 5) },
+            { RosenTiming(withdrawalDelay = 5) },
+        )
+        invalidProfiles.forEach { create -> assertFailsWith<IllegalArgumentException> { create() } }
     }
 
     @Test
-    fun `five-block source dispute and no-deal boundaries agree with indexer`() {
-        val openEnv = RosenFactoryContractSpec().FactoryEnvironment(RosenTiming.FIVE_BLOCK_CANARY)
-        val openDeal = openEnv.deal(status = 0)
-        openEnv.indexer.deals[openDeal.id] = TrackedDeal(openDeal)
-        val (tree, proof) = openEnv.disputeTreeUpdate(openDeal)
-        val early = RosenTransactionFactory.openDispute(openEnv.indexer, openDeal, openEnv.feeInput(), 0, tree, proof, 0, "early", 804)
-        val opened = RosenTransactionFactory.openDispute(openEnv.indexer, openDeal, openEnv.feeInput(), 0, tree, proof, 0, "opened", 805)
-        val late = RosenTransactionFactory.openDispute(openEnv.indexer, openDeal, openEnv.feeInput(), 0, tree, proof, 0, "late", 806)
-        assertFalse(openEnv.verifyOpenDispute(early))
-        assertTrue(openEnv.verifyOpenDispute(opened))
-        assertFalse(openEnv.verifyOpenDispute(late))
-        assertTrue(openEnv.indexer.apply(opened))
-        assertEquals(985L, openEnv.indexer.disputes.values.single().box.longs(6)[1])
+    fun `source dispute window and no-deal boundaries match contracts and indexer`() {
+        val env = RosenFactoryContractSpec().FactoryEnvironment(RosenTiming.FIVE_BLOCK_CANARY)
+        val openDeal = env.deal(status = 0)
+        env.indexer.deals[openDeal.id] = TrackedDeal(openDeal)
+        val (tree, proof) = env.disputeTreeUpdate(openDeal)
+        fun open(height: Int) =
+            RosenTransactionFactory.openDispute(env.indexer, openDeal, env.feeInput(), 0, tree, proof, 0, "open$height", height)
+
+        val early = open(919)
+        val first = open(920)
+        val last = open(1160)
+        val late = open(1161)
+        assertFalse(env.verifyOpenDispute(early))
+        assertTrue(env.verifyOpenDispute(first))
+        assertTrue(env.verifyOpenDispute(last))
+        assertFalse(env.verifyOpenDispute(late))
+        assertTrue(env.indexer.apply(first))
+
+        val earlyEnv = RosenFactoryContractSpec().FactoryEnvironment(RosenTiming.FIVE_BLOCK_CANARY)
+        val earlyDeal = earlyEnv.deal(status = 0)
+        earlyEnv.indexer.deals[earlyDeal.id] = TrackedDeal(earlyDeal)
+        val (earlyTree, earlyProof) = earlyEnv.disputeTreeUpdate(earlyDeal)
+        val indexedEarly = RosenTransactionFactory.openDispute(earlyEnv.indexer, earlyDeal, earlyEnv.feeInput(), 0, earlyTree, earlyProof, 0, "indexedEarly", 919)
+        assertFalse(earlyEnv.indexer.apply(indexedEarly))
 
         val noDealEnv = RosenFactoryContractSpec().FactoryEnvironment(RosenTiming.FIVE_BLOCK_CANARY)
         val deal = noDealEnv.deal(status = 0)
         noDealEnv.indexer.deals[deal.id] = TrackedDeal(deal)
-        val premature = RosenTransactionFactory.noDealMerge(noDealEnv.indexer, deal, noDealEnv.feeInput(), "premature", 805)
-        val refund = RosenTransactionFactory.noDealMerge(noDealEnv.indexer, deal, noDealEnv.feeInput(), "refund", 806)
+        val premature = RosenTransactionFactory.noDealMerge(noDealEnv.indexer, deal, noDealEnv.feeInput(), "premature", 1160)
+        val refund = RosenTransactionFactory.noDealMerge(noDealEnv.indexer, deal, noDealEnv.feeInput(), "refund", 1161)
         assertFalse(noDealEnv.verifyAction(noDealEnv.noDealTree(), 2, premature, byteVars = setOf(0, 1)))
         assertTrue(noDealEnv.verifyAction(noDealEnv.noDealTree(), 2, refund, byteVars = setOf(0, 1)))
-        assertTrue(noDealEnv.indexer.apply(refund))
+        val refundEnv = RosenFactoryContractSpec().FactoryEnvironment(RosenTiming.FIVE_BLOCK_CANARY)
+        val refundDeal = refundEnv.deal(status = 0)
+        refundEnv.indexer.deals[refundDeal.id] = TrackedDeal(refundDeal)
+        val indexedRefund = RosenTransactionFactory.noDealMerge(refundEnv.indexer, refundDeal, refundEnv.feeInput(), "indexedRefund", 1161)
+        assertTrue(refundEnv.indexer.apply(indexedRefund))
+        assertFalse(noDealEnv.indexer.apply(premature))
     }
 
     @Test
-    fun `five-block direct report age and service deadline are enforced`() {
+    fun `direct report age and service deadline are enforced`() {
         val env = RosenFactoryContractSpec().FactoryEnvironment(RosenTiming.FIVE_BLOCK_CANARY)
         val deal = env.deal(status = 0)
+        env.indexer.deals[deal.id] = TrackedDeal(deal)
         val digest = ByteArray(32) { 9 }
         val quorum = env.quorum(RosenProtocol.paymentMessage(env.sourcePoolIdBytes(), deal.bytes(4), 0, digest, 1000))
-        val source = RosenTransactionFactory.sourceReport(env.indexer, deal, env.feeInput(), digest, 1000, quorum, "source", 1005)
-        val stale = RosenTransactionFactory.sourceReport(env.indexer, deal, env.feeInput(), digest, 1000, quorum, "stale", 1006)
-        assertTrue(env.verifyAction(env.sourceTree(), 2, source, longVars = setOf(3), byteVars = setOf(0, 1, 6)))
+        val fresh = RosenTransactionFactory.sourceReport(env.indexer, deal, env.feeInput(), digest, 1000, quorum, "source", 1030)
+        val stale = RosenTransactionFactory.sourceReport(env.indexer, deal, env.feeInput(), digest, 1000, quorum, "stale", 1031)
+        assertTrue(env.verifyAction(env.sourceTree(), 2, fresh, longVars = setOf(3), byteVars = setOf(0, 1, 6)))
         assertFalse(env.verifyAction(env.sourceTree(), 2, stale, longVars = setOf(3), byteVars = setOf(0, 1, 6)))
-        assertEquals(1005L, source.outputs[0].longs(7)[4])
+        assertEquals(1180L, fresh.outputs[0].longs(7)[4])
+        assertTrue(env.indexer.apply(fresh))
 
-        val paid = deal.copy(registers = deal.registers + (7 to LongsValue(deal.longs(7).toMutableList().also {
-            it[3] = 1
-            it[4] = 1005
-        })))
-        val earlyPayout = RosenTransactionFactory.userPayout(env.indexer, paid, env.feeInput(), "earlyPayout", 1005)
-        val payout = RosenTransactionFactory.userPayout(env.indexer, paid, env.feeInput(), "payout", 1006)
+        val staleEnv = RosenFactoryContractSpec().FactoryEnvironment(RosenTiming.FIVE_BLOCK_CANARY)
+        val staleDeal = staleEnv.deal(status = 0)
+        staleEnv.indexer.deals[staleDeal.id] = TrackedDeal(staleDeal)
+        val staleQuorum = staleEnv.quorum(RosenProtocol.paymentMessage(staleEnv.sourcePoolIdBytes(), staleDeal.bytes(4), 0, digest, 1000))
+        val indexedStale = RosenTransactionFactory.sourceReport(staleEnv.indexer, staleDeal, staleEnv.feeInput(), digest, 1000, staleQuorum, "stale", 1031)
+        assertFalse(staleEnv.indexer.apply(indexedStale))
+
+        val paid = fresh.outputs[0]
+        val earlyPayout = RosenTransactionFactory.userPayout(env.indexer, paid, env.feeInput(), "earlyPayout", 1180)
+        val payout = RosenTransactionFactory.userPayout(env.indexer, paid, env.feeInput(), "payout", 1181)
         assertFalse(env.verifyAction(env.payoutTree(), 2, earlyPayout, byteVars = setOf(0, 1, 2, 3, 4, 5, 6)))
         assertTrue(env.verifyAction(env.payoutTree(), 2, payout, byteVars = setOf(0, 1, 2, 3, 4, 5, 6)))
     }
 
     @Test
-    fun `standard voting and five-block burn boundaries are enforced`() {
+    fun `voting deadline and dispute burn boundaries are enforced`() {
         val env = RosenFactoryContractSpec().FactoryEnvironment(RosenTiming.FIVE_BLOCK_CANARY)
         val deal = env.deal(status = 0)
         env.indexer.deals[deal.id] = TrackedDeal(deal)
         val (tree, proof) = env.disputeTreeUpdate(deal)
-        val opened = RosenTransactionFactory.openDispute(env.indexer, deal, env.feeInput(), 0, tree, proof, 0, "opened", 805)
+        val opened = RosenTransactionFactory.openDispute(env.indexer, deal, env.feeInput(), 0, tree, proof, 0, "opened", 1000)
+        assertTrue(env.verifyOpenDispute(opened))
         assertTrue(env.indexer.apply(opened))
         env.installPermits()
         val pending = env.indexer.disputes.values.single().box
+        assertEquals(1180L, pending.longs(6)[1])
         val permit = env.indexer.pools.getValue(env.sourceIdHex).permits.getValue(0)
         val digest = ByteArray(32) { 7 }
-        val vote = RosenTransactionFactory.vote(env.indexer, pending, permit, digest, "vote", 985)
-        val lateVote = RosenTransactionFactory.vote(env.indexer, pending, permit, digest, "lateVote", 986)
+        val vote = RosenTransactionFactory.vote(env.indexer, pending, permit, digest, "vote", 1180)
+        val lateVote = RosenTransactionFactory.vote(env.indexer, pending, permit, digest, "lateVote", 1181)
         assertTrue(env.verifyVote(vote, 0))
         assertFalse(env.verifyVote(lateVote, 0))
 
-        val earlyFinal = RosenTransactionFactory.finalizeDispute(env.indexer, pending, null, "earlyFinal", 985)
-        val finalized = RosenTransactionFactory.finalizeDispute(env.indexer, pending, null, "finalized", 986)
+        val earlyFinal = RosenTransactionFactory.finalizeDispute(env.indexer, pending, null, "earlyFinal", 1180)
+        val finalized = RosenTransactionFactory.finalizeDispute(env.indexer, pending, null, "finalized", 1181)
         assertFalse(env.verifyFinalize(earlyFinal))
         assertTrue(env.verifyFinalize(finalized))
 
-        val earlyBurn = RosenTransactionFactory.burnDispute(env.indexer, pending, env.feeInput().copy(tokens = emptyList()), "earlyBurn", 810)
-        val burn = RosenTransactionFactory.burnDispute(env.indexer, pending, env.feeInput().copy(tokens = emptyList()), "burn", 811)
+        val earlyBurn = RosenTransactionFactory.burnDispute(env.indexer, pending, env.feeInput().copy(tokens = emptyList()), "earlyBurn", 789400)
+        val burn = RosenTransactionFactory.burnDispute(env.indexer, pending, env.feeInput().copy(tokens = emptyList()), "burn", 789401)
         assertFalse(env.verifyAction(env.disputeTree(), 0, earlyBurn, byteVars = setOf(0)))
         assertTrue(env.verifyAction(env.disputeTree(), 0, burn, byteVars = setOf(0)))
         assertTrue(env.indexer.apply(burn))
+
+        val earlyEnv = RosenFactoryContractSpec().FactoryEnvironment(RosenTiming.FIVE_BLOCK_CANARY)
+        val earlyDeal = earlyEnv.deal(status = 0)
+        earlyEnv.indexer.deals[earlyDeal.id] = TrackedDeal(earlyDeal)
+        val (earlyTree, earlyProof) = earlyEnv.disputeTreeUpdate(earlyDeal)
+        val indexedOpen = RosenTransactionFactory.openDispute(earlyEnv.indexer, earlyDeal, earlyEnv.feeInput(), 0, earlyTree, earlyProof, 0, "indexedOpen", 1000)
+        assertTrue(earlyEnv.indexer.apply(indexedOpen))
+        val earlyPending = earlyEnv.indexer.disputes.values.single().box
+        val indexedEarlyBurn = RosenTransactionFactory.burnDispute(earlyEnv.indexer, earlyPending, earlyEnv.feeInput().copy(tokens = emptyList()), "indexedEarlyBurn", 789400)
+        assertFalse(earlyEnv.indexer.apply(indexedEarlyBurn))
     }
 }

@@ -63,7 +63,7 @@ fun writeLiveDeploymentRequests(assetsFile: File, fundingAddress: String, timing
                 put("registers", buildJsonObject {
                     put("R4", register(SigmaBridge.bytesCollConst(List(8) { ByteArray(0) })))
                     put("R5", register(SigmaBridge.avlConst(SigmaBridge.avlEmptyInsertOnly(40, 32).tree())))
-                    put("R6", register(SigmaBridge.longCollConst(listOf(0, 5, manifest.timing.votingPeriod, manifest.operatorRsnStake, manifest.operatorErgStake))))
+                    put("R6", register(SigmaBridge.longCollConst(listOf(0, 5, RosenContractTiming.VOTING_PERIOD, manifest.operatorRsnStake, manifest.operatorErgStake))))
                     put("R7", register(SigmaBridge.bytesConst(manifest.uiRecipientHash)))
                     put("R8", register(SigmaBridge.bytesConst(manifest.rsnTokenId.hexToBytes())))
                     put("R9", register(SigmaBridge.bytesCollConst(listOf(operatorToken.hexToBytes(), disputeToken.hexToBytes()))))
@@ -117,8 +117,8 @@ fun liveManifest(poolNft: String, disputeToken: String, operatorToken: String, t
         "SERVICE_MERGE_ACTION_NFT" to actionIds[3],
         "USER_PAYOUT_ACTION_NFT" to actionIds[5],
     )
-    val deal = ContractCompiler.compileResourceV6("rosen_deal.es", actionNfts.mapValues { ConstValue.Bytes(it.value.hexToBytes()) } + timing.compilerConstants(), ContractParams.NETWORK_PREFIX_MAINNET)
-    val dispute = ContractCompiler.compileResourceV6("rosen_dispute.es", actionNfts.mapValues { ConstValue.Bytes(it.value.hexToBytes()) } + timing.compilerConstants(), ContractParams.NETWORK_PREFIX_MAINNET)
+    val deal = ContractCompiler.compileResourceV6("rosen_deal.es", actionNfts.mapValues { ConstValue.Bytes(it.value.hexToBytes()) }, ContractParams.NETWORK_PREFIX_MAINNET)
+    val dispute = ContractCompiler.compileResourceV6("rosen_dispute.es", actionNfts.mapValues { ConstValue.Bytes(it.value.hexToBytes()) }, ContractParams.NETWORK_PREFIX_MAINNET)
     val permit = ContractCompiler.compileResourceV6("rosen_permit.es", mapOf("DISPUTE_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(dispute.bytes()))), ContractParams.NETWORK_PREFIX_MAINNET)
     val pool = ContractCompiler.compileResourceV6("rosen_pool.es", actionNfts.mapValues { ConstValue.Bytes(it.value.hexToBytes()) } + mapOf(
         "DEAL_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(deal.bytes())),
@@ -147,7 +147,7 @@ fun liveManifest(poolNft: String, disputeToken: String, operatorToken: String, t
         "DISPUTE_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(dispute.bytes())),
         "TRACKER_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(pool.bytes())),
         "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(1_000_000),
-    ) + timing.compilerConstants(), ContractParams.NETWORK_PREFIX_MAINNET)
+    ), ContractParams.NETWORK_PREFIX_MAINNET)
     val topUp = ContractCompiler.compileResourceV6("rosen_pool_top_up.es", emptyMap(), ContractParams.NETWORK_PREFIX_MAINNET)
     val actionConstants = mapOf(
         "DEAL_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(deal.bytes())),
@@ -156,7 +156,7 @@ fun liveManifest(poolNft: String, disputeToken: String, operatorToken: String, t
         "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(1_000_000L),
         "FEE_OUTPUT_NANOERG" to ConstValue.LongNum(1_000_000L),
         "UI_FEE_BPS" to ConstValue.LongNum(5L),
-    ) + timing.compilerConstants()
+    )
     return DeploymentManifest(
         deploymentId = ByteArray(32) { 7 }, poolScriptHash = SigmaBridge.blake2b256(pool.bytes()).toHex(),
         vaultScriptHash = SigmaBridge.blake2b256(vault.bytes()).toHex(), dealScriptHash = SigmaBridge.blake2b256(deal.bytes()).toHex(),
@@ -191,7 +191,7 @@ private fun liveActionConstants(manifest: DeploymentManifest, contracts: RosenRu
     "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(manifest.disputeMinNanoErg),
     "FEE_OUTPUT_NANOERG" to ConstValue.LongNum(manifest.feeOutputNanoErg),
     "UI_FEE_BPS" to ConstValue.LongNum(manifest.uiFeeBps),
-) + manifest.timing.compilerConstants()
+)
 
 private fun asset(id: String, amount: Long) = JsonObject(mapOf("tokenId" to JsonPrimitive(id), "amount" to JsonPrimitive(amount)))
 private fun register(value: sigma.ast.EvaluatedValue<out sigma.ast.SType>) = JsonPrimitive(SigmaBridge.serializeConstant(value).toHex())

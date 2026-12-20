@@ -61,8 +61,8 @@ Focused tests are useful during development, but a final change requires the ful
 - Vault, deal, pool, permit, and dispute cores intentionally share some recreated outputs with their action contracts. These shared checks are part of the design and must remain consistent.
 - Fee/change inputs and permissionless TopUp funding are not protocol-authenticated. Their requested output values and protocol state transitions provide the constraints instead.
 - Vault action codes 1, 5, 6, and 7 are disabled and must continue rejecting arbitrary drains.
-- Pool formation is irreversible and uses eight operators with a five-signature quorum. Voting period is 180 blocks in the standard and current canary profiles.
-- `manifest.timing` drives configurable delays. `RosenTiming.DEFAULT` preserves production behavior. The five-block canary shortens selected test delays while retaining the 180-block voting period.
+- Pool formation is irreversible and uses eight operators with a five-signature quorum. Voting period is 180 blocks.
+- Source dispute windows (`120..360`), no-deal timeout (`360`), service timeout (`180`), report age (`30`), voting period (`180`), and dispute burn delay (`788400`) are hardcoded in the contracts. Off-chain timing constants must match them; `manifest.timing` only parameterizes withdrawal commit grace and rejects overrides of the fixed protocol values.
 - Do not weaken disabled actions, quorum checks, timeout checks, duplicate-output prevention, or NFT validation to make a test pass.
 
 ## Off-chain and connector rules

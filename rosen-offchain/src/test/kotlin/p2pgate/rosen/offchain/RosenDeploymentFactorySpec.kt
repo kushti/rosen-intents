@@ -23,6 +23,7 @@ class RosenDeploymentFactorySpec {
         assertTrue(poolEnv.indexer.apply(poolGenesis))
         assertFalse(poolEnv.indexer.pools.getValue(poolEnv.sourceIdHex).formed)
         assertEquals(8L, poolEnv.indexer.pools.getValue(poolEnv.sourceIdHex).box.token(2).amount)
+        assertEquals(RosenContractTiming.VOTING_PERIOD, poolEnv.indexer.pools.getValue(poolEnv.sourceIdHex).box.longs(6)[2])
 
         val vaultEnv = RosenFactoryContractSpec().FactoryEnvironment()
         val vault = RosenVaultDeployment(

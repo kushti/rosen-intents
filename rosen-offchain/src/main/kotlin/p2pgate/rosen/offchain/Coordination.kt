@@ -1,7 +1,7 @@
 package p2pgate.rosen.offchain
 
 object ReportHeightPolicy {
-    const val CONTRACT_MAX_AGE = 30L
+    const val CONTRACT_MAX_AGE = RosenContractTiming.REPORT_MAX_AGE
     const val DEFAULT_COLLECTION_AGE = 2L
 
     fun acceptable(proposed: Long, current: Long, commitHeight: Long, collectionAge: Long = DEFAULT_COLLECTION_AGE): Boolean =

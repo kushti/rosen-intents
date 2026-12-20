@@ -19,7 +19,7 @@ class RosenRuntimeContractsTest {
             "NO_DEAL_MERGE_ACTION_NFT" to ConstValue.Bytes(nfts[2].hexToBytes()),
             "SERVICE_MERGE_ACTION_NFT" to ConstValue.Bytes(nfts[3].hexToBytes()),
             "USER_PAYOUT_ACTION_NFT" to ConstValue.Bytes(nfts[4].hexToBytes()),
-        ) + RosenTiming.DEFAULT.compilerConstants()
+        )
         val deal = ContractCompiler.compileResourceV6("rosen_deal.es", actions)
         val dispute = ContractCompiler.compileResourceV6("rosen_dispute.es", actions)
         val permit = ContractCompiler.compileResourceV6("rosen_permit.es", mapOf("DISPUTE_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(dispute.bytes()))))
@@ -39,7 +39,7 @@ class RosenRuntimeContractsTest {
             "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(1_000_000),
             "FEE_OUTPUT_NANOERG" to ConstValue.LongNum(1_000_000),
             "UI_FEE_BPS" to ConstValue.LongNum(5L),
-        ) + RosenTiming.DEFAULT.compilerConstants()
+        )
         val sourceReport = ContractCompiler.compileResourceV6("rosen_deal_source_report.es", settlementConstants)
         val serviceMerge = ContractCompiler.compileResourceV6("rosen_deal_service_merge.es", settlementConstants)
         val noDealMerge = ContractCompiler.compileResourceV6("rosen_deal_no_deal_merge.es", settlementConstants)
@@ -49,7 +49,7 @@ class RosenRuntimeContractsTest {
             "DISPUTE_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(dispute.bytes())),
             "TRACKER_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(pool.bytes())),
             "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(1_000_000),
-        ) + RosenTiming.DEFAULT.compilerConstants())
+        ))
         val admission = ContractCompiler.compileResourceV6("rosen_pool_admit_operator.es", mapOf(
             "PERMIT_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(permit.bytes())),
             "PERMIT_MIN_NANOERG" to ConstValue.LongNum(1_000_000),
@@ -63,8 +63,6 @@ class RosenRuntimeContractsTest {
             "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(1_000_000),
             "SETTLEMENT_RESERVE" to ConstValue.LongNum(5_000_000),
             "VAULT_MIN_NANOERG" to ConstValue.LongNum(1_000_000),
-            "WITHDRAWAL_DELAY" to ConstValue.Raw("5040L"),
-            "WITHDRAWAL_COMMIT_GRACE" to ConstValue.LongNum(720L),
             "UI_FEE_BPS" to ConstValue.LongNum(5L),
             "FEE_OUTPUT_NANOERG" to ConstValue.LongNum(1_000_000L),
             "MIN_PAYOUT_AMOUNT" to ConstValue.Raw("10000L"),
@@ -97,7 +95,7 @@ class RosenRuntimeContractsTest {
     }
 
     @Test
-    fun `default live manifest has current fee-output safety hashes and five-block profile recompiles`() {
+    fun `default live manifest has current fee-output safety hashes and grace profile only changes the vault`() {
         val actionIds = listOf(
             "a727e720fce7d52dd6429db7d727de090a4bb0c3f0857c7c03c33416d5694df6",
             "0d4b5d8392f3626b88c1e25020b7776abe45a0178b5b704ae5ab3b49a44784d2",
@@ -146,7 +144,7 @@ class RosenRuntimeContractsTest {
         RosenRuntimeContracts(fiveBlock, "mainnet")
         assertEquals(RosenTiming.FIVE_BLOCK_CANARY, fiveBlock.timing)
         assertTrue(fiveBlock.vaultScriptHash != manifest.vaultScriptHash)
-        assertTrue(fiveBlock.actionScripts[actionIds[4]] != manifest.actionScripts[actionIds[4]])
+        assertEquals(manifest.actionScripts, fiveBlock.actionScripts)
     }
 
     @Test

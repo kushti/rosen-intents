@@ -298,7 +298,7 @@ private class ReverseNonpaymentDriver(
         val signed = basis.execute("reverse-source", transaction, funding, appendFunding = false, feeAddress = feeAddress, signingSecrets = listOf(feeSecret), types = types, verificationTree = contracts.dealTree)
         val txid = signed.getValue("id").jsonPrimitive.content
         recordSource(waitErgo(txid))
-        journal.update("sourceDeadline", reportHeight + 180)
+        journal.update("sourceDeadline", reportHeight + RosenContractTiming.SERVICE_TIMEOUT)
         println(txid)
     }
 

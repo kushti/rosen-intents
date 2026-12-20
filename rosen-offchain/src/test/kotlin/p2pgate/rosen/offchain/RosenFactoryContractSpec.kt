@@ -198,8 +198,6 @@ class RosenFactoryContractSpec {
                 "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(1_000_000L),
                 "SETTLEMENT_RESERVE" to ConstValue.LongNum(5_000_000L),
                 "VAULT_MIN_NANOERG" to ConstValue.LongNum(1_000_000L),
-                "WITHDRAWAL_DELAY" to ConstValue.Raw("5040L"),
-                "WITHDRAWAL_COMMIT_GRACE" to ConstValue.LongNum(720L),
                 "UI_FEE_BPS" to ConstValue.LongNum(5L),
                 "FEE_OUTPUT_NANOERG" to ConstValue.LongNum(1_000_000L),
                 "MIN_PAYOUT_AMOUNT" to ConstValue.Raw("10000L"),
@@ -417,7 +415,7 @@ class RosenFactoryContractSpec {
             listOf(RosenToken(id.toHex(), 1), RosenToken("ab".repeat(32), 100_000_000), RosenToken("cd".repeat(32), 0)),
             mapOf(
                 4 to BytesListValue(operators.map(RosenSchnorr::publicKey)), 5 to TreeValue(treeKey(avl)),
-                6 to LongsValue(listOf(8, 5, timing.votingPeriod, 50_000, 500_000_000)), 7 to BytesValue(treeHash), 8 to BytesValue("ee".repeat(32).hexToBytes()),
+                6 to LongsValue(listOf(8, 5, RosenContractTiming.VOTING_PERIOD, 50_000, 500_000_000)), 7 to BytesValue(treeHash), 8 to BytesValue("ee".repeat(32).hexToBytes()),
                 9 to BytesListValue(listOf("cd".repeat(32).hexToBytes(), "ab".repeat(32).hexToBytes())),
             ),
         )
@@ -462,7 +460,7 @@ class RosenFactoryContractSpec {
             "NO_DEAL_MERGE_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 22 }),
             "SERVICE_MERGE_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 23 }),
             "USER_PAYOUT_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 24 }),
-        ) + timing.compilerConstants()
+        )
 
         private fun actionConstants() = mapOf(
             "DEAL_SCRIPT_HASH" to ConstValue.Bytes(treeHash),
@@ -470,7 +468,7 @@ class RosenFactoryContractSpec {
             "TRACKER_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(poolTree.bytes())),
             "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(1_000_000L),
             "FEE_OUTPUT_NANOERG" to ConstValue.LongNum(1_000_000L), "UI_FEE_BPS" to ConstValue.LongNum(5L),
-        ) + timing.compilerConstants()
+        )
 
         private fun dlog(secret: BigInteger) = sigmastate.crypto.DLogProtocol.DLogProverInput(secret)
     }

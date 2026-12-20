@@ -68,7 +68,7 @@ object RosenTransactionFactory {
         traceActor: String = "vault-service",
     ): ChainTransaction {
         val action = indexer.actions.values.firstOrNull { it.token(0).id == indexer.manifest.sourceReportActionNft } ?: error("untracked report action")
-        val numbers = deal.longs(7).toMutableList().also { it[3] = 1; it[4] = reportHeight + indexer.manifest.timing.serviceTimeout }
+        val numbers = deal.longs(7).toMutableList().also { it[3] = 1; it[4] = reportHeight + RosenContractTiming.SERVICE_TIMEOUT }
         val dealOut = deal.copy(id = "$transactionId:0", creationHeight = height, registers = deal.registers + (7 to LongsValue(numbers)))
         val actionOut = action.copy(id = "$transactionId:1", creationHeight = height)
         val transaction = ChainTransaction(
@@ -117,7 +117,7 @@ object RosenTransactionFactory {
             listOf(RosenToken(pool.box.token(1).id, 1)),
             mapOf(
                 4 to BytesValue(origin), 5 to BytesValue(deal.byteLists(6)[0] + java.nio.ByteBuffer.allocate(8).putLong(deal.longs(7)[0]).array()),
-                6 to LongsValue(listOf(height.toLong(), height + indexer.manifest.timing.votingPeriod, reportKind.toLong(), 0, 0)),
+                6 to LongsValue(listOf(height.toLong(), height + RosenContractTiming.VOTING_PERIOD, reportKind.toLong(), 0, 0)),
                 7 to BytesListValue(listOf(pool.box.token(0).id.hexToBytes(), deal.bytes(4))),
                 8 to BytesListValue(List(8) { ByteArray(0) }), 9 to BytesValue(ByteArray(0)),
             ),
@@ -197,7 +197,7 @@ object RosenTransactionFactory {
         val finalHeight = dispute.longs(6)[4]
         val dealOut = deal.copy(
             id = "$transactionId:0", creationHeight = height,
-            registers = deal.registers + (7 to LongsValue(deal.longs(7).toMutableList().also { it[3] = 1; it[4] = finalHeight + indexer.manifest.timing.serviceTimeout })),
+            registers = deal.registers + (7 to LongsValue(deal.longs(7).toMutableList().also { it[3] = 1; it[4] = finalHeight + RosenContractTiming.SERVICE_TIMEOUT })),
         )
         val trackerOut = pool.box.copy(
             id = "$transactionId:1", value = pool.box.value + dispute.value, creationHeight = height,

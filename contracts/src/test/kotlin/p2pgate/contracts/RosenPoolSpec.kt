@@ -57,7 +57,7 @@ class RosenPoolSpec {
                 "USER_PAYOUT_ACTION_NFT" to ConstValue.Bytes(actionNfts[4]),
                 "ADMIT_OPERATOR_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 25 }),
                 "TOP_UP_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 29 }),
-            ) + defaultRosenTimingConstants()
+            )
             for (resource in listOf("rosen_pool.es", "rosen_permit.es", "rosen_dispute.es", "rosen_pool_admit_operator.es", "rosen_pool_top_up.es")) {
                 val tree = ContractCompiler.compileResourceV6(resource, common, prefix)
                 assertTrue(tree.bytes().size <= 4096, "$resource is ${tree.bytes().size} bytes")
@@ -335,7 +335,7 @@ class PoolEnvironment {
         "NO_DEAL_MERGE_ACTION_NFT" to ConstValue.Bytes(actionNfts[2]),
         "SERVICE_MERGE_ACTION_NFT" to ConstValue.Bytes(actionNfts[3]),
         "USER_PAYOUT_ACTION_NFT" to ConstValue.Bytes(actionNfts[4]),
-    ) + defaultRosenTimingConstants())
+    ))
     private val permitTree = ContractCompiler.compileResourceV6("rosen_permit.es", mapOf(
         "DISPUTE_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(disputeTree.bytes())),
     ))
