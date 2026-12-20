@@ -267,7 +267,7 @@ private class ReportEnvironment {
         "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(1_000_000L),
         "FEE_OUTPUT_NANOERG" to ConstValue.LongNum(1_000_000L),
         "UI_FEE_BPS" to ConstValue.LongNum(5L),
-    )
+    ) + defaultRosenTimingConstants()
     private val actionTrees = ROSEN_DEAL_ACTION_RESOURCES.map { resource ->
         ContractCompiler.compileResourceV6(resource, actionConstants)
     }

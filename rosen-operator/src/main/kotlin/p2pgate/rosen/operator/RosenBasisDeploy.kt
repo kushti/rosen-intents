@@ -147,6 +147,7 @@ internal class BasisDriver(
         signingSecrets: List<BigInteger>? = null,
         useWalletSigner: Boolean = false,
         additionalFunding: List<RosenBox> = emptyList(),
+        beforeBroadcast: (JsonObject) -> Unit = {},
     ): JsonObject {
         val fundingInputs = listOf(funding) + additionalFunding
         require(fundingInputs.map { it.id }.distinct().size == fundingInputs.size) { "duplicate basis funding input" }
@@ -205,6 +206,7 @@ internal class BasisDriver(
             )
         }
         output.resolve("$stage-signed.json").writeText(signed.toString())
+        beforeBroadcast(signed)
         val txid = node.postJson("/transactions", signed).jsonPrimitive.content
         updateState(mapOf("${stage}TransactionId" to JsonPrimitive(txid)))
         return signed
@@ -220,13 +222,11 @@ internal class BasisDriver(
             "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(manifest.disputeMinNanoErg),
             "SETTLEMENT_RESERVE" to ConstValue.LongNum(manifest.settlementReserve),
             "VAULT_MIN_NANOERG" to ConstValue.LongNum(manifest.vaultMinNanoErg),
-            "WITHDRAWAL_DELAY" to ConstValue.Raw("5040L"),
-            "WITHDRAWAL_COMMIT_GRACE" to ConstValue.LongNum(720L),
             "UI_FEE_BPS" to ConstValue.LongNum(manifest.uiFeeBps),
             "FEE_OUTPUT_NANOERG" to ConstValue.LongNum(manifest.feeOutputNanoErg),
             "MIN_PAYOUT_AMOUNT" to ConstValue.Raw("${manifest.minimumPayoutAmount}L"),
             "UI_RECIPIENT_HASH" to ConstValue.Bytes(manifest.uiRecipientHash),
-        )
+        ) + manifest.timing.compilerConstants()
         val expression = "sigmaProp(termsValid && trackersValid && serviceValid && stampValid &&\n      operating && quotaValid && ergValid && vaultOutValid && dealOutValid)"
         val predicates = listOf("termsValid", "trackersValid", "serviceValid", "stampValid", "operating", "quotaValid", "ergValid", "vaultOutValid", "dealOutValid")
         return predicates.filter { predicate ->

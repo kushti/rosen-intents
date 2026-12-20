@@ -11,7 +11,7 @@ import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Operator signing-key storage (`monero-implementation.md` §6): the p2pgate
+ * Operator signing-key storage (`specs/monero-implementation.md` §6): the p2pgate
  * `tui/buyer` `KeyVault` format applied to a single 32-byte secp256k1
  * secret (the TUI class is not a library, so it is re-implemented here).
  *

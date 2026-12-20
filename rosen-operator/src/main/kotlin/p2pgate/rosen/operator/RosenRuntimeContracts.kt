@@ -24,7 +24,7 @@ class RosenRuntimeContracts(
         "NO_DEAL_MERGE_ACTION_NFT" to bytes(manifest.noDealMergeActionNft),
         "SERVICE_MERGE_ACTION_NFT" to bytes(manifest.serviceMergeActionNft),
         "USER_PAYOUT_ACTION_NFT" to bytes(manifest.userPayoutActionNft),
-    )
+    ) + manifest.timing.compilerConstants()
     val dealTree = ContractCompiler.compileResourceV6("rosen_deal.es", actionConstants, prefix)
     val disputeTree = ContractCompiler.compileResourceV6("rosen_dispute.es", actionConstants, prefix)
     val permitTree = ContractCompiler.compileResourceV6("rosen_permit.es", mapOf(
@@ -50,7 +50,7 @@ class RosenRuntimeContracts(
         "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(manifest.disputeMinNanoErg),
         "FEE_OUTPUT_NANOERG" to ConstValue.LongNum(manifest.feeOutputNanoErg),
         "UI_FEE_BPS" to ConstValue.LongNum(manifest.uiFeeBps),
-    )
+    ) + manifest.timing.compilerConstants()
     val sourceReportTree = ContractCompiler.compileResourceV6("rosen_deal_source_report.es", settlementActionConstants, prefix)
     val serviceMergeTree = ContractCompiler.compileResourceV6("rosen_deal_service_merge.es", settlementActionConstants, prefix)
     val noDealMergeTree = ContractCompiler.compileResourceV6("rosen_deal_no_deal_merge.es", settlementActionConstants, prefix)
@@ -60,7 +60,7 @@ class RosenRuntimeContracts(
         "DISPUTE_SCRIPT_HASH" to bytes(hash(disputeTree)),
         "TRACKER_SCRIPT_HASH" to bytes(hash(poolTree)),
         "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(manifest.disputeMinNanoErg),
-    ), prefix)
+    ) + manifest.timing.compilerConstants(), prefix)
     val topUpTree = ContractCompiler.compileResourceV6("rosen_pool_top_up.es", emptyMap(), prefix)
     val vaultTree = ContractCompiler.compileResourceV6("rosen_vault.es", mapOf(
         "DEAL_SCRIPT_HASH" to bytes(hash(dealTree)),
@@ -70,13 +70,11 @@ class RosenRuntimeContracts(
         "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(manifest.disputeMinNanoErg),
         "SETTLEMENT_RESERVE" to ConstValue.LongNum(manifest.settlementReserve),
         "VAULT_MIN_NANOERG" to ConstValue.LongNum(manifest.vaultMinNanoErg),
-        "WITHDRAWAL_DELAY" to ConstValue.Raw("5040L"),
-        "WITHDRAWAL_COMMIT_GRACE" to ConstValue.LongNum(720L),
         "UI_FEE_BPS" to ConstValue.LongNum(manifest.uiFeeBps),
         "FEE_OUTPUT_NANOERG" to ConstValue.LongNum(manifest.feeOutputNanoErg),
         "MIN_PAYOUT_AMOUNT" to ConstValue.Raw("${minPayoutAmount}L"),
         "UI_RECIPIENT_HASH" to ConstValue.Bytes(manifest.uiRecipientHash),
-    ), prefix)
+    ) + manifest.timing.compilerConstants(), prefix)
 
     init {
         require(manifest.dealScriptHash == hash(dealTree)) { "deal script hash mismatch: expected ${manifest.dealScriptHash}, got ${hash(dealTree)}" }

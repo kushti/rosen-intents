@@ -4,7 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
-/** CLI proof-message behavior from `monero-implementation.md` §3.1. */
+/** CLI proof-message behavior from `specs/monero-implementation.md` §3.1. */
 class CliTest {
 
     private val dealId = ByteArray(32) { (it * 7 + 3).toByte() }

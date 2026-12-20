@@ -2,7 +2,7 @@ package p2pgate.monero
 
 /**
  * Rosen proof messages for `get_tx_proof` / `check_tx_proof`
- * (`monero-implementation.md` §3.1): the ASCII domain prefix plus lowercase
+ * (`specs/monero-implementation.md` §3.1): the ASCII domain prefix plus lowercase
  * deal-id hex. No newline, no NUL, no uppercase hex. The message is 94 bytes.
  */
 object ProofMessage {

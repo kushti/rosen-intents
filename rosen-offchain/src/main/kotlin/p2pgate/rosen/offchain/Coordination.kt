@@ -7,8 +7,8 @@ object ReportHeightPolicy {
     fun acceptable(proposed: Long, current: Long, commitHeight: Long, collectionAge: Long = DEFAULT_COLLECTION_AGE): Boolean =
         proposed >= commitHeight && proposed <= current && current - proposed in 0..collectionAge
 
-    fun acceptableForContract(proposed: Long, current: Long, commitHeight: Long): Boolean =
-        proposed >= commitHeight && proposed <= current && current - proposed <= CONTRACT_MAX_AGE
+    fun acceptableForContract(proposed: Long, current: Long, commitHeight: Long, maxAge: Long = CONTRACT_MAX_AGE): Boolean =
+        proposed >= commitHeight && proposed <= current && current - proposed <= maxAge
 }
 
 data class ConflictRecord(val key: String, val firstId: String, val conflictingId: String)

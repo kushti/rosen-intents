@@ -34,7 +34,7 @@ class MoneroAddressInfo(
 }
 
 /**
- * Monero address decoding (`monero-implementation.md` §2.1). The returned
+ * Monero address decoding (`specs/monero-implementation.md` §2.1). The returned
  * [MoneroAddressInfo.bytes] are the full 69 (or 77) bytes, including the
  * network prefix and the Keccak-256 checksum — the hash commits to the
  * network and checksum, not just the two public keys. Integrated addresses

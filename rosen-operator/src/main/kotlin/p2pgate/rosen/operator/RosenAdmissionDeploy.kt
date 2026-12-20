@@ -10,12 +10,22 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 
 fun main(args: Array<String>) = runBlocking {
-    require(args.size == 4 || args.size == 5) { "usage: RosenAdmissionDeploy <index> <operator-address> <node-url> <api-key> [output-directory]" }
-    val index = args[0].toInt()
-    val operatorAddress = args[1]
+    require(args.size in 4..6) { "usage: RosenAdmissionDeploy <index> <operator-address> <node-url> <api-key> [output-directory] [default|five-block]" }
     val node = RosenErgoNode(args[2], args[3])
+    try {
+        admissionDeploy(
+            args[0].toInt(), args[1], node,
+            File(args.getOrNull(4) ?: "/home/kushti/ergo/intents/build/rosen-test-pool"),
+            RosenTiming.named(args.getOrNull(5)),
+        )
+    } finally {
+        node.close()
+    }
+}
+
+suspend fun admissionDeploy(index: Int, operatorAddress: String, node: RosenErgoNode, outputDirectory: File, timing: RosenTiming) {
     val chain = RosenNodeChainGateway(node)
-    val output = File(args.getOrNull(4) ?: "/home/kushti/ergo/intents/build/rosen-test-pool").absoluteFile
+    val output = outputDirectory.absoluteFile
     val assets = Json.parseToJsonElement(output.resolve("assets.json").readText()).jsonObject
     val actionAssets = Json.parseToJsonElement(output.resolve("action-assets.json").readText()).jsonObject
     val poolNft = assets.getValue("RosenPoolTestNFT").jsonObject.getValue("tokenId").jsonPrimitive.content
@@ -24,10 +34,30 @@ fun main(args: Array<String>) = runBlocking {
     val testRsn = Json.parseToJsonElement(output.resolve("test-rsn.json").readText()).jsonObject.getValue("tokenId").jsonPrimitive.content
     val actionIds = listOf("admit", "sourceReport", "openDispute", "serviceMerge", "noDealMerge", "userPayout", "topUp")
         .map { actionAssets.getValue(it).jsonObject.getValue("tokenId").jsonPrimitive.content }
-    val manifest = liveManifest(poolNft, disputeToken, operatorToken, testRsn, operatorAddress, actionIds)
+    val manifest = liveManifest(poolNft, disputeToken, operatorToken, testRsn, operatorAddress, actionIds, timing)
     val contracts = RosenRuntimeContracts(manifest, "mainnet")
     val deployment = Json.parseToJsonElement(output.resolve("deployment-transactions.json").readText()).jsonObject
     val stateFile = output.resolve("admission-state.json")
+    val broadcastFile = output.resolve("admission-$index-transaction-id")
+    if (broadcastFile.exists()) {
+        val txid = broadcastFile.readText().trim()
+        val confirmed = node.transactionById(txid) ?: node.getJson("/transactions/unconfirmed/byTransactionId/$txid").jsonObject
+        val newTracker = confirmed.getValue("outputs").jsonArray.first {
+            it.jsonObject["assets"]?.jsonArray.orEmpty().any { token -> token.jsonObject["tokenId"]?.jsonPrimitive?.content == poolNft }
+        }.jsonObject
+        val newAction = confirmed.getValue("outputs").jsonArray.first {
+            it.jsonObject["assets"]?.jsonArray.orEmpty().any { token -> token.jsonObject["tokenId"]?.jsonPrimitive?.content == manifest.admitOperatorActionNft }
+        }.jsonObject
+        stateFile.writeText(JsonObject(mapOf(
+            "trackerId" to JsonPrimitive(newTracker.getValue("boxId").jsonPrimitive.content),
+            "admitActionId" to JsonPrimitive(newAction.getValue("boxId").jsonPrimitive.content),
+            "operatorIndex" to JsonPrimitive(index),
+            "operatorAddress" to JsonPrimitive(operatorAddress),
+            "transactionId" to JsonPrimitive(txid),
+        )).toString())
+        println(txid)
+        return
+    }
     val state = if (stateFile.exists()) Json.parseToJsonElement(stateFile.readText()).jsonObject else JsonObject(emptyMap())
     val trackerId = state["trackerId"]?.jsonPrimitive?.content ?: outputBoxId(node, deployment.getValue("poolGenesis").jsonPrimitive.content, poolNft)
     val actionId = state["admitActionId"]?.jsonPrimitive?.content ?: outputBoxId(node, deployment.getValue(manifest.admitOperatorActionNft).jsonPrimitive.content, manifest.admitOperatorActionNft)
@@ -78,6 +108,8 @@ fun main(args: Array<String>) = runBlocking {
     output.resolve("admission-$index-signing-request.json").writeText(signingRequest.toString())
     val signed = node.postJson("/wallet/transaction/sign", signingRequest)
     output.resolve("admission-$index-signed.json").writeText(signed.toString())
+    val signedId = signed.jsonObject.getValue("id").jsonPrimitive.content
+    broadcastFile.writeText(signedId)
     val submitted = node.postJson("/transactions", signed)
     val txid = submitted.jsonPrimitive.content
     val confirmed = node.getJson("/transactions/unconfirmed/byTransactionId/$txid")
@@ -93,7 +125,6 @@ fun main(args: Array<String>) = runBlocking {
         "transactionId" to JsonPrimitive(txid),
     )).toString())
     println(txid)
-    node.close()
 }
 
 private fun fundingBox(chain: RosenNodeChainGateway, address: String, rsn: String, manifest: DeploymentManifest): RosenBox {

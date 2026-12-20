@@ -116,7 +116,9 @@ Public events never contain clear Monero addresses, txids, proofs, view keys, pr
 4. Vault sends the same encrypted pre-deal request to all eight attestation operators. Each validates tracked state, service signature, next nonce, policy, and its durable nonce reservation.
 5. Accepting operators publish public pre-deal stamps. Collector verifies and sorts five signatures and builds Commit.
 6. Payment starts only after Commit confirms. Watch registrations and Monero openings/proofs are sent in per-deal encrypted gift wraps.
-7. A vault/relayer requests one `(eventDigest, reportKind, reportHeight)` payment payload. Operators independently verify and publish payment stamps. Collector sorts five matching stamps and submits the report within 30 Ergo blocks.
+7. A vault/relayer requests one `(eventDigest, reportKind, reportHeight)` payment payload. Operators independently verify and publish payment stamps. Collector sorts five matching stamps and submits the report within the deployment's configured `reportMaxAge` (30 Ergo blocks by default).
+
+Contract block delays are carried in `manifest.timing`. Production uses `RosenTiming.DEFAULT`; isolated tests may select another validated profile, such as the five-block canary. Contract compilation, pool genesis, transaction construction, and indexers must use the same profile.
 8. If direct reporting fails, a relayer opens the existing dispute and operators vote using the same independently verified digest.
 
 Each attestation operator durably enforces `(vaultId, nonce) -> dealId`; each payment operator enforces `txid -> dealId`. Same-object retries are idempotent and conflicts are rejected. Confirmed Commit finalizes nonce reservations; signed request expiry releases abandoned reservations.

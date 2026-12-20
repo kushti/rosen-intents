@@ -1,7 +1,7 @@
 package p2pgate.monero
 
 /**
- * Monero's block-wise base58 (`monero-implementation.md` §2.1) — NOT
+ * Monero's block-wise base58 (`specs/monero-implementation.md` §2.1) — NOT
  * Bitcoin's whole-string base58. Encoding works on 8-byte big-endian blocks;
  * each full block becomes 11 characters and the final block of `n` bytes
  * becomes [ENCODED_BLOCK_SIZES]`[n]` characters. Leading zero bytes encode as

@@ -34,9 +34,11 @@ internal class RealDealJournal(private val file: File) {
         mutableMapOf()
     }
 
+    @Synchronized
     fun optional(name: String): String? = values()[name]?.jsonPrimitive?.contentOrNull
     fun required(name: String): String = optional(name) ?: error("missing real-deal journal value $name")
 
+    @Synchronized
     fun update(vararg entries: Pair<String, JsonElement>) {
         val updated = values().apply { putAll(entries) }
         file.parentFile.mkdirs()

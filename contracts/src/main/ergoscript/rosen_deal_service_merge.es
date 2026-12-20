@@ -146,11 +146,12 @@
   val poolFee = (payoutAmount.toBigInt * 5L / 10000L).toLong
   val uiFee = (payoutAmount.toBigInt * %%UI_FEE_BPS%% / 10000L).toLong
   val totalFee = 3L * poolFee + uiFee
+  val feeOutputIndices = Coll(getVar[Byte](7).get, getVar[Byte](8).get, getVar[Byte](9).get, getVar[Byte](10).get)
   val feeOutputs = Coll(
-    OUTPUTS(getVar[Byte](7).get),
-    OUTPUTS(getVar[Byte](8).get),
-    OUTPUTS(getVar[Byte](9).get),
-    OUTPUTS(getVar[Byte](10).get)
+    OUTPUTS(feeOutputIndices(0)),
+    OUTPUTS(feeOutputIndices(1)),
+    OUTPUTS(feeOutputIndices(2)),
+    OUTPUTS(feeOutputIndices(3))
   )
   val feeRecipients = Coll(
     sourceTracker.R7[Coll[Byte]].get,
@@ -160,9 +161,15 @@
   )
   val feeAmounts = Coll(poolFee, poolFee, poolFee, uiFee)
 
+  // Every fee obligation has its own output, even when roles share a recipient.
+  val feeOutputsDistinct =
+    feeOutputIndices(0) != feeOutputIndices(1) && feeOutputIndices(0) != feeOutputIndices(2) &&
+    feeOutputIndices(0) != feeOutputIndices(3) && feeOutputIndices(1) != feeOutputIndices(2) &&
+    feeOutputIndices(1) != feeOutputIndices(3) && feeOutputIndices(2) != feeOutputIndices(3)
+
   // Every fee output has exact minimum ERG, recipient hash, and collateral amount.
   val feePositions = Coll(0, 1, 2, 3)
-  val feesValid = feePositions.forall({ (feeIndex: Int) =>
+  val feesValid = feeOutputsDistinct && feePositions.forall({ (feeIndex: Int) =>
     val feeOutput = feeOutputs(feeIndex)
     feeOutput.value == %%FEE_OUTPUT_NANOERG%% &&
     blake2b256(feeOutput.propositionBytes) == feeRecipients(feeIndex) &&

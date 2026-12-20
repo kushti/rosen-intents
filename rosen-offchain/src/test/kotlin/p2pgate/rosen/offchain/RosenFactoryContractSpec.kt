@@ -124,6 +124,8 @@ class RosenFactoryContractSpec {
         val env = FactoryEnvironment()
         val deal = env.deal(status = 0)
         env.indexer.deals[deal.id] = TrackedDeal(deal)
+        val early = RosenTransactionFactory.noDealMerge(env.indexer, deal, env.feeInput(), "noDealEarly", 1160)
+        assertFalse(env.verifyAction(env.noDealTree(), 2, early, byteVars = setOf(0, 1)))
         val tx = RosenTransactionFactory.noDealMerge(env.indexer, deal, env.feeInput(), "noDeal", 1161)
         assertTrue(env.verifyAction(env.noDealTree(), 2, tx, byteVars = setOf(0, 1)))
         assertTrue(env.indexer.apply(tx))
@@ -156,7 +158,7 @@ class RosenFactoryContractSpec {
 
     }
 
-    internal inner class FactoryEnvironment {
+    internal inner class FactoryEnvironment(private val timing: RosenTiming = RosenTiming.DEFAULT) {
         val driver = RosenOffchainFixture(activatedVersion = 3)
         private val tree = driver.p2pkTree
         private val treeHash = SigmaBridge.blake2b256(tree.bytes())
@@ -202,7 +204,7 @@ class RosenFactoryContractSpec {
                 "FEE_OUTPUT_NANOERG" to ConstValue.LongNum(1_000_000L),
                 "MIN_PAYOUT_AMOUNT" to ConstValue.Raw("10000L"),
                 "UI_RECIPIENT_HASH" to ConstValue.Bytes(treeHash),
-            ))
+            ) + timing.compilerConstants())
         }
         private val disputeTree by lazy { ContractCompiler.compileResourceV6("rosen_dispute.es", actionNftConstants()) }
         private val permitTree by lazy { ContractCompiler.compileResourceV6("rosen_permit.es", mapOf("DISPUTE_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(disputeTree.bytes())))) }
@@ -415,7 +417,7 @@ class RosenFactoryContractSpec {
             listOf(RosenToken(id.toHex(), 1), RosenToken("ab".repeat(32), 100_000_000), RosenToken("cd".repeat(32), 0)),
             mapOf(
                 4 to BytesListValue(operators.map(RosenSchnorr::publicKey)), 5 to TreeValue(treeKey(avl)),
-                6 to LongsValue(listOf(8, 5, 180, 50_000, 500_000_000)), 7 to BytesValue(treeHash), 8 to BytesValue("ee".repeat(32).hexToBytes()),
+                6 to LongsValue(listOf(8, 5, timing.votingPeriod, 50_000, 500_000_000)), 7 to BytesValue(treeHash), 8 to BytesValue("ee".repeat(32).hexToBytes()),
                 9 to BytesListValue(listOf("cd".repeat(32).hexToBytes(), "ab".repeat(32).hexToBytes())),
             ),
         )
@@ -436,7 +438,7 @@ class RosenFactoryContractSpec {
             serviceMergeActionNft = actionNft.toHex(), noDealMergeActionNft = noDealNft.toHex(), userPayoutActionNft = payoutNft.toHex(), operatorRsnStake = 50_000, operatorErgStake = 500_000_000,
             rsnTokenId = "ee".repeat(32), emptyTree = treeKey(avl), dealMinNanoErg = 1_000_000, disputeMinNanoErg = 1_000_000,
             settlementReserve = 5_000_000, vaultMinNanoErg = 1_000_000, trackerMinNanoErg = 1_000_000,
-            permitMinNanoErg = 1_000_000, uiRecipientHash = treeHash,
+            permitMinNanoErg = 1_000_000, uiRecipientHash = treeHash, timing = timing,
         )
 
         private fun poolTreeConstants() = mapOf(
@@ -460,7 +462,7 @@ class RosenFactoryContractSpec {
             "NO_DEAL_MERGE_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 22 }),
             "SERVICE_MERGE_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 23 }),
             "USER_PAYOUT_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 24 }),
-        )
+        ) + timing.compilerConstants()
 
         private fun actionConstants() = mapOf(
             "DEAL_SCRIPT_HASH" to ConstValue.Bytes(treeHash),
@@ -468,7 +470,7 @@ class RosenFactoryContractSpec {
             "TRACKER_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(poolTree.bytes())),
             "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(1_000_000L),
             "FEE_OUTPUT_NANOERG" to ConstValue.LongNum(1_000_000L), "UI_FEE_BPS" to ConstValue.LongNum(5L),
-        )
+        ) + timing.compilerConstants()
 
         private fun dlog(secret: BigInteger) = sigmastate.crypto.DLogProtocol.DLogProverInput(secret)
     }

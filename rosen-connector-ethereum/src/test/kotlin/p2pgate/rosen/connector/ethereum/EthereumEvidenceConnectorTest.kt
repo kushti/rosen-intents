@@ -47,6 +47,21 @@ class EthereumEvidenceConnectorTest {
     }
 
     @Test
+    fun `mainnet USDT registration binds the concrete token and service commitment`() = runTest {
+        val usdtContract = "dac17f958d2ee523a2206206994597c13d831ec7"
+        val usdtAsset = "000000000000000000000000$usdtContract"
+        val amount = 100_000_000L
+        val commitment = ChainRecipient.commitment("ethereum", 6, 1, ByteArray(32) { 1 }, 0, address.hexToBytes(), amount)
+        val terms = conformanceTerms(6, commitment, usdtAsset.hexToBytes(), amount)
+        val connector = EthereumEvidenceConnector(
+            6, "mainnet", conformanceIndexer(terms), InMemoryEvidenceWatchStore(), AcceptingSigner(), 12,
+            FakeEthereumRpc(address, token), tokenContracts = mapOf(usdtAsset to usdtContract),
+        )
+
+        assertTrue(connector.register(watchRequest(terms, address)) is RegisterResult.Registered)
+    }
+
+    @Test
     fun `failed ERC20 receipt is rejected without signing`() = runTest {
         val asset = ByteArray(32) { 9 }
         val commitment = ChainRecipient.commitment("ethereum", 6, 1, ByteArray(32) { 1 }, 0, address.hexToBytes(), 100_000)

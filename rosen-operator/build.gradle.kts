@@ -100,6 +100,13 @@ tasks.register<JavaExec>("reverseNonpaymentDeploy") {
     classpath = sourceSets["main"].runtimeClasspath
 }
 
+tasks.register<JavaExec>("ethereumUsdtNonpaymentDeploy") {
+    group = "application"
+    description = "Run a five-block Ethereum USDT user non-payment refund canary"
+    mainClass.set("p2pgate.rosen.operator.RosenEthereumUsdtNonpaymentDeployKt")
+    classpath = sourceSets["main"].runtimeClasspath
+}
+
 tasks.register<JavaExec>("basisDeploy") {
     group = "application"
     description = "Build and sign one staged Rosen direct/dispute transaction"

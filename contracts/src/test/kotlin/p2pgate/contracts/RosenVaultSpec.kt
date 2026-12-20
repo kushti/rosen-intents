@@ -48,7 +48,7 @@ class RosenVaultSpec {
                 "WITHDRAWAL_COMMIT_GRACE" to ConstValue.LongNum(720L),
                 "UI_FEE_BPS" to ConstValue.LongNum(5L),
                 "UI_RECIPIENT_HASH" to ConstValue.Bytes(ByteArray(32) { 8 }),
-            ), prefix)
+            ) + defaultRosenTimingConstants(), prefix)
             val actionNfts = (0..4).map { action -> ByteArray(32) { (20 + action).toByte() } }
             val dealTree = ContractCompiler.compileResourceV6("rosen_deal.es", mapOf(
                 "SOURCE_REPORT_ACTION_NFT" to ConstValue.Bytes(actionNfts[0]),
@@ -56,7 +56,7 @@ class RosenVaultSpec {
                 "NO_DEAL_MERGE_ACTION_NFT" to ConstValue.Bytes(actionNfts[2]),
                 "SERVICE_MERGE_ACTION_NFT" to ConstValue.Bytes(actionNfts[3]),
                 "USER_PAYOUT_ACTION_NFT" to ConstValue.Bytes(actionNfts[4]),
-            ), prefix)
+            ) + defaultRosenTimingConstants(), prefix)
             for (action in 0..4) {
                 ContractCompiler.compileResourceV6(ROSEN_DEAL_ACTION_RESOURCES[action], mapOf(
                     "DEAL_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(dealTree.bytes())),
@@ -65,7 +65,7 @@ class RosenVaultSpec {
                     "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(1_000_000L),
                     "FEE_OUTPUT_NANOERG" to ConstValue.LongNum(1_000_000L),
                     "UI_FEE_BPS" to ConstValue.LongNum(5L),
-                ), prefix)
+                ) + defaultRosenTimingConstants(), prefix)
             }
         }
     }
@@ -307,6 +307,31 @@ class RosenVaultSpec {
     }
 
     @Test
+    fun `service merge rejects a fee output reused by multiple pool roles`() {
+        val fx = RosenMergeFixture(action = 3, sourceWithDestination = true, attestationWithDestination = true)
+        val outputs = fx.outputs().toMutableList().also { it.removeAt(2) }
+        val reusedSelectors = fx.vars() + mapOf(
+            8 to SigmaBridge.byteConst(1),
+            9 to SigmaBridge.byteConst(2),
+            10 to SigmaBridge.byteConst(3),
+        )
+        assertFalse(fx.verify(vars = reusedSelectors, outputs = outputs))
+    }
+
+    @Test
+    fun `user payout rejects a fee output reused by multiple pool roles`() {
+        val fx = RosenMergeFixture(action = 4, sourceWithDestination = true, attestationWithDestination = true)
+        val outputs = fx.outputs().toMutableList().also { it.removeAt(2) }
+        val reusedSelectors = fx.vars() + mapOf(
+            3 to SigmaBridge.byteConst(1),
+            4 to SigmaBridge.byteConst(2),
+            5 to SigmaBridge.byteConst(3),
+            6 to SigmaBridge.byteConst(4),
+        )
+        assertFalse(fx.verify(vars = reusedSelectors, outputs = outputs))
+    }
+
+    @Test
     fun `user payout rejects bad backup recipient`() {
         val fx = RosenMergeFixture(action = 4)
         val outputs = fx.outputs().toMutableList()
@@ -423,7 +448,7 @@ private class RosenCommitFixture(
         "WITHDRAWAL_COMMIT_GRACE" to ConstValue.LongNum(720L),
         "UI_FEE_BPS" to ConstValue.LongNum(5L),
         "UI_RECIPIENT_HASH" to ConstValue.Bytes(ByteArray(32) { 8 }),
-    ))
+    ) + defaultRosenTimingConstants())
     val dealErg = 1_000_000L + 2_000_000L + 5_000_000L
 
     private val vaultBox = SigmaBridge.box(
@@ -638,7 +663,7 @@ private class RosenMergeFixture(
         "NO_DEAL_MERGE_ACTION_NFT" to ConstValue.Bytes(actionNftIds[2]),
         "SERVICE_MERGE_ACTION_NFT" to ConstValue.Bytes(actionNftIds[3]),
         "USER_PAYOUT_ACTION_NFT" to ConstValue.Bytes(actionNftIds[4]),
-    )
+    ) + defaultRosenTimingConstants()
     val dealTree: ErgoTree = ContractCompiler.compileResourceV6("rosen_deal.es", actionNftConstants)
     private val disputeTree = ContractCompiler.compileResourceV6("rosen_dispute.es", actionNftConstants)
     private val permitTree = ContractCompiler.compileResourceV6("rosen_permit.es", mapOf(
@@ -662,7 +687,7 @@ private class RosenMergeFixture(
         "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(1_000_000L),
         "FEE_OUTPUT_NANOERG" to ConstValue.LongNum(1_000_000L),
         "UI_FEE_BPS" to ConstValue.LongNum(5L),
-    ))
+    ) + defaultRosenTimingConstants())
     private val vaultTree: ErgoTree = ContractCompiler.compileResourceV6("rosen_vault.es", mapOf(
         "DEAL_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(dealTree.bytes())),
         "DISPUTE_SCRIPT_HASH" to ConstValue.Bytes(disputeScriptHash),
@@ -676,7 +701,7 @@ private class RosenMergeFixture(
         "WITHDRAWAL_COMMIT_GRACE" to ConstValue.LongNum(720L),
         "UI_FEE_BPS" to ConstValue.LongNum(5L),
         "UI_RECIPIENT_HASH" to ConstValue.Bytes(uiHash),
-    ))
+    ) + defaultRosenTimingConstants())
     private val dealId = SigmaBridge.blake2b256("deal".toByteArray())
 
     private fun token(id: ByteArray, amount: Long) = t(id, amount)

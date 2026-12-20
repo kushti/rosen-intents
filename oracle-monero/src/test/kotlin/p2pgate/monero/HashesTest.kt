@@ -6,7 +6,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
-/** Address-hash, message, and primitive vectors from `monero-implementation.md` §2-§3. */
+/** Address-hash, message, and primitive vectors from `specs/monero-implementation.md` §2-§3. */
 class HashesTest {
 
     @Test

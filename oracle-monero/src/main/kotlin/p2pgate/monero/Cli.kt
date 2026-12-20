@@ -11,7 +11,7 @@ fun main(args: Array<String>) {
 }
 
 /**
- * Minimal manual-arg CLI (`monero-implementation.md` §1). Output is JSON
+ * Minimal manual-arg CLI (`specs/monero-implementation.md` §1). Output is JSON
  * with lowercase hex; no addresses are logged beyond the requested output.
  */
 object Cli {

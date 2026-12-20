@@ -3,7 +3,7 @@ package p2pgate.monero
 import p2pgate.dealprotocol.Blake2b256
 
 /**
- * Address-bound hashes (`monero-implementation.md` §2.2 and §3.2). Integrated
+ * Address-bound hashes (`specs/monero-implementation.md` §2.2 and §3.2). Integrated
  * addresses are rejected; only the 69-byte standard/subaddress form is hashable.
  */
 object Hashes {

@@ -580,7 +580,7 @@ The post-FCMP++ payment proof is therefore an adaptation of the existing ECDH-ba
 | Topic | Path |
 |---|---|
 | Post-FCMP++ multisig status and audit assessment | `~/crypto/monero/post-fcmp++-multisig-report.md` |
-| This report | `~/ergo/intents/monero-view-keys-and-payment-proofs.md` |
+| This report | `~/ergo/intents/specs/monero-view-keys-and-payment-proofs.md` |
 
 ---
 

@@ -149,6 +149,7 @@ data class DeploymentManifestDto(
     val uiRecipientHash: String,
     val feeOutputNanoErg: Long = 1_000_000,
     val uiFeeBps: Long = 5,
+    val timing: RosenTiming = RosenTiming.DEFAULT,
 ) {
     fun validate() {
         poolScriptHash.requireHex(32, "poolScriptHash")
@@ -207,6 +208,7 @@ data class DeploymentManifestDto(
         uiRecipientHash = uiRecipientHash.hexToBytes(),
         feeOutputNanoErg = feeOutputNanoErg,
         uiFeeBps = uiFeeBps,
+        timing = timing,
     )
 }
 

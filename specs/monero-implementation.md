@@ -1,6 +1,6 @@
 # Monero implementation
 
-Status: current implementation guide for the Rosen Monero evidence path. Contract rules belong to `seed/rosen-intents-eip-0006.md`; transport and protocol envelopes belong to `rosen-offchain.md`; cryptographic background belongs to `monero-view-keys-and-payment-proofs.md`.
+Status: current implementation guide for the Rosen Monero evidence path. Contract rules belong to `../seed/rosen-intents-eip-0006.md`; transport and protocol envelopes belong to `rosen-offchain.md`; cryptographic background belongs to `monero-view-keys-and-payment-proofs.md`.
 
 ## 1. Module map
 

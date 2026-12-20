@@ -65,3 +65,14 @@ class RosenContractFixture(
         const val ACTIVATED_VERSION: Byte = 1
     }
 }
+
+fun defaultRosenTimingConstants(): Map<String, ConstValue> = mapOf(
+    "SOURCE_DISPUTE_OPEN_DELAY" to ConstValue.LongNum(120),
+    "SOURCE_TIMEOUT" to ConstValue.LongNum(360),
+    "SERVICE_TIMEOUT" to ConstValue.LongNum(180),
+    "VOTING_PERIOD" to ConstValue.LongNum(180),
+    "REPORT_MAX_AGE" to ConstValue.LongNum(30),
+    "DISPUTE_BURN_DELAY" to ConstValue.LongNum(788_400),
+    "WITHDRAWAL_DELAY" to ConstValue.Raw("5040L"),
+    "WITHDRAWAL_COMMIT_GRACE" to ConstValue.LongNum(720),
+)

@@ -20,6 +20,8 @@ import p2pgate.rosen.offchain.RosenDealTerms
 import p2pgate.rosen.offchain.RosenMonero
 import p2pgate.rosen.offchain.hexToBytes
 import p2pgate.rosen.offchain.toHex
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -65,6 +67,32 @@ class RosenRealDealDeployTest {
         assertEquals(terms.dealId.toHex(), decoded.dealId.toHex())
         assertContentEquals(terms.sourceAddress, decoded.sourceAddress)
         assertContentEquals(terms.serviceDepositAddress, decoded.serviceDepositAddress)
+        assertContentEquals(terms.receivingAddress, decoded.receivingAddress)
+    }
+
+    @Test
+    fun `Ethereum USDT non-payment terms bind token contract amount and recipients`() {
+        val vaultNft = "01".repeat(32)
+        val poolNft = "02".repeat(32)
+        val userErgo = Address.fromSigmaBoolean(DLogProtocol.DLogProverInput(BigInteger.ONE).publicImage(), NetworkType.MAINNET).toString()
+        val terms = ethereumUsdtNonpaymentTerms(vaultNft, poolNft, "03".repeat(32), userErgo, "07".repeat(32), 123, 2_000_000)
+
+        assertEquals(6, terms.sourceChain)
+        assertEquals(ETHEREUM_USDT_ASSET_ID, terms.sourceAsset.toHex())
+        assertEquals(ETHEREUM_USDT_RAW, terms.sourceAmount)
+        assertEquals(USDT_NONPAYMENT_TESTUSD_RAW, terms.minimumReceiveAmount)
+        assertEquals(USDT_NONPAYMENT_TESTUSD_RAW, terms.payoutAmount)
+        assertEquals(0, terms.nonce)
+        val expectedSource = ChainRecipient.commitment(
+            "ethereum", 6, 0, vaultNft.hexToBytes(), 0, USDT_NONPAYMENT_USER_ETHEREUM.hexToBytes(), ETHEREUM_USDT_RAW,
+        )
+        val expectedDeposit = ChainRecipient.commitment(
+            "ethereum", 6, 1, vaultNft.hexToBytes(), 0, USDT_NONPAYMENT_SERVICE_ETHEREUM.hexToBytes(), ETHEREUM_USDT_RAW,
+        )
+        assertContentEquals(expectedSource, terms.sourceAddress)
+        assertContentEquals(expectedDeposit, terms.serviceDepositAddress)
+        val decoded = RosenDealTerms.decode(terms.encode(), 1_000_000)
+        assertEquals(terms.dealId.toHex(), decoded.dealId.toHex())
         assertContentEquals(terms.receivingAddress, decoded.receivingAddress)
     }
 
@@ -124,6 +152,20 @@ class RosenRealDealDeployTest {
         assertNull(recovered.optional("destinationPaymentTransactionId"))
         recovered.update("destinationPaymentOutputIndex", 3)
         assertEquals("3", RealDealJournal(file).required("destinationPaymentOutputIndex"))
+    }
+
+    @Test
+    fun `journal preserves concurrent stage updates`() = runBlocking {
+        val file = tempDir.resolve("parallel-state.json").toFile()
+        val journal = RealDealJournal(file)
+        (0 until 32).map { index ->
+            async { journal.update("stage-$index", "transaction-$index") }
+        }.awaitAll()
+
+        val recovered = RealDealJournal(file)
+        (0 until 32).forEach { index ->
+            assertEquals("transaction-$index", recovered.optional("stage-$index"))
+        }
     }
 
     @Test

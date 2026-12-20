@@ -9,9 +9,12 @@ import p2pgate.rosen.offchain.*
 import kotlinx.serialization.json.*
 
 fun main(args: Array<String>) {
-    require(args.size == 2) { "usage: RosenVaultLiveDeploy <output-directory> <funding-address>" }
-    val output = File(args[0]).absoluteFile
-    val fundingAddress = args[1]
+    require(args.size in 2..3) { "usage: RosenVaultLiveDeploy <output-directory> <funding-address> [default|five-block]" }
+    writeVaultLiveDeployment(File(args[0]), args[1], RosenTiming.named(args.getOrNull(2)))
+}
+
+fun writeVaultLiveDeployment(directory: File, fundingAddress: String, timing: RosenTiming) {
+    val output = directory.absoluteFile
     val assets = Json.parseToJsonElement(output.resolve("assets.json").readText()).jsonObject
     val actionAssets = Json.parseToJsonElement(output.resolve("action-assets.json").readText()).jsonObject
     val vaultAssets = Json.parseToJsonElement(output.resolve("vault-assets.json").readText()).jsonObject
@@ -21,7 +24,7 @@ fun main(args: Array<String>) {
     val testRsn = Json.parseToJsonElement(output.resolve("test-rsn.json").readText()).jsonObject.getValue("tokenId").jsonPrimitive.content
     val actionIds = listOf("admit", "sourceReport", "openDispute", "serviceMerge", "noDealMerge", "userPayout", "topUp")
         .map { actionAssets.getValue(it).jsonObject.getValue("tokenId").jsonPrimitive.content }
-    val manifest = liveManifest(poolNft, disputeToken, operatorToken, testRsn, fundingAddress, actionIds)
+    val manifest = liveManifest(poolNft, disputeToken, operatorToken, testRsn, fundingAddress, actionIds, timing)
     val contracts = RosenRuntimeContracts(manifest, "mainnet")
     val collateral = vaultAssets.getValue("collateral").jsonObject
     val vaultNft = vaultAssets.getValue("vaultNft").jsonObject

@@ -19,7 +19,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
 /**
- * Monero daemon and wallet RPC (`monero-implementation.md` §4-§5), behind
+ * Monero daemon and wallet RPC (`specs/monero-implementation.md` §4-§5), behind
  * interfaces so tests drive the pipeline with fakes — no network access in any
  * test. The HTTP implementations below talk to `monerod` and
  * `monero-wallet-rpc` for proof verification and explicit live-test transfers.

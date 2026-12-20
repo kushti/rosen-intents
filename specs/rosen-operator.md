@@ -65,6 +65,19 @@ Operational defaults:
 
 Startup fails if the descriptor, network, script hashes, registered pool key, operator slot, role configuration, or keys are inconsistent. Keep the database private and back it up with the deployment descriptor. Passphrases and tokens belong in the service manager's protected environment, never in the descriptor, command line, logs, or MCP arguments.
 
+### Deployment timing and test canaries
+
+`manifest.timing` controls source opening/refund, service, voting, report-age, dispute-burn, and withdrawal block delays. Omitted timing fields select `RosenTiming.DEFAULT` and preserve existing descriptors and script hashes. `RosenTiming.FIVE_BLOCK_CANARY` uses five-block test delays with the standard 180-block voting period; its pool, actions, and vault must be deployed separately because the script hashes and tracker parameters differ.
+
+`RosenLiveDeploy`, `RosenVaultLiveDeploy`, and `RosenAdmissionDeploy` accept an optional `default` or `five-block` profile argument. The `ethereumUsdtNonpaymentDeploy` task runs the resumable `assets`, `requests`, `genesis`, `admissions`, `vault`, `preflight`, `commit`, `await`, `refund`, and `verify` stages for the Ethereum-USDT user-default canary. Wallet submissions are serialized because the node wallet rejects concurrent coin selection; genesis confirmation uses token-output lookups:
+
+```bash
+./gradlew :rosen-operator:ethereumUsdtNonpaymentDeploy \
+  --args='<stage> <node-url> <api-key> <output-directory> <previous-pool-directory>'
+```
+
+The canary uses valueless testRSN and testUSD. It submits no Ethereum transaction and collects no source payment stamps. Its verification report records the rejected Commit+5 refund, successful Commit+6 NoDealMerge, and exact vault restoration.
+
 Build and run:
 
 ```bash
