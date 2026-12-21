@@ -9,7 +9,7 @@ import org.ergoplatform.appkit.NetworkType
 
 class RosenAppkitRoundTripSpec {
     @Test
-    fun `direct settlement and maintenance transactions survive AppKit JSON and sigma bytes`() {
+    fun `direct settlement and dispute transactions survive AppKit JSON and sigma bytes`() {
         val env = RosenFactoryContractSpec().FactoryEnvironment()
         val terms = RosenDealTerms(
             env.vaultIdBytes(), 1, 1, ByteArray(32) { 21 }, ByteArray(32) { 1 }, ByteArray(32) { 2 }, env.backupRecipientHash(),
@@ -54,9 +54,6 @@ class RosenAppkitRoundTripSpec {
             1 to RosenContextTypes(byteVariables = setOf(0, 1, 2, 3, 4, 5, 6)),
             2 to RosenContextTypes(byteVariables = setOf(0, 1, 2, 3, 4, 5, 6)),
         ))
-
-        val topUp = RosenTransactionFactory.topUpPool(env.indexer, env.indexer.pools.getValue(env.sourceIdHex), env.feeInput(), 1_000_000, "topUp", 1000)
-        assertRoundTrip(env, topUp, mapOf(0 to RosenContextTypes(byteVariables = setOf(0)), 2 to RosenContextTypes(byteVariables = setOf(0, 12))))
 
         val pending = env.finalizedDispute(env.withDisputeFlag(deal, 1), result = 2)
         val burn = RosenTransactionFactory.burnDispute(env.indexer, pending, env.feeInput().copy(tokens = emptyList()), "burn", 789401)

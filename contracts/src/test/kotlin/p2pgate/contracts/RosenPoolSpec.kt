@@ -56,9 +56,8 @@ class RosenPoolSpec {
                 "SERVICE_MERGE_ACTION_NFT" to ConstValue.Bytes(actionNfts[3]),
                 "USER_PAYOUT_ACTION_NFT" to ConstValue.Bytes(actionNfts[4]),
                 "ADMIT_OPERATOR_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 25 }),
-                "TOP_UP_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 29 }),
             )
-            for (resource in listOf("rosen_pool.es", "rosen_permit.es", "rosen_dispute.es", "rosen_pool_admit_operator.es", "rosen_pool_top_up.es")) {
+            for (resource in listOf("rosen_pool.es", "rosen_permit.es", "rosen_dispute.es", "rosen_pool_admit_operator.es")) {
                 val tree = ContractCompiler.compileResourceV6(resource, common, prefix)
                 assertTrue(tree.bytes().size <= 4096, "$resource is ${tree.bytes().size} bytes")
             }
@@ -168,32 +167,27 @@ class RosenPoolSpec {
     }
 
     @Test
-    fun `TopUp adds ERG and rejects register changes`() {
+    fun `pool core rejects retired TopUp action code and unknown actions`() {
         val env = PoolEnvironment()
         val tracker = env.tracker()
-        val valid = env.trackerCandidate(tracker.value() + 1L, env.operatorKeys(8), 8, 100L, 0L, env.avl)
-        val inputs = listOf(tracker, tracker, env.topupBox)
-        val outputs = listOf(valid, env.topupOut())
-        val vars = mapOf(0 to SigmaBridge.byteConst(40))
-        val topupVars = mapOf(0 to SigmaBridge.byteConst(41), 12 to SigmaBridge.byteConst(0))
-        assertTrue(env.verifyPool(tracker, inputs, outputs, vars))
+        val increased = env.trackerCandidate(tracker.value() + 1L, env.operatorKeys(8), 8, 100L, 0L, env.avl)
+        val retiredNft = ByteArray(32) { 29 }
+        val retiredTree = env.admissionBox.ergoTree()
+        val retiredAction = SigmaBridge.box(
+            1_000_000L, retiredTree,
+            SigmaBridge.tokens(listOf(poolT(retiredNft, 1L))), SigmaBridge.emptyRegs(),
+            "b4".repeat(32), 0, 1000,
+        )
+        val retiredOut = SigmaBridge.candidate(
+            1_000_000L, retiredTree, 1000,
+            SigmaBridge.tokens(listOf(poolT(retiredNft, 1L))), SigmaBridge.emptyRegs(),
+        )
+        val inputs = listOf(tracker, tracker, retiredAction)
+        val outputs = listOf(increased, retiredOut)
+        assertFalse(env.verifyPool(tracker, inputs, outputs, mapOf(0 to SigmaBridge.byteConst(40))))
         assertFalse(env.verifyPool(tracker, inputs, outputs, mapOf(0 to SigmaBridge.byteConst(30))))
         assertFalse(env.verifyPool(tracker, inputs, outputs, mapOf(0 to SigmaBridge.byteConst(50))))
-        assertFalse(env.verifyPool(tracker, inputs, listOf(valid), vars))
-        assertTrue(env.verifyTopup(inputs, outputs, topupVars))
-        val unchanged = env.trackerCandidate(tracker.value(), env.operatorKeys(8), 8, 100L, 0L, env.avl)
-        assertFalse(env.verifyTopup(inputs, listOf(unchanged, env.topupOut()), topupVars))
-        val changed = env.trackerCandidate(tracker.value() + 1L, env.operatorKeys(8), 8, 99L, 0L, env.avl)
-        val changedOutputs = listOf(changed, env.topupOut())
-        assertFalse(env.verifyTopup(inputs, changedOutputs, topupVars))
-        val changedRegister = env.trackerCandidate(tracker.value() + 1L, env.operatorKeys(8), 7, 100L, 0L, env.avl)
-        assertFalse(env.verifyTopup(inputs, listOf(changedRegister, env.topupOut()), topupVars))
-
-        val modifiedAction = SigmaBridge.candidate(
-            env.topupBox.value() - 1L, env.topupBox.ergoTree(), env.topupBox.creationHeight(),
-            env.topupBox.additionalTokens(), env.topupBox.additionalRegisters(),
-        )
-        assertFalse(env.verifyPool(tracker, inputs, listOf(valid, modifiedAction), vars))
+        assertFalse(env.verifyPool(tracker, inputs, listOf(increased), mapOf(0 to SigmaBridge.byteConst(0))))
     }
 
     @Test
@@ -351,13 +345,11 @@ class PoolEnvironment {
         "SERVICE_MERGE_ACTION_NFT" to ConstValue.Bytes(actionNfts[3]),
         "USER_PAYOUT_ACTION_NFT" to ConstValue.Bytes(actionNfts[4]),
         "ADMIT_OPERATOR_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 25 }),
-        "TOP_UP_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 29 }),
     ))
     val admissionTree: ErgoTree = ContractCompiler.compileResourceV6("rosen_pool_admit_operator.es", mapOf(
         "PERMIT_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(permitTree.bytes())),
         "PERMIT_MIN_NANOERG" to ConstValue.LongNum(1_000_000L),
     ))
-    val topupTree: ErgoTree = ContractCompiler.compileResourceV6("rosen_pool_top_up.es")
     fun operatorKey(index: Int) = SigmaBridge.ecpEncoded(SigmaBridge.ecp(operators[index]), true)
     fun operatorKeys(count: Int) = List(8) { if (it < count) operatorKey(it) else ByteArray(0) }
 
@@ -370,17 +362,6 @@ class PoolEnvironment {
     fun admissionOut() = SigmaBridge.candidate(
         1_000_000L, admissionTree, 1000,
         SigmaBridge.tokens(listOf(poolT(admissionActionNft, 1L))), SigmaBridge.emptyRegs(),
-    )
-
-    private val topupActionNft = ByteArray(32) { 29 }
-    val topupBox = SigmaBridge.box(
-        1_000_000L, topupTree,
-        SigmaBridge.tokens(listOf(poolT(topupActionNft, 1L))), SigmaBridge.emptyRegs(),
-        "b4".repeat(32), 0, 1000,
-    )
-    fun topupOut() = SigmaBridge.candidate(
-        1_000_000L, topupTree, 1000,
-        SigmaBridge.tokens(listOf(poolT(topupActionNft, 1L))), SigmaBridge.emptyRegs(),
     )
 
     fun tracker(formedCount: Int = 8, tree: AvlTree = avl): ErgoBox = SigmaBridge.box(
@@ -527,12 +508,6 @@ class PoolEnvironment {
         vars: Map<Int, EvaluatedValue<out SType>>,
         secrets: List<DLogProtocol.DLogProverInput>,
     ) = driver.verifySpend(admissionTree, admissionBox, inputs, emptyList(), outputs, 1000, vars = vars, secrets = secrets)
-
-    fun verifyTopup(
-        inputs: List<ErgoBox>,
-        outputs: List<ErgoBoxCandidate>,
-        vars: Map<Int, EvaluatedValue<out SType>>,
-    ) = driver.verifySpend(topupTree, topupBox, inputs, emptyList(), outputs, 1000, vars = vars)
 
     fun verifyDispute(
         box: ErgoBox,

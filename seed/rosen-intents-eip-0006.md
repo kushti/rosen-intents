@@ -1,6 +1,6 @@
 # Rosen Intents — EIP-0006 On-chain Contract Specification (v1)
 
-**Status:** draft; Commit, all deal actions, and the pool/permit/dispute actions are compiled and prover/interpreter tested. TopUp, Freeze, AnnounceWithdrawal, and CompleteWithdrawal remain sketches; full protocol cost review is pending.
+**Status:** draft; Commit, all deal actions, and the pool/permit/dispute actions are compiled and prover/interpreter tested. Vault TopUp, Freeze, AnnounceWithdrawal, and CompleteWithdrawal remain sketches; full protocol cost review is pending.
 **Companion to:** `seed/rosen-intents-draft-2.md`.
 **Format:** [EIP-0006](https://github.com/ergoplatform/eips/blob/master/eip-0006.md).
 
@@ -339,9 +339,9 @@ States are `FORMING` (`0<=formedCount<8`) and `FORMED` (`formedCount=8`). R7–R
 
 ```text
 [*] --CreatePool--> FORMING
-FORMING --AdmitOperator if count<8 / TopUp--> FORMING
+FORMING --AdmitOperator if count<8--> FORMING
 FORMING --AdmitOperator eighth admission--> FORMED
-FORMED --CreateDispute / ConsumeReport / TopUp--> FORMED
+FORMED --CreateDispute / ConsumeReport--> FORMED
 
 FORMED has no terminal state or membership changes.
 ```
@@ -352,7 +352,7 @@ FORMED has no terminal state or membership changes.
 Data-inputs: none. Inputs: tracker and permit funding. Outputs: recreated tracker and operator permit.
 Conditions: var 1 selects an empty key slot; var 2 supplies a new unique key; every existing operator and the new key signs; R4 and formedCount update; one operator token and exactly `OPERATOR_RSN_STAKE` RSN plus `PERMIT_MIN_NANOERG+OPERATOR_ERG_STAKE` nanoERG move into the permit. Var 3 selects the permit output. Admission at count 8 is impossible.
 
-Off-chain, a pool advances only through a confirmed AdmitOperator spending its currently tracked tracker and tracked AdmitOperator action box. The indexer creates a permit record only from the resulting exact permit output; permit-shaped boxes from other transactions are not tracked. A pool becomes FORMED in tracked state only after eight such admissions, with zero operator tokens in the tracker and one current tracked permit per index. Tracker CreateDispute, ConsumeReport, and TopUp update tracked state only when their complete authenticated transitions match.
+Off-chain, a pool advances only through a confirmed AdmitOperator spending its currently tracked tracker and tracked AdmitOperator action box. The indexer creates a permit record only from the resulting exact permit output; permit-shaped boxes from other transactions are not tracked. A pool becomes FORMED in tracked state only after eight such admissions, with zero operator tokens in the tracker and one current tracked permit per index. Tracker CreateDispute and ConsumeReport update tracked state only when their complete authenticated transitions match.
 
 **CreateDispute — FORMED → FORMED; executes with OpenDispute.**
 Data-inputs: vault whose `tokens(2)._1` equals the deal's `tokens(0)._1`. Inputs: tracker and deal. Outputs: recreated tracker, deal, and dispute.
@@ -361,10 +361,6 @@ Conditions: report kind matches the pool role; an authenticated insert adds `(va
 **ConsumeReport — FORMED → FORMED; executes with the corresponding deal action.**
 Data-inputs: none. Inputs: tracker and finalized dispute, together with the boxes required by the executing deal action. Outputs: recreated tracker and the deal action's outputs.
 Conditions: the dispute contract validates that the dispute's pool id, dispute-token id, deal id, origin-box id, and report kind match the deal; its result is source `PAID` for SourceReport, source `NOT_PAID` for NoDealMerge, destination `PAID` for ServiceMerge, or destination `NOT_PAID` for UserPayout. The dispute is destroyed, and the dispute contract requires exactly one dispute token and all dispute ERG to return to the tracker with every other tracker field preserved. The tracker core authenticates the executing deal action. No AVL proof or independent time-based cleanup is used.
-
-**TopUp — any state → same.**
-Data-inputs: none. Inputs: tracker. Outputs: recreated tracker.
-Conditions: ERG increases and all tokens and registers are preserved exactly. Permissionless.
 
 ## 7. Operator permit
 
@@ -490,13 +486,14 @@ Direct payment reports use tracker data-inputs. Dispute reports are spending inp
 1. **CreatePool:** an exact genesis output starts a tracked FORMING pool; malformed or directly FORMED genesis outputs are ignored.
 2. **AdmitOperator:** the tracker issues an operator permit with one operator token and the required RSN/ERG stake. Existing operators and the new key approve. Only these exact outputs enter the tracked permit set.
 3. The eighth AdmitOperator admission moves the tracker to `FORMED` and every permit to `LOCKED_ACTIVE`; no further admissions or other membership changes are possible.
-4. **Vote:** a tracked permit authorizes one vote slot in a dispute and is recreated unchanged, inductively preserving its stake. Admission is irreversible, and **TopUp** only adds tracker ERG.
+4. **Vote:** a tracked permit authorizes one vote slot in a dispute and is recreated unchanged, inductively preserving its stake. Admission is irreversible, and the tracker has no TopUp action.
 
 ## 10. Invariants and implementation notes
 
 - **Recognized genesis:** CreatePool and CreateVault must exactly match their deterministic transaction schemas. Directly formed trackers, foreign permit-shaped boxes, and vaults with nonzero initial obligations or external deal tokens are not tracked.
 - **Tracked lineage:** an object remains tracked only through recognized confirmed actions with authenticated action NFT/script pairs. An unrecognized singleton spend ends its lineage, and a later valid-looking successor is not recognized.
 - **Permit stake:** exact RSN/ERG stake is fixed by tracked AdmitOperator creation and preserved by every Vote recreation, so no additional permit data-input or stake reproof is required in Commit, reports, or votes.
+- **Pool actions:** a tracker accepts only AdmitOperator (0), CreateDispute (1), and ConsumeReport (2); retired TopUp code 4 and all unknown actions are rejected.
 - **Vault backing:** CreateVault starts with all deal tokens, no child deals, and zero outstanding. Tracked Commit and merge transitions preserve the relationship among collateral, outstanding, deal tokens, and child deals.
 - **Quota:** commitment requires sequential nonce, unique tree insertion, `A<V` (equivalently `O+A<backing`), and every terminal deal returns its token, preserves the insert-only tree, and subtracts exactly `A` from outstanding.
 - **Local authentication:** an active deal is authenticated by vault NFT, vault `tokens(2)` id, deal id, and `DEAL_SCRIPT_HASH`. A report additionally matches pool, event, report kind, and origin where applicable. These local checks do not prove CreatePool or CreateVault history.

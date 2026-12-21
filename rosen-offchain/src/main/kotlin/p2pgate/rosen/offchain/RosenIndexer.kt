@@ -40,7 +40,6 @@ data class DeploymentManifest(
     val permitScriptHash: String,
     val actionScripts: Map<String, String>,
     val admitOperatorActionNft: String,
-    val topUpActionNft: String,
     val sourceReportActionNft: String,
     val openDisputeActionNft: String = "",
     val serviceMergeActionNft: String = "",
@@ -156,7 +155,6 @@ class RosenIndexer(val manifest: DeploymentManifest) {
             val action = actions.getValue(actionInput.id)
             recognized = when (action.token(0).id) {
                 manifest.admitOperatorActionNft -> applyAdmit(transaction, action)
-                manifest.topUpActionNft -> applyTopUp(transaction, action)
                 manifest.sourceReportActionNft -> applySourceReport(transaction, action)
                 manifest.openDisputeActionNft -> applyOpenDispute(transaction, action)
                 manifest.serviceMergeActionNft -> applyServiceMerge(transaction, action)
@@ -205,18 +203,6 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         if (!validPool || !validPermit || !preserveAction(tx, action)) return false
         pool.box = output
         pool.permits[index] = permit
-        replaceAction(action, tx)
-        return true
-    }
-
-    private fun applyTopUp(tx: ChainTransaction, action: RosenBox): Boolean {
-        val input = tx.inputs.firstOrNull { input -> pools.values.any { it.box.id == input.id } } ?: return false
-        val pool = pools.values.first { it.box.id == input.id }
-        val output = tx.outputs.firstOrNull { it.token(0).id == input.token(0).id } ?: return false
-        if (output.scriptHash != input.scriptHash || output.value < input.value || output.tokens != input.tokens ||
-            !registerValuesEqual(output.registers, input.registers) || !preserveAction(tx, action)
-        ) return false
-        pool.box = output
         replaceAction(action, tx)
         return true
     }

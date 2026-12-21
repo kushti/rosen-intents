@@ -36,7 +36,7 @@ class PostgresOperatorStoreTest {
         indexer.apply(tx2)
         val snapshot2 = indexer.snapshot()
         val action = ActionRecord(
-            "action", OperatorActionType.TOP_UP, OutboxState.PREPARED, genesis, "hash", 1, 1000,
+            "action", OperatorActionType.VOTE, OutboxState.PREPARED, genesis, "hash", 1, 1000,
             signedBytes = "bytes", signedJson = "json", createdAt = 10, updatedAt = 10,
         )
         PostgresOperatorStore(jdbcUrl).use { store ->

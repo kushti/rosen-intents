@@ -80,8 +80,4 @@ internal fun contextTypes(type: OperatorActionType): Map<Int, RosenContextTypes>
         1 to RosenContextTypes(byteVariables = setOf(0)),
     )
     OperatorActionType.FINALIZE_DISPUTE -> mapOf(0 to RosenContextTypes(byteVariables = setOf(0, 1)))
-    OperatorActionType.TOP_UP -> mapOf(
-        0 to RosenContextTypes(byteVariables = setOf(0)),
-        2 to RosenContextTypes(byteVariables = setOf(0, 12)),
-    )
 }

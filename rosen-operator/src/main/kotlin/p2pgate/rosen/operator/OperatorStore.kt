@@ -4,7 +4,7 @@ import java.util.concurrent.ConcurrentHashMap
 import p2pgate.rosen.offchain.ChainTransaction
 import p2pgate.rosen.offchain.RosenIndexerSnapshot
 
-enum class OperatorActionType { OPEN_DISPUTE, VOTE, FINALIZE_DISPUTE, TOP_UP }
+enum class OperatorActionType { OPEN_DISPUTE, VOTE, FINALIZE_DISPUTE }
 enum class OutboxState { PREPARED, APPROVED, SIGNED, BROADCAST, CONFIRMED, FAILED, REORGED, CANCELLED }
 
 data class ActionRecord(

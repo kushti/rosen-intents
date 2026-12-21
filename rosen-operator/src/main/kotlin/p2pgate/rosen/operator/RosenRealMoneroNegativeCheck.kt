@@ -167,7 +167,7 @@ fun main(args: Array<String>) = runBlocking {
     val vaultNft = Json.parseToJsonElement(output.resolve("vault-assets.json").readText()).jsonObject.getValue("vaultNft").jsonObject.getValue("tokenId").jsonPrimitive.content
     val testRsn = Json.parseToJsonElement(output.resolve("test-rsn.json").readText()).jsonObject.getValue("tokenId").jsonPrimitive.content
     val actionAssets = Json.parseToJsonElement(output.resolve("action-assets.json").readText()).jsonObject
-    val actionIds = listOf("admit", "sourceReport", "openDispute", "serviceMerge", "noDealMerge", "userPayout", "topUp")
+    val actionIds = listOf("admit", "sourceReport", "openDispute", "serviceMerge", "noDealMerge", "userPayout")
         .map { actionAssets.getValue(it).jsonObject.getValue("tokenId").jsonPrimitive.content }
     val fundingAddress = "9eh9WDsRAsujyFx4x7YeSoxrLCqmhuQihDwgsWVqEuXte7QJRCU"
     val backupHash = SigmaBridge.blake2b256(Address.create(fundingAddress).ergoAddress.script().bytes()).toHex()

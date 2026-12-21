@@ -72,7 +72,6 @@ class OperatorConfig(
     val mcpControlEnabled: Boolean,
     val mcpControlToken: String?,
     val readOnly: Boolean,
-    val topUpLimitNanoErg: Long,
     val approvalExpirySeconds: Long,
     val syncPollMs: Long,
     val evidencePollMs: Long,
@@ -97,7 +96,6 @@ class OperatorConfig(
             "MCP_CONTROL_TOKEN must contain at least 32 characters when control is enabled"
         }
         require(!readOnly || !mcpControlEnabled) { "read-only mode cannot enable MCP control" }
-        require(topUpLimitNanoErg > 0) { "TOP_UP_LIMIT_NANO_ERG must be positive" }
         require(approvalExpirySeconds in 30..3600) { "MCP_APPROVAL_EXPIRY_SECONDS must be in 30..3600" }
         require(syncPollMs >= 100 && evidencePollMs >= 100) { "worker polling intervals must be at least 100 ms" }
         require(snapshotIntervalBlocks > 0) { "CHAIN_SNAPSHOT_INTERVAL_BLOCKS must be positive" }
@@ -151,7 +149,6 @@ class OperatorConfig(
                 mcpControlEnabled = env["MCP_CONTROL_ENABLED"]?.toBooleanStrictOrNull() ?: false,
                 mcpControlToken = env["MCP_CONTROL_TOKEN"],
                 readOnly = readOnly,
-                topUpLimitNanoErg = env["TOP_UP_LIMIT_NANO_ERG"]?.toLongOrNull() ?: 100_000_000L,
                 approvalExpirySeconds = env["MCP_APPROVAL_EXPIRY_SECONDS"]?.toLongOrNull() ?: 300L,
                 syncPollMs = milliseconds("CHAIN_SYNC_POLL_MS", 2_000L),
                 evidencePollMs = milliseconds("EVIDENCE_POLL_MS", 5_000L),

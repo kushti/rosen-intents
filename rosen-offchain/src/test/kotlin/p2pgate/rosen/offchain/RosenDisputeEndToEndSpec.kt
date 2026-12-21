@@ -146,16 +146,6 @@ class RosenDisputeEndToEndSpec {
         }
     }
 
-    @Test
-    fun `pool top-up uses real tracked state`() {
-        val env = RosenFactoryContractSpec().FactoryEnvironment()
-        env.installPermits()
-        val topUp = RosenTransactionFactory.topUpPool(env.indexer, env.indexer.pools.getValue(env.sourceIdHex), env.feeInput(), 1_000_000, "topUp", 1000)
-        assertTrue(env.verifyAction(env.poolTree(), 0, topUp, byteVars = setOf(0)))
-        assertTrue(env.verifyAction(env.topUpTree(), 2, topUp, byteVars = setOf(0, 12)))
-        assertTrue(env.indexer.apply(topUp))
-    }
-
     private suspend fun directSourceReport(harness: RosenEndToEndHarness, txid: String) {
         val source = harness.payment(0, txid)
         val report = harness.env.withRealBoxIds(RosenTransactionFactory.sourceReport(

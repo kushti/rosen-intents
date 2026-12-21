@@ -17,7 +17,6 @@ interface ControlTransactionFactory {
     suspend fun openDispute(dealId: String, reportKind: Int, stateVersion: Int): ChainTransaction
     suspend fun vote(dealId: String, eventDigest: ByteArray, stateVersion: Int): ChainTransaction
     suspend fun finalizeDispute(dealId: String, paidDigest: ByteArray?, stateVersion: Int): ChainTransaction
-    suspend fun topUp(amountNanoErg: Long, stateVersion: Int): ChainTransaction
 }
 
 class DefaultControlTransactionFactory(
@@ -79,14 +78,6 @@ class DefaultControlTransactionFactory(
         val fundingBox = funding.fundingBox(minerFeeNanoErg)
         val transaction = RosenTransactionFactory.finalizeDispute(indexer, dispute, paidDigest, transactionId("finalize", dealId), stateVersion)
         return withChange(transaction + fundingBox, fundingBox, minerFeeNanoErg)
-    }
-
-    override suspend fun topUp(amountNanoErg: Long, stateVersion: Int): ChainTransaction {
-        require(stateVersion == indexer.snapshot().lastHeight) { "chain state changed since preparation" }
-        val pool = indexer.pools[poolId] ?: error("untracked pool")
-        val fundingBox = funding.fundingBox(amountNanoErg + minerFeeNanoErg)
-        val transaction = RosenTransactionFactory.topUpPool(indexer, pool, fundingBox, amountNanoErg, transactionId("topup", poolId), stateVersion)
-        return withChange(transaction, fundingBox, amountNanoErg + minerFeeNanoErg)
     }
 
     private fun dispute(dealId: String): RosenBox = indexer.disputes.values.firstOrNull {

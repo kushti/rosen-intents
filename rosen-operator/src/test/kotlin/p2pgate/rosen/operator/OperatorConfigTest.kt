@@ -114,7 +114,6 @@ class OperatorConfigTest {
         mcpControlEnabled = control,
         mcpControlToken = controlToken,
         readOnly = readOnly,
-        topUpLimitNanoErg = 100_000_000,
         approvalExpirySeconds = 300,
         syncPollMs = 2_000,
         evidencePollMs = 5_000,

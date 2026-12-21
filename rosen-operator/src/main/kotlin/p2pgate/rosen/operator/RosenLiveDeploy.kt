@@ -24,7 +24,7 @@ fun writeLiveDeploymentRequests(assetsFile: File, fundingAddress: String, timing
     val output = assetsFile.absoluteFile.parentFile
     val testRsn = Json.parseToJsonElement(output.resolve("test-rsn.json").readText()).jsonObject.getValue("tokenId").jsonPrimitive.content
     val actionAssets = Json.parseToJsonElement(output.resolve("action-assets.json").readText()).jsonObject
-    val actionIds = listOf("admit", "sourceReport", "openDispute", "serviceMerge", "noDealMerge", "userPayout", "topUp")
+    val actionIds = listOf("admit", "sourceReport", "openDispute", "serviceMerge", "noDealMerge", "userPayout")
         .map { actionAssets.getValue(it).jsonObject.getValue("tokenId").jsonPrimitive.content }
     val manifest = liveManifest(poolNft, disputeToken, operatorToken, testRsn, fundingAddress, actionIds, timing)
     val contracts = RosenRuntimeContracts(manifest, "mainnet")
@@ -43,7 +43,6 @@ fun writeLiveDeploymentRequests(assetsFile: File, fundingAddress: String, timing
         manifest.serviceMergeActionNft to serviceMergeTree,
         manifest.noDealMergeActionNft to noDealTree,
         manifest.userPayoutActionNft to payoutTree,
-        manifest.topUpActionNft to contracts.topUpTree,
     )
     actionTrees.forEach { (nft, tree) ->
         require(manifest.actionScripts[nft] == SigmaBridge.blake2b256(tree.bytes()).toHex()) { "action script hash mismatch $nft" }
@@ -127,7 +126,6 @@ fun liveManifest(poolNft: String, disputeToken: String, operatorToken: String, t
         "PERMIT_MIN_NANOERG" to ConstValue.LongNum(1_000_000),
         "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(1_000_000),
         "ADMIT_OPERATOR_ACTION_NFT" to ConstValue.Bytes(actionIds[0].hexToBytes()),
-        "TOP_UP_ACTION_NFT" to ConstValue.Bytes(actionIds[6].hexToBytes()),
     ), ContractParams.NETWORK_PREFIX_MAINNET)
     val vault = ContractCompiler.compileResourceV6("rosen_vault.es", mapOf(
         "DEAL_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(deal.bytes())),
@@ -148,7 +146,6 @@ fun liveManifest(poolNft: String, disputeToken: String, operatorToken: String, t
         "TRACKER_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(pool.bytes())),
         "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(1_000_000),
     ), ContractParams.NETWORK_PREFIX_MAINNET)
-    val topUp = ContractCompiler.compileResourceV6("rosen_pool_top_up.es", emptyMap(), ContractParams.NETWORK_PREFIX_MAINNET)
     val actionConstants = mapOf(
         "DEAL_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(deal.bytes())),
         "DISPUTE_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(dispute.bytes())),
@@ -171,9 +168,8 @@ fun liveManifest(poolNft: String, disputeToken: String, operatorToken: String, t
             actionIds[3] to SigmaBridge.blake2b256(ContractCompiler.compileResourceV6("rosen_deal_service_merge.es", actionConstants, ContractParams.NETWORK_PREFIX_MAINNET).bytes()).toHex(),
             actionIds[4] to SigmaBridge.blake2b256(ContractCompiler.compileResourceV6("rosen_deal_no_deal_merge.es", actionConstants, ContractParams.NETWORK_PREFIX_MAINNET).bytes()).toHex(),
             actionIds[5] to SigmaBridge.blake2b256(ContractCompiler.compileResourceV6("rosen_deal_user_payout.es", actionConstants, ContractParams.NETWORK_PREFIX_MAINNET).bytes()).toHex(),
-            actionIds[6] to SigmaBridge.blake2b256(topUp.bytes()).toHex(),
         ),
-        admitOperatorActionNft = actionIds[0], topUpActionNft = actionIds[6], sourceReportActionNft = actionIds[1],
+        admitOperatorActionNft = actionIds[0], sourceReportActionNft = actionIds[1],
         openDisputeActionNft = actionIds[2], serviceMergeActionNft = actionIds[3], noDealMergeActionNft = actionIds[4], userPayoutActionNft = actionIds[5],
         operatorRsnStake = 1, operatorErgStake = 10_000_000, rsnTokenId = testRsn,
         emptyTree = SigmaBridge.avlDigest(SigmaBridge.avlEmptyInsertOnly(40, 32).tree()),

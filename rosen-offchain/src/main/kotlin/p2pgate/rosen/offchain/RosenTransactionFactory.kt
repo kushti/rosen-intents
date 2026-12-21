@@ -341,28 +341,6 @@ object RosenTransactionFactory {
         return transaction
     }
 
-    fun topUpPool(
-        indexer: RosenIndexer,
-        pool: TrackedPool,
-        feeInput: RosenBox,
-        amount: Long,
-        transactionId: String,
-        height: Int,
-        traceSink: TraceSink = NoOpTraceSink,
-        traceActor: String = "relayer",
-    ): ChainTransaction {
-        require(amount > 0)
-        val action = indexer.actions.values.firstOrNull { it.token(0).id == indexer.manifest.topUpActionNft } ?: error("untracked top-up action")
-        val trackerOut = pool.box.copy(id = "$transactionId:0", value = pool.box.value + amount, creationHeight = height)
-        val actionOut = action.copy(id = "$transactionId:1", creationHeight = height)
-        val transaction = ChainTransaction(
-            transactionId, height, listOf(pool.box, feeInput, action), emptyList(), listOf(trackerOut, actionOut),
-            context = mapOf(0 to mapOf(0 to byteArrayOf(40)), 2 to mapOf(0 to byteArrayOf(41), 12 to byteArrayOf(0))),
-        )
-        recordChainTransaction(traceSink, transaction, indexer.manifest.deploymentId, traceActor, pool.box.token(0).id.hexToBytes())
-        return transaction
-    }
-
     fun burnDispute(
         indexer: RosenIndexer,
         dispute: RosenBox,

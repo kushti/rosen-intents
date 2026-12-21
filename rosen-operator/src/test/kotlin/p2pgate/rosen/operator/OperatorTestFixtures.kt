@@ -9,7 +9,7 @@ internal fun operatorTestManifest(): DeploymentManifest {
         deploymentId = ByteArray(32) { 4 },
         poolScriptHash = "pool", vaultScriptHash = "vault", dealScriptHash = "deal",
         disputeScriptHash = "dispute", permitScriptHash = "permit", actionScripts = emptyMap(),
-        admitOperatorActionNft = "admit", topUpActionNft = "topup", sourceReportActionNft = "report",
+        admitOperatorActionNft = "admit", sourceReportActionNft = "report",
         operatorRsnStake = 50_000, operatorErgStake = 500_000_000, rsnTokenId = "ee".repeat(32),
         emptyTree = SigmaBridge.avlDigest(tree), dealMinNanoErg = 1_000_000, disputeMinNanoErg = 1_000_000,
         settlementReserve = 5_000_000, vaultMinNanoErg = 1_000_000, trackerMinNanoErg = 1_000_000,

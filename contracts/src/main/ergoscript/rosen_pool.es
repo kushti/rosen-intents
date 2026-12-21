@@ -17,7 +17,7 @@
 //   R9: [operatorTokenId, disputeTokenId].
 //
 // TRANSACTIONS
-//   Action box is always INPUTS(2). AdmitOperator and TopUp bind this tracker
+//   Action box is always INPUTS(2). AdmitOperator binds this tracker
 //     at INPUTS(0). CreateDispute and ConsumeReport bind it at INPUTS(3),
 //     alongside their deal/dispute inputs. The core reads no data-inputs,
 //     registers, or tokens; it checks outputs for the recreated action box
@@ -25,7 +25,7 @@
 //   Context var 0: Byte actionCode*10 + selfOutputIndex. The core uses only
 //     the action code; action-specific scripts interpret their own variables.
 //     0=AdmitOperator, 1=CreateDispute (OpenDispute NFT), 2=ConsumeReport
-//     (SourceReport/NoDealMerge/ServiceMerge/UserPayout NFT), 4=TopUp.
+//     (SourceReport/NoDealMerge/ServiceMerge/UserPayout NFT).
 //     Each spent input has its own context extension.
 {
   val actionSelector = getVar[Byte](0).get
@@ -33,7 +33,6 @@
   val admitOperator = 0
   val createDispute = 1
   val consumeReport = 2
-  val topUp = 4
   val actionBox = INPUTS(2)
   val actionNft = actionBox.tokens(0)._1
   val tracker = if (action == createDispute || action == consumeReport) INPUTS(3) else INPUTS(0)
@@ -46,8 +45,6 @@
     } else if (action == consumeReport) {
       actionNft == %%SOURCE_REPORT_ACTION_NFT%% || actionNft == %%NO_DEAL_MERGE_ACTION_NFT%% ||
         actionNft == %%SERVICE_MERGE_ACTION_NFT%% || actionNft == %%USER_PAYOUT_ACTION_NFT%%
-    } else if (action == topUp) {
-      actionNft == %%TOP_UP_ACTION_NFT%%
     } else {
       false
     }

@@ -134,7 +134,6 @@ class McpServer(
         tool("pause_automation", "Immediately pause new signatures and broadcasts"),
         tool("resume_automation", "Prepare resuming automation", mapOf("prepare" to booleanSchema(), "stateVersion" to integerSchema()), listOf("prepare", "stateVersion")),
         tool("prepare_dispute_action", "Prepare a tracked dispute transition", mapOf("actionType" to stringSchema(), "dealId" to stringSchema(), "stateVersion" to integerSchema()), listOf("actionType", "dealId", "stateVersion")),
-        tool("prepare_top_up", "Prepare a bounded pool TopUp", mapOf("amountNanoErg" to integerSchema(), "stateVersion" to integerSchema()), listOf("amountNanoErg", "stateVersion")),
         tool("execute_prepared_action", "Execute an exact prepared action", mapOf("kind" to stringSchema(), "id" to stringSchema(), "requestHash" to stringSchema(), "stateVersion" to integerSchema()), listOf("kind", "id", "requestHash", "stateVersion")),
         tool("cancel_prepared_action", "Cancel an unbroadcast prepared action", mapOf("kind" to stringSchema(), "id" to stringSchema(), "requestHash" to stringSchema()), listOf("kind", "id", "requestHash")),
         tool("retry_broadcast", "Retry the exact already-signed transaction", mapOf("id" to stringSchema()), listOf("id")),
@@ -144,7 +143,7 @@ class McpServer(
         private val json = Json
         private val supportedVersions = listOf("2025-06-18", "2025-03-26", "2024-11-05")
         private val controlTools = setOf(
-            "pause_automation", "resume_automation", "prepare_dispute_action", "prepare_top_up",
+            "pause_automation", "resume_automation", "prepare_dispute_action",
             "execute_prepared_action", "cancel_prepared_action", "retry_broadcast",
         )
 

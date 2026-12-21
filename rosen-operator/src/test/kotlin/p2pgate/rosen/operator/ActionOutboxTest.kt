@@ -14,11 +14,11 @@ class ActionOutboxTest {
     fun `outbox enforces approval state version input conflicts and exact retry`() {
         val store = InMemoryOperatorStore()
         val outbox = ActionOutbox(store, approvalExpirySeconds = 60, clockSeconds = { 100 })
-        val prepared = outbox.prepare(OperatorActionType.TOP_UP, transaction, 10, "topup-1")
+        val prepared = outbox.prepare(OperatorActionType.OPEN_DISPUTE, transaction, 10, "open-1")
         assertEquals(OutboxState.PREPARED, prepared.state)
         assertFailsWith<IllegalArgumentException> { outbox.approve(prepared.id, prepared.requestHash, 11) }
-        assertFailsWith<IllegalArgumentException> { outbox.prepare(OperatorActionType.TOP_UP, transaction, 10, "other") }
-        assertEquals(prepared.id, outbox.prepare(OperatorActionType.TOP_UP, transaction, 10, "topup-1").id)
+        assertFailsWith<IllegalArgumentException> { outbox.prepare(OperatorActionType.OPEN_DISPUTE, transaction, 10, "other") }
+        assertEquals(prepared.id, outbox.prepare(OperatorActionType.OPEN_DISPUTE, transaction, 10, "open-1").id)
 
         outbox.approve(prepared.id, prepared.requestHash, 10)
         outbox.markSigned(prepared.id, "signed", "json", "tx-id")

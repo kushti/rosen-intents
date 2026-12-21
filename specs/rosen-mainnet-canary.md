@@ -33,7 +33,7 @@ Generate a template only as a starting point:
 
 Replace every placeholder with the selected mainnet deployment values:
 
-- deployment id, funding address, script hashes, and seven unique action NFT ids;
+- deployment id, funding address, script hashes, and six unique action NFT ids;
 - two distinct pool NFT/dispute/operator token triples and fee recipients;
 - pilot RSN id and capped operator stakes;
 - valueless collateral id, vault NFT, deal-token id, capped amounts, owner key, and recipients;
@@ -52,18 +52,17 @@ Compute and review the complete cost report:
 The report includes:
 
 - the selected evidence mode and deal count;
-- 39 transactions and 0.039 ERG miner fees for Stage 1, or 58 transactions and 0.058 ERG for the full matrix, at 0.001 ERG each;
+- 37 transactions and 0.037 ERG miner fees for Stage 1, or 56 transactions and 0.056 ERG for the full matrix, at 0.001 ERG each;
 - sixteen locked ERG/RSN permit stakes;
 - sealed vault ERG and test collateral.
 
-Transaction prefixes are 39, 49, 53, and 58 transactions for one through four deals. The full 58 comprise:
+Transaction prefixes are 37, 47, 51, and 56 transactions for one through four deals. The full 56 comprise:
 
-- 19 setup transactions: six pool-asset mints, two pool genesis transactions, seven action-NFT/action-box transactions, three vault-asset mints, and one vault genesis;
+- 18 setup transactions: six pool-asset mints, two pool genesis transactions, six action-NFT/action-box transactions, three vault-asset mints, and one vault genesis;
 - 16 operator admissions;
-- one pool TopUp;
 - 22 transactions across the four deals.
 
-Stage 1 includes only Commit, SourceReport, and ServiceMerge after the 36 setup/admission/maintenance transactions. Stop if any cap is exceeded. Record the approved descriptor hash before broadcasting.
+Stage 1 includes only Commit, SourceReport, and ServiceMerge after the 34 setup/admission transactions. Stop if any cap is exceeded. Record the approved descriptor hash before broadcasting.
 
 ## 3. Verify the node and activation
 
@@ -93,7 +92,7 @@ For each pool:
 4. Use `RosenDeploymentFactory.admitOperator` for indices 0–7. Each transaction has tracker, permit-funding, and action inputs, with tracker/permit/action outputs. Confirm before the next admission.
 5. After the eighth admission, require `formedCount=8`, zero tracker operator tokens, and eight current permits reconstructed from the node.
 
-Perform one small Pool A TopUp and verify only tracker ERG changes. Permits have no exit path, so every operator stake is locked from admission.
+Permits have no exit path, so every operator stake is locked from admission.
 
 ## 5. Deploy the vault
 

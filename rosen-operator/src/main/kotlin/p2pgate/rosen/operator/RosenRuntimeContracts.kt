@@ -41,7 +41,6 @@ class RosenRuntimeContracts(
         "PERMIT_MIN_NANOERG" to ConstValue.LongNum(manifest.permitMinNanoErg),
         "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(manifest.disputeMinNanoErg),
         "ADMIT_OPERATOR_ACTION_NFT" to bytes(manifest.admitOperatorActionNft),
-        "TOP_UP_ACTION_NFT" to bytes(manifest.topUpActionNft),
     ), prefix)
     private val settlementActionConstants = mapOf(
         "DEAL_SCRIPT_HASH" to bytes(hash(dealTree)),
@@ -61,7 +60,6 @@ class RosenRuntimeContracts(
         "TRACKER_SCRIPT_HASH" to bytes(hash(poolTree)),
         "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(manifest.disputeMinNanoErg),
     ), prefix)
-    val topUpTree = ContractCompiler.compileResourceV6("rosen_pool_top_up.es", emptyMap(), prefix)
     val vaultTree = ContractCompiler.compileResourceV6("rosen_vault.es", mapOf(
         "DEAL_SCRIPT_HASH" to bytes(hash(dealTree)),
         "DISPUTE_SCRIPT_HASH" to bytes(hash(disputeTree)),
@@ -88,7 +86,6 @@ class RosenRuntimeContracts(
         require(manifest.actionScripts[manifest.noDealMergeActionNft] == hash(noDealMergeTree)) { "NoDealMerge script hash mismatch" }
         require(manifest.actionScripts[manifest.userPayoutActionNft] == hash(userPayoutTree)) { "UserPayout script hash mismatch" }
         require(manifest.actionScripts[manifest.openDisputeActionNft] == hash(openDisputeTree)) { "OpenDispute script hash mismatch" }
-        require(manifest.actionScripts[manifest.topUpActionNft] == hash(topUpTree)) { "TopUp script hash mismatch" }
     }
 
     fun trees(additionalTrees: Map<String, sigma.ast.ErgoTree> = emptyMap()): Map<String, sigma.ast.ErgoTree> = mapOf(
@@ -103,7 +100,6 @@ class RosenRuntimeContracts(
         manifest.actionScripts.getValue(manifest.noDealMergeActionNft) to noDealMergeTree,
         manifest.actionScripts.getValue(manifest.userPayoutActionNft) to userPayoutTree,
         manifest.actionScripts.getValue(manifest.openDisputeActionNft) to openDisputeTree,
-        manifest.actionScripts.getValue(manifest.topUpActionNft) to topUpTree,
     ) + additionalTrees
 
     fun adapter(

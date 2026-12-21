@@ -11,7 +11,6 @@ class OperatorControlService(
     private val transactions: ControlTransactionFactory,
     private val executor: TransactionExecutor,
     private val query: OperatorQueryService,
-    private val topUpLimitNanoErg: Long,
     private val clockSeconds: () -> Long = { System.currentTimeMillis() / 1000 },
 ) : McpControlPlane {
     override suspend fun execute(tool: String, arguments: JsonObject): JsonElement {
@@ -57,13 +56,6 @@ class OperatorControlService(
                 }
                 else -> throw IllegalArgumentException("unknown dispute actionType")
             }
-        }
-        "prepare_top_up" -> {
-            val amount = arguments.requiredLong("amountNanoErg")
-            require(amount in 1..topUpLimitNanoErg) { "TopUp amount exceeds configured limit" }
-            val stateVersion = arguments.stateVersion()
-            val transaction = transactions.topUp(amount, stateVersion)
-            prepared(OperatorActionType.TOP_UP, transaction, stateVersion, "TOP_UP:$amount:$stateVersion")
         }
         "execute_prepared_action" -> {
             val id = arguments.requiredString("id")

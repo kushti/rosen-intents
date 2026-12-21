@@ -634,7 +634,7 @@ fun main(args: Array<String>) = runBlocking {
     val poolDirectory = File(args[3]).absoluteFile
     val output = File(args[4]).absoluteFile
     output.mkdirs()
-    listOf("assets.json", "action-assets.json", "test-rsn.json", "operators.json", "top-up-state.json").forEach { name ->
+    listOf("assets.json", "action-assets.json", "test-rsn.json", "operators.json").forEach { name ->
         val target = output.resolve(name)
         if (!target.exists()) poolDirectory.resolve(name).copyTo(target)
     }
@@ -644,7 +644,7 @@ fun main(args: Array<String>) = runBlocking {
     val disputeToken = assets.getValue("RosenDisputeToken").jsonObject.getValue("tokenId").jsonPrimitive.content
     val operatorToken = assets.getValue("RosenOperatorToken").jsonObject.getValue("tokenId").jsonPrimitive.content
     val testRsn = Json.parseToJsonElement(output.resolve("test-rsn.json").readText()).jsonObject.getValue("tokenId").jsonPrimitive.content
-    val actionIds = listOf("admit", "sourceReport", "openDispute", "serviceMerge", "noDealMerge", "userPayout", "topUp")
+    val actionIds = listOf("admit", "sourceReport", "openDispute", "serviceMerge", "noDealMerge", "userPayout")
         .map { actionAssets.getValue(it).jsonObject.getValue("tokenId").jsonPrimitive.content }
     val fundingAddress = "9eh9WDsRAsujyFx4x7YeSoxrLCqmhuQihDwgsWVqEuXte7QJRCU"
     val operators = Json.parseToJsonElement(output.resolve("operators.json").readText()).jsonArray.map {

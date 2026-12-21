@@ -675,7 +675,6 @@ private class RosenMergeFixture(
         "PERMIT_MIN_NANOERG" to ConstValue.LongNum(1_000_000L),
         "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(1_000_000L),
         "ADMIT_OPERATOR_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 25 }),
-        "TOP_UP_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 29 }),
     ))
     private val trackerScriptHash = SigmaBridge.blake2b256(poolTree.bytes())
     private val disputeScriptHash = SigmaBridge.blake2b256(disputeTree.bytes())

@@ -122,7 +122,7 @@ fun main() = runBlocking<Unit> {
         val control = if (config.mcpControlEnabled) {
             OperatorControlService(
                 store, outbox, ControlApprovalService(store, config.approvalExpirySeconds), transactionFactory,
-                executor, query, config.topUpLimitNanoErg,
+                executor, query,
             )
         } else DisabledMcpControlPlane()
         val synchronizer = ChainSynchronizer(indexer, store, chain, config.chainStartHeight, config.snapshotIntervalBlocks, avlRegistry)

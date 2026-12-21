@@ -12,7 +12,7 @@ import p2pgate.rosen.offchain.*
 class RosenRuntimeContractsTest {
     @Test
     fun `manifest contracts compile and create digest driven adapter`() {
-        val nfts = (0..6).map { String.format("%02x", it + 20).repeat(32) }
+        val nfts = (0..5).map { String.format("%02x", it + 20).repeat(32) }
         val actions = mapOf(
             "SOURCE_REPORT_ACTION_NFT" to ConstValue.Bytes(nfts[0].hexToBytes()),
             "OPEN_DISPUTE_ACTION_NFT" to ConstValue.Bytes(nfts[1].hexToBytes()),
@@ -30,7 +30,6 @@ class RosenRuntimeContractsTest {
             "PERMIT_MIN_NANOERG" to ConstValue.LongNum(1_000_000),
             "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(1_000_000),
             "ADMIT_OPERATOR_ACTION_NFT" to ConstValue.Bytes(nfts[5].hexToBytes()),
-            "TOP_UP_ACTION_NFT" to ConstValue.Bytes(nfts[6].hexToBytes()),
         ))
         val settlementConstants = mapOf(
             "DEAL_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(deal.bytes())),
@@ -54,7 +53,6 @@ class RosenRuntimeContractsTest {
             "PERMIT_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(permit.bytes())),
             "PERMIT_MIN_NANOERG" to ConstValue.LongNum(1_000_000),
         ))
-        val topUp = ContractCompiler.compileResourceV6("rosen_pool_top_up.es")
         val vault = ContractCompiler.compileResourceV6("rosen_vault.es", mapOf(
             "DEAL_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(deal.bytes())),
             "DISPUTE_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(dispute.bytes())),
@@ -81,9 +79,8 @@ class RosenRuntimeContractsTest {
                 nfts[2] to SigmaBridge.blake2b256(noDealMerge.bytes()).toHex(),
                 nfts[4] to SigmaBridge.blake2b256(userPayout.bytes()).toHex(),
                 nfts[1] to SigmaBridge.blake2b256(open.bytes()).toHex(),
-                nfts[6] to SigmaBridge.blake2b256(topUp.bytes()).toHex(),
             ),
-            admitOperatorActionNft = nfts[5], topUpActionNft = nfts[6], sourceReportActionNft = nfts[0],
+            admitOperatorActionNft = nfts[5], sourceReportActionNft = nfts[0],
             openDisputeActionNft = nfts[1], serviceMergeActionNft = nfts[3], noDealMergeActionNft = nfts[2], userPayoutActionNft = nfts[4],
             operatorRsnStake = 50_000, operatorErgStake = 500_000_000, rsnTokenId = "ee".repeat(32), emptyTree = ByteArray(33),
             dealMinNanoErg = 1_000_000, disputeMinNanoErg = 1_000_000, settlementReserve = 5_000_000,
@@ -103,7 +100,6 @@ class RosenRuntimeContractsTest {
             "357ee9bf0a67266524c3c353af56022003e5a725a99dbbddab8cc612262d5e07",
             "9fc987615a0deab32d0a2250c62c93dc6dd4fb02dfee5f8524aa52cfd3a54b03",
             "019a15e137f59cd3014b5442bd1a332393d408493e95f82addd36a0f2af5a776",
-            "107b3f154e89d9446a4462761714c67d5907131be883bf4461ad94b936104ca5",
         )
         val manifest = liveManifest(
             "00173ff7092f265c17d4a6dc373e501f9f167666b16fb342c2c7ec5da76a5c45",
@@ -114,20 +110,19 @@ class RosenRuntimeContractsTest {
             actionIds,
         )
         RosenRuntimeContracts(manifest, "mainnet")
-        assertEquals("7d2c73ae040cf5df2aab80a359492b067355e3c7e2fa74c2578745f6e8eb0793", manifest.poolScriptHash)
-        assertEquals("4d048ff393326bc4a7646861d64c470cb335adaf5cfefe503dfa0249e1f3dd33", manifest.vaultScriptHash)
+        assertEquals("02f7d434e9128fd170c493765a5f9caa4bbc8e58004b82454f0933822fe50212", manifest.poolScriptHash)
+        assertEquals("25045232661475d960e6a42a18cb4666d7ae0a1ca1b86cfb648d55b0426b45d5", manifest.vaultScriptHash)
         assertEquals("bb964cef3e815b598aa0466b21496ba2ed9232777aca2d125c5be6231e6eb0d7", manifest.dealScriptHash)
         assertEquals("c0da0a70917d698af7d7eaef7ee59ad806c90118c7465fe7fa5ba854149053c3", manifest.disputeScriptHash)
         assertEquals("60e5d42044afc09929fba41164d8d782c6c0c21e92df7808c2a99720f5c837f3", manifest.permitScriptHash)
         assertEquals(
             mapOf(
                 actionIds[0] to "3f5fedfadaa801e198d9150003afb30acef57a0158ec2d2246ddb76f5a54d017",
-                actionIds[1] to "04ac83387fddbfe46f758849650177fe82e2a0d79a6c94d23f0825b9c4a15757",
-                actionIds[2] to "227a256fe2aca8fd6b729c23b35b45de78508064f206c0fc70601d733bd8a4de",
-                actionIds[3] to "13c616bbb590586d1f3ea3c421d013d407d82574c01d0a486ce7ded74ef29a89",
-                actionIds[4] to "42d43271b83cbf1d2c8c7f4c0ec1c785d813ad92e8d05f418e12bbe892d7c5c0",
-                actionIds[5] to "ec90f7c05562525e66942e31f13c24348174ee0b450018613a7fe080ef94b1cc",
-                actionIds[6] to "19b0cba2d690ab1056ba69b58df7dc20e4f0b0b67e0b1cd2486cf73bce521244",
+                actionIds[1] to "041dc7b45a6f8d6a4d726da6f04305b6de09fc884ef5739f68cb41774cbea593",
+                actionIds[2] to "8128206e3401b5478239aab9c495a2dd0a26331a1f37c3dd892628c0869f55be",
+                actionIds[3] to "31884214b20fff9fa8188024dd57a8be0313b8cccdbe6f262531f1dc99c9da08",
+                actionIds[4] to "5073ebcc272a5cf46ef999b43944b1ffb3dc172dc1fe9c67c7ef535c7f763bb9",
+                actionIds[5] to "0768cc376ddab917de9b7ba3848fe9d818f18d2de25c83eebdfeb387bdfbcc1f",
             ),
             manifest.actionScripts,
         )

@@ -65,13 +65,6 @@ tasks.register<JavaExec>("admissionDeploy") {
     classpath = sourceSets["main"].runtimeClasspath
 }
 
-tasks.register<JavaExec>("topUpDeploy") {
-    group = "application"
-    description = "Build and sign one Rosen pool top-up"
-    mainClass.set("p2pgate.rosen.operator.RosenTopUpDeployKt")
-    classpath = sourceSets["main"].runtimeClasspath
-}
-
 tasks.register<JavaExec>("realMoneroCheck") {
     group = "application"
     description = "Verify a real Monero testnet payment proof through the Rosen pipeline"

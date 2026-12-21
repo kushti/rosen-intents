@@ -30,7 +30,6 @@ class OperatorControlServiceTest {
             override suspend fun openDispute(dealId: String, reportKind: Int, stateVersion: Int) = transaction
             override suspend fun vote(dealId: String, eventDigest: ByteArray, stateVersion: Int) = transaction
             override suspend fun finalizeDispute(dealId: String, paidDigest: ByteArray?, stateVersion: Int) = transaction
-            override suspend fun topUp(amountNanoErg: Long, stateVersion: Int) = transaction
         }
         val executor = object : TransactionExecutor {
             var executions = 0
@@ -42,7 +41,6 @@ class OperatorControlServiceTest {
         }
         val control = OperatorControlService(
             store, outbox, ControlApprovalService(store, 300) { 100 }, factory, executor, query,
-            topUpLimitNanoErg = 1_000,
         )
 
         control.execute("pause_automation", JsonObject(emptyMap()))
@@ -63,9 +61,12 @@ class OperatorControlServiceTest {
         assertFalse(store.isAutomationPaused())
 
         assertFailsWith<IllegalArgumentException> {
-            control.execute("prepare_top_up", args("amountNanoErg" to JsonPrimitive(1001), "stateVersion" to JsonPrimitive(10)))
+            control.execute("prepare_top_up", args("amountNanoErg" to JsonPrimitive(1000), "stateVersion" to JsonPrimitive(10)))
         }
-        val prepared = control.execute("prepare_top_up", args("amountNanoErg" to JsonPrimitive(1000), "stateVersion" to JsonPrimitive(10)))
+        val prepared = control.execute("prepare_dispute_action", args(
+            "actionType" to JsonPrimitive("VOTE"), "dealId" to JsonPrimitive("deal"),
+            "eventDigest" to JsonPrimitive("aa".repeat(32)), "stateVersion" to JsonPrimitive(10),
+        ))
         val actionId = prepared.jsonObject.getValue("id").jsonPrimitive.content
         val actionHash = prepared.jsonObject.getValue("requestHash").jsonPrimitive.content
         control.execute("execute_prepared_action", args(

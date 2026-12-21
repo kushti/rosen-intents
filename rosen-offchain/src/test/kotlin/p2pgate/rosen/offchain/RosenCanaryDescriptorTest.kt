@@ -16,8 +16,8 @@ class RosenCanaryDescriptorTest {
     fun `descriptor validates deployment and computes exact canary costs`() {
         val descriptor = exampleRosenCanaryDescriptor()
         val report = descriptor.validate()
-        assertEquals(58, report.transactionCount)
-        assertEquals(58_000_000L, report.minerFeesNanoErg)
+        assertEquals(56, report.transactionCount)
+        assertEquals(56_000_000L, report.minerFeesNanoErg)
         assertEquals(32_000_000L, report.lockedStakeNanoErg)
         assertEquals(800_000L, report.lockedRsnAmount)
         assertEquals(9_000_000L, report.sealedVaultNanoErg)
@@ -41,12 +41,12 @@ class RosenCanaryDescriptorTest {
             caps = descriptor.caps.copy(maxSourcePiconero = "0", maxDestinationPiconero = "0"),
         )
         val direct = synthetic.validate()
-        assertEquals(39, direct.transactionCount)
-        assertEquals(39_000_000L, direct.minerFeesNanoErg)
+        assertEquals(37, direct.transactionCount)
+        assertEquals(37_000_000L, direct.minerFeesNanoErg)
         assertEquals(RosenEvidenceMode.SYNTHETIC, direct.evidenceMode)
-        assertEquals(49, synthetic.copy(dealCount = 2).costReport().transactionCount)
-        assertEquals(53, synthetic.copy(dealCount = 3).costReport().transactionCount)
-        assertEquals(58, synthetic.copy(dealCount = 4).costReport().transactionCount)
+        assertEquals(47, synthetic.copy(dealCount = 2).costReport().transactionCount)
+        assertEquals(51, synthetic.copy(dealCount = 3).costReport().transactionCount)
+        assertEquals(56, synthetic.copy(dealCount = 4).costReport().transactionCount)
         assertFailsWith<IllegalArgumentException> {
             synthetic.copy(evidenceMode = RosenEvidenceMode.REAL).validate()
         }

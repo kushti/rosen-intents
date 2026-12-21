@@ -4,7 +4,7 @@
 
 Verified locally:
 
-- every Commit, report, dispute, merge, payout, maintenance, and burn contract path;
+- every Commit, report, dispute, merge, payout, and burn contract path;
 - encrypted pre-deal flow through direct source/destination settlement;
 - relay failure, duplicate delivery, reconnect, and stored-event replay;
 - PostgreSQL reservations, watch/trace persistence, concurrent reservation battles, and restart recovery;
@@ -12,7 +12,7 @@ Verified locally:
 - AppKit JSON/sigma-byte round trips and real prover signatures;
 - disabled vault actions 1, 5, 6, and 7 rejecting arbitrary draining;
 - pool/vault genesis schemas and pool admission through the real interpreter and AppKit prover;
-- descriptor validation and cost reports for 39, 49, 53, and 58 transactions.
+- descriptor validation and cost reports for 37, 47, 51, and 56 transactions.
 
 The full Gradle suite and Monero vectors pass. No funded Ergo deployment, live node confirmation, public-relay deployment, or real XMR payment has been executed.
 
@@ -30,7 +30,7 @@ Before using funds, complete the operational pieces that are currently library-l
 
 Acceptance criteria:
 
-- the complete 39-transaction Stage 1 can be generated as a linked dry-run plan without placeholders;
+- the complete 37-transaction Stage 1 can be generated as a linked dry-run plan without placeholders;
 - every input is unspent and every output matches the approved descriptor;
 - costs and sealed balances reconcile before the first broadcast;
 - node-only state reconstruction matches the local indexer after a simulated restart.
@@ -44,15 +44,14 @@ Acceptance criteria:
 - encrypted funding, vault-owner, and operator keystores stored outside the repository;
 - valueless test collateral and capped ERG/RSN amounts;
 - descriptor with `dealCount=1`, `evidenceMode=synthetic`, zero XMR caps, and approved sealed residue;
-- exact cost approval: 39 transactions, 0.039 ERG miner fees, sixteen locked stakes, and sealed vault value.
+- exact cost approval: 37 transactions, 0.037 ERG miner fees, sixteen locked stakes, and sealed vault value.
 
 ### Execution
 
 1. Run `prepare` and `verify-node`; record descriptor hash and node height.
 2. Deploy Pool A as attestation/source and Pool B as destination:
    - six pool-asset mints and two confirmed genesis transactions;
-   - sixteen confirmed admissions;
-   - Pool A TopUp with all registers/tokens preserved.
+   - sixteen confirmed admissions.
 3. Reconstruct both pools from the node. Require `formedCount=8`, zero tracker operator tokens, and eight current permits per pool.
 4. Deploy the sealed vault with valueless collateral and enough ERG for one deal reserve. Reconstruct and verify `lastNonce=-1`, zero outstanding, and no child deals.
 5. Execute one direct deal:
@@ -121,7 +120,7 @@ Run only after Phase 2 reconciles.
 4. After the service deadline, execute UserPayout with dispute consumption.
 5. Verify exact source, destination, attestation, UI, and backup outputs and destination tracker refund.
 
-The full four-deal matrix uses 58 transactions and approximately 0.058 ERG miner fees. Allow roughly four hours for the source opening window, six hours for destination NOT_PAID, and twelve hours for source NOT_PAID, plus payment/confirmation delays.
+The full four-deal matrix uses 56 transactions and approximately 0.056 ERG miner fees. Allow roughly four hours for the source opening window, six hours for destination NOT_PAID, and twelve hours for source NOT_PAID, plus payment/confirmation delays.
 
 ## Phase 4 — public interoperability and failure testing
 

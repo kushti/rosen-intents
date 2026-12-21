@@ -160,7 +160,7 @@ class RosenMoneroPipelineSpec {
 
     private fun indexer(): RosenIndexer {
         val manifest = DeploymentManifest(
-            ByteArray(32) { 4 }, "pool", "vault", "deal", "dispute", "permit", emptyMap(), "admit", "topup", "report",
+            ByteArray(32) { 4 }, "pool", "vault", "deal", "dispute", "permit", emptyMap(), "admit", "report",
             operatorRsnStake = 50_000, operatorErgStake = 500_000_000, rsnTokenId = "ee".repeat(32), emptyTree = ByteArray(33),
             dealMinNanoErg = 1_000_000, disputeMinNanoErg = 1_000_000, settlementReserve = 5_000_000,
             vaultMinNanoErg = 1_000_000, trackerMinNanoErg = 1_000_000, permitMinNanoErg = 1_000_000,

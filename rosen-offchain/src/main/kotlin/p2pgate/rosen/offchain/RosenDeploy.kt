@@ -79,7 +79,7 @@ private fun Array<String>.option(name: String): String {
 private fun usage(): String = "commands: prepare --descriptor <path> | verify-node --descriptor <path> --node-url <url> | template --output <path>"
 
 fun exampleRosenCanaryDescriptor(): RosenCanaryDescriptor {
-    val actionIds = (20..26).map { it.toString(16).padStart(64, '0') }
+    val actionIds = (20..25).map { it.toString(16).padStart(64, '0') }
     val manifest = DeploymentManifestDto(
         poolScriptHash = "aa".repeat(32),
         vaultScriptHash = "bb".repeat(32),
@@ -88,7 +88,6 @@ fun exampleRosenCanaryDescriptor(): RosenCanaryDescriptor {
         permitScriptHash = "ee".repeat(32),
         actionScripts = actionIds.associateWith { "ab".repeat(32) },
         admitOperatorActionNft = actionIds[0],
-        topUpActionNft = actionIds[6],
         sourceReportActionNft = actionIds[1],
         openDisputeActionNft = actionIds[2],
         serviceMergeActionNft = actionIds[3],

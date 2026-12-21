@@ -60,7 +60,7 @@ Operational defaults:
 - `OPERATOR_HTTP_HOST=127.0.0.1`, `OPERATOR_HTTP_PORT=9090`.
 - `CHAIN_SYNC_POLL_MS=2000`, `EVIDENCE_POLL_MS=5000`.
 - `MCP_CONTROL_ENABLED=false`; control requires a distinct `MCP_CONTROL_TOKEN` of at least 32 characters.
-- `MCP_APPROVAL_EXPIRY_SECONDS=300`, `TOP_UP_LIMIT_NANO_ERG=100000000`.
+- `MCP_APPROVAL_EXPIRY_SECONDS=300`.
 - `OPERATOR_READ_ONLY=false`. Read-only mode cannot enable MCP control.
 
 Startup fails if the descriptor, network, script hashes, registered pool key, operator slot, role configuration, or keys are inconsistent. Keep the database private and back it up with the deployment descriptor. Passphrases and tokens belong in the service manager's protected environment, never in the descriptor, command line, logs, or MCP arguments.
@@ -115,11 +115,11 @@ Example request:
 {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_operator_status","arguments":{}}}
 ```
 
-Control is separately opt-in. Available tools are `pause_automation`, `resume_automation`, `prepare_dispute_action`, `prepare_top_up`, `execute_prepared_action`, `cancel_prepared_action`, and `retry_broadcast`.
+Control is separately opt-in. Available tools are `pause_automation`, `resume_automation`, `prepare_dispute_action`, `execute_prepared_action`, `cancel_prepared_action`, and `retry_broadcast`.
 
 `pause_automation` immediately stops new automatic signatures and broadcasts while synchronization and monitoring continue. Resume uses `prepare=true` and a current `stateVersion`, followed by `execute_prepared_action` with `kind=resume`.
 
-Dispute and TopUp execution is two-step:
+Dispute execution is two-step:
 
 1. Prepare receives a tracked action and current `stateVersion`. The result contains an id, exact request hash, policy result, and expiry.
 2. Execute supplies `kind=outbox`, that id/hash, and the same state version. The daemon rechecks current inputs, policy, and AppKit validation before signing/broadcasting.
@@ -127,11 +127,11 @@ Dispute and TopUp execution is two-step:
 Example sequence:
 
 ```json
-{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"prepare_top_up","arguments":{"amountNanoErg":1000000,"stateVersion":123456}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"prepare_dispute_action","arguments":{"actionType":"VOTE","dealId":"<tracked-deal-id>","eventDigest":"<32-byte-hex>","stateVersion":123456}}}
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"execute_prepared_action","arguments":{"kind":"outbox","id":"returned-id","requestHash":"returned-hash","stateVersion":123456}}}
 ```
 
-Stale, expired, mutated, conflicting, or already executed approvals fail. TopUp is capped. Dispute actions accept only tracked objects and valid transitions. `retry_broadcast` submits only the exact already-signed transaction after checking its current status. No arbitrary transaction, arbitrary message signing, SQL, secret-reading, or unrestricted RPC tool exists. Every control call is audited with its scope, redacted arguments, hashes, and result.
+Stale, expired, mutated, conflicting, or already executed approvals fail. Dispute actions accept only tracked objects and valid transitions. `retry_broadcast` submits only the exact already-signed transaction after checking its current status. No arbitrary transaction, arbitrary message signing, SQL, secret-reading, or unrestricted RPC tool exists. Every control call is audited with its scope, redacted arguments, hashes, and result.
 
 For remote MCP access, keep the daemon on loopback and place an authenticated TLS proxy in front of it. Do not expose the control token to read-only agents.
 

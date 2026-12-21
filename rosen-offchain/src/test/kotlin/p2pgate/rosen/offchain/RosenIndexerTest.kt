@@ -22,8 +22,8 @@ class RosenIndexerTest {
     private val manifest = DeploymentManifest(
         deploymentId = ByteArray(32) { 4 },
         poolScriptHash = "pool", vaultScriptHash = "vault", dealScriptHash = "deal", disputeScriptHash = "dispute", permitScriptHash = "permit",
-        actionScripts = mapOf("admit" to "admitScript", "topup" to "topupScript", "report" to "reportScript", "open" to "openScript", "merge" to "mergeScript"),
-        admitOperatorActionNft = "admit", topUpActionNft = "topup", sourceReportActionNft = "report", openDisputeActionNft = "open", serviceMergeActionNft = "merge",
+        actionScripts = mapOf("admit" to "admitScript", "report" to "reportScript", "open" to "openScript", "merge" to "mergeScript"),
+        admitOperatorActionNft = "admit", sourceReportActionNft = "report", openDisputeActionNft = "open", serviceMergeActionNft = "merge",
         operatorRsnStake = 50_000, operatorErgStake = 500_000_000, rsnTokenId = "ee".repeat(32), emptyTree = ByteArray(33), vaultEmptyTree = ByteArray(33),
         dealMinNanoErg = 1_000_000, disputeMinNanoErg = 1_000_000, settlementReserve = 5_000_000,
         vaultMinNanoErg = 1_000_000, trackerMinNanoErg = 1_000_000, permitMinNanoErg = 1_000_000,
