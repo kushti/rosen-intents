@@ -1,9 +1,9 @@
-// This box: Rosen dispute. Vote, FinalizePaid, FinalizeNotPaid, ConsumeReport,
+// This box: Rosen dispute. Vote, FinalizePaid, FinalizeNotPaid, CloseDispute,
 // and Burn implement voting, finalization, deal-linked consumption, and delayed burn.
 //
 // TOKENS
 //   tokens(0): one dispute token issued by tracker tokens(1). Voting and
-//     finalization preserve it; ConsumeReport returns it with all dispute ERG to the
+//     finalization preserve it; CloseDispute returns it with all dispute ERG to the
 //     tracker; Burn burns it by requiring tokenless outputs.
 //   Permit tokens(0): operator token identified by tracker R9(0).
 //   Tracker tokens(0): pool NFT matching dispute R7(0).
@@ -22,7 +22,7 @@
 //
 // CONTEXT VAR 0 (every action): Byte actionCode*10 + disputeOutputIndex.
 // Vote through FinalizeNotPaid recreate the dispute at the low-digit output.
-// ConsumeReport and Burn destroy it and use only the action code. Each input has
+// CloseDispute and Burn destroy it and use only the action code. Each input has
 // its own context extension.
 //
 // VOTE (code 0)
@@ -46,14 +46,14 @@
 //   No additional context vars; every non-empty R8 candidate must have fewer
 //     than five votes.
 //
-// CONSUME REPORT (code 3)
+// CLOSE DISPUTE (code 3)
 //   Inputs: SourceReport layout 0 deal, or merge layout 0 vault and 1 deal;
 //     2 deal action; 3 pool tracker; 4 this finalized dispute.
 //   Data-inputs: none. The action NFT selects required report kind/result.
 //   Outputs: var 1 recreated tracker receiving dispute ERG and one token;
 //     other outputs belong to the deal action. Tracker R4-R9 are preserved.
 //   Vars: 1=tracker output. Dispute R4/R5/R7 must match deal origin/key/refs;
-//     R8/R9 are not read by ConsumeReport.
+//     R8/R9 are not read by CloseDispute.
 //
 // BURN (code 4)
 //   Inputs: 0 dispute in any non-terminal state. Data-inputs: none.
@@ -76,7 +76,7 @@
   val vote = 0
   val finalizePaid = 1
   val finalizeNotPaid = 2
-  val consumeReport = 3
+  val closeDispute = 3
   val burn = 4
   val disputeOut = OUTPUTS(actionSelector % 10)
 
@@ -142,8 +142,8 @@
       disputeOut.R8[Coll[Coll[Byte]]].get == votes &&
       disputeOut.R9[Coll[Byte]].get.size == 0
     sigmaProp(disputeValid)
-  } else if (action == consumeReport) {
-    // ConsumeReport: Destroy the finalized report only with the matching deal action.
+  } else if (action == closeDispute) {
+    // CloseDispute: Destroy the finalized report only with the matching deal action.
     val actionNft = INPUTS(2).tokens(0)._1
     val expectedKind = if (actionNft == %%SOURCE_REPORT_ACTION_NFT%% || actionNft == %%NO_DEAL_MERGE_ACTION_NFT%%) 0L else 1L
     val expectedResult = if (actionNft == %%SOURCE_REPORT_ACTION_NFT%% || actionNft == %%SERVICE_MERGE_ACTION_NFT%%) 1L else 2L

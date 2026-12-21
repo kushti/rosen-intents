@@ -62,7 +62,7 @@ Focused tests are useful during development, but a final change requires the ful
 - Fee/change inputs are not protocol-authenticated. Their requested output values and protocol state transitions provide the constraints instead.
 - Vault action codes 1, 5, 6, and 7 are disabled and must continue rejecting arbitrary drains.
 - Pool formation is irreversible and uses eight operators with a five-signature quorum. Voting period is 180 blocks.
-- Pool tracker actions are AdmitOperator (0), CreateDispute (1), and ConsumeReport (2); the retired TopUp action code (4) must remain rejected.
+- Pool tracker actions are AdmitOperator (0), CreateDispute (1), and CloseDispute (2); the retired TopUp action code (4) must remain rejected.
 - Source dispute windows (`120..360`), no-deal timeout (`360`), service timeout (`180`), report age (`30`), voting period (`180`), and dispute burn delay (`788400`) are hardcoded in the contracts. Off-chain timing constants must match them; `manifest.timing` only parameterizes withdrawal commit grace and rejects overrides of the fixed protocol values.
 - Do not weaken disabled actions, quorum checks, timeout checks, duplicate-output prevention, or NFT validation to make a test pass.
 

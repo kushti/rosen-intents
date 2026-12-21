@@ -3,7 +3,7 @@
 //
 // TOKENS
 //   tokens(0): pool NFT identifying the pool and its source/destination role.
-//   tokens(1): dispute tokens, spent to create disputes and returned on ConsumeReport.
+//   tokens(1): dispute tokens, spent to create disputes and returned on CloseDispute.
 //   tokens(2): operator tokens, held by permits after admission.
 //   Action input tokens(0): action NFT authorizing the selected transition.
 //
@@ -18,13 +18,13 @@
 //
 // TRANSACTIONS
 //   Action box is always INPUTS(2). AdmitOperator binds this tracker
-//     at INPUTS(0). CreateDispute and ConsumeReport bind it at INPUTS(3),
+//     at INPUTS(0). CreateDispute and CloseDispute bind it at INPUTS(3),
 //     alongside their deal/dispute inputs. The core reads no data-inputs,
 //     registers, or tokens; it checks outputs for the recreated action box
 //     while action scripts validate their transitions.
 //   Context var 0: Byte actionCode*10 + selfOutputIndex. The core uses only
 //     the action code; action-specific scripts interpret their own variables.
-//     0=AdmitOperator, 1=CreateDispute (OpenDispute NFT), 2=ConsumeReport
+//     0=AdmitOperator, 1=CreateDispute (OpenDispute NFT), 2=CloseDispute
 //     (SourceReport/NoDealMerge/ServiceMerge/UserPayout NFT).
 //     Each spent input has its own context extension.
 {
@@ -32,17 +32,17 @@
   val action = actionSelector / 10
   val admitOperator = 0
   val createDispute = 1
-  val consumeReport = 2
+  val closeDispute = 2
   val actionBox = INPUTS(2)
   val actionNft = actionBox.tokens(0)._1
-  val tracker = if (action == createDispute || action == consumeReport) INPUTS(3) else INPUTS(0)
+  val tracker = if (action == createDispute || action == closeDispute) INPUTS(3) else INPUTS(0)
 
   val actionValid =
     if (action == admitOperator) {
       actionNft == %%ADMIT_OPERATOR_ACTION_NFT%%
     } else if (action == createDispute) {
       actionNft == %%OPEN_DISPUTE_ACTION_NFT%%
-    } else if (action == consumeReport) {
+    } else if (action == closeDispute) {
       actionNft == %%SOURCE_REPORT_ACTION_NFT%% || actionNft == %%NO_DEAL_MERGE_ACTION_NFT%% ||
         actionNft == %%SERVICE_MERGE_ACTION_NFT%% || actionNft == %%USER_PAYOUT_ACTION_NFT%%
     } else {

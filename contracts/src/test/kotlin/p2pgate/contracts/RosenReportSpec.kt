@@ -66,7 +66,7 @@ class RosenReportSpec {
     }
 
     @Test
-    fun `SourceReport consumes a source PAID dispute through ConsumeReport`() {
+    fun `SourceReport consumes a source PAID dispute through CloseDispute`() {
         val env = ReportEnvironment()
         val deal = env.dealBox(origin = env.originId())
         val action = env.actionBox(0)
