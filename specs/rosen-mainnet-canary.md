@@ -7,9 +7,9 @@ This is a manual mainnet test of two pools, one vault, and up to four sequential
 1. Stage 1 deploys the pools/vault and executes one direct deal with clearly labeled synthetic Monero evidence. No XMR payment or dispute is required.
 2. Stage 2 repeats direct settlement with real XMR payments, then exercises PAID and NOT_PAID disputes.
 
-Vault TopUp, Freeze, AnnounceWithdrawal, CompleteWithdrawal, and dispute burn are disabled and excluded. Only Commit and final settlement actions can spend the canary vault.
+Vault TopUp and Freeze are disabled. AnnounceWithdrawal and CompleteWithdrawal are contract-supported and interpreter/AppKit-tested but excluded from this live canary; only Commit and final settlement actions are broadcast.
 
-Use valueless test collateral and capped ERG/RSN amounts. Expect sixteen pool stakes and the remaining vault balance to stay locked unless a pool is explicitly dissolved by five of its eight operators. Do not use a valuable vault asset or assume owner withdrawal. XMR is required only for Stage 2.
+Use valueless test collateral and capped ERG/RSN amounts. Expect sixteen pool stakes to stay locked unless a pool is explicitly dissolved by five of its eight operators. The run treats the remaining vault balance as sealed residue and does not exercise owner withdrawal. XMR is required only for Stage 2.
 
 ## 1. Local acceptance gate
 
@@ -20,7 +20,7 @@ export JAVA_HOME="$HOME/.local/opt/jdk-17.0.20.1+1"
 python3 scripts/monero_vectors.py --check
 ```
 
-Required contract checks include rejection of vault action codes 1, 5, 6, and 7, plus every Commit/settlement path. Deployment checks include real pool admission through the interpreter and AppKit prover.
+Required contract checks include rejection of vault action codes 1 and 5, owner-signed announcement/completion with negative withdrawal mutations, and every Commit/settlement path. Deployment checks include real pool admission through the interpreter and AppKit prover.
 
 ## 2. Prepare the public descriptor
 
@@ -105,7 +105,7 @@ After Pool A is FORMED:
    - Pool A as attestation pool;
    - enough ERG for one deal reserve while preserving the vault minimum.
 3. Confirm and reconstruct the vault. Require zero outstanding and no child deals.
-4. Record the test collateral and ERG expected to remain sealed. Do not invoke vault action codes 1, 5, 6, or 7.
+4. Record the test collateral and ERG expected to remain sealed during this run. Broadcast only vault Commit and final settlement actions.
 
 ## 6. Stage 1 — direct settlement with synthetic Monero evidence
 
@@ -151,7 +151,7 @@ Repeat Deal 0 with real capped source and destination payments, real `check_tx_p
 4. After the service deadline, broadcast UserPayout with dispute consumption.
 5. Verify exact source, destination, attestation, UI, and backup outputs and the destination tracker refund.
 
-At nominal two-minute blocks, allow four hours for the source opening window, six hours for destination NOT_PAID, and twelve hours for source NOT_PAID. No seven-day withdrawal wait is needed.
+At nominal two-minute blocks, allow four hours for the source opening window, six hours for destination NOT_PAID, and twelve hours for source NOT_PAID. No seven-day withdrawal wait is needed. Delayed owner withdrawal is tested separately, including the abandonment case where any deals left open become permanently stranded.
 
 ## 8. Optional pool dissolution
 
@@ -189,6 +189,6 @@ Stop before the next broadcast on any of these:
 - unexpected transaction id, recipient, output value, token amount, or cost;
 - missing valid quorum, invalid Monero proof, or insufficient confirmations;
 - node/indexer disagreement or an evidence-affecting reorg;
-- accidental use of vault action codes 1, 5, 6, or 7.
+- accidental use of vault actions other than Commit and final settlement.
 
 Do not blindly rebroadcast after a timeout. Check the node for the original transaction first.

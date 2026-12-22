@@ -172,7 +172,12 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         } else if (transaction.inputs.any { disputes.containsKey(it.id) }) {
             recognized = applyDisputeTransition(transaction)
         } else if (transaction.inputs.any { input -> vaults.values.any { it.box.id == input.id } }) {
-            recognized = applyCommit(transaction)
+            recognized = when (transaction.context[0]?.get(0)?.firstOrNull()?.toInt()?.and(0xff)?.div(10)) {
+                0 -> applyCommit(transaction)
+                6 -> applyWithdrawalAnnouncement(transaction)
+                7 -> applyWithdrawalCompletion(transaction)
+                else -> false
+            }
         }
 
         if (!recognized) spent.forEach { remove(it) }
@@ -214,6 +219,29 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         return true
     }
 
+    private fun applyWithdrawalAnnouncement(tx: ChainTransaction): Boolean = runCatching {
+        val input = tx.inputs.firstOrNull() ?: return false
+        val vault = vaults[input.token(0).id]?.takeIf { it.box.id == input.id } ?: return false
+        if (input.long(7) != 0L) return false
+        val selector = tx.context[0]?.get(0)?.firstOrNull()?.toInt()?.and(0xff) ?: return false
+        val output = tx.outputs.getOrNull(selector % 10) ?: return false
+        if (output.scriptHash != input.scriptHash || output.value != input.value || output.tokens != input.tokens ||
+            output.long(7) < tx.height.toLong() || !registerValuesEqual(output.registers - 7, input.registers - 7)
+        ) return false
+        vault.box = output
+        true
+    }.getOrDefault(false)
+
+    private fun applyWithdrawalCompletion(tx: ChainTransaction): Boolean = runCatching {
+        val input = tx.inputs.firstOrNull() ?: return false
+        val vaultId = input.token(0).id
+        val vault = vaults[vaultId]?.takeIf { it.box.id == input.id } ?: return false
+        val announcedHeight = input.long(7)
+        if (announcedHeight <= 0L || tx.height.toLong() - announcedHeight <= RosenContractTiming.WITHDRAWAL_DELAY) return false
+        vaults.remove(vaultId)
+        true
+    }.getOrDefault(false)
+
     private fun applyCommit(tx: ChainTransaction): Boolean {
         val input = tx.inputs.firstOrNull { input -> vaults.values.any { it.box.id == input.id } } ?: return false
         val vault = vaults.values.first { it.box.id == input.id }
@@ -235,6 +263,8 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         val signatures = tx.signatureLists[0]?.get(4) ?: return false
         if (!validQuorum(indices, signatures, attestation.byteLists(4), RosenProtocol.preDealMessage(attestationId.hexToBytes(), terms.dealId))) return false
         if (input.longs(8)[1] != 0L || terms.payoutAmount >= input.token(1).amount || input.token(2).amount <= 1) return false
+        val announcedHeight = input.long(7)
+        if (announcedHeight != 0L && tx.height.toLong() > announcedHeight + manifest.timing.withdrawalCommitGrace) return false
         val vaultOut = tx.outputs.firstOrNull { it.token(0).id == input.token(0).id } ?: return false
         val dealOut = tx.outputs.firstOrNull { it.scriptHash == manifest.dealScriptHash && it.bytes(4).contentEquals(terms.dealId) } ?: return false
         val dealErg = manifest.dealMinNanoErg + terms.maxDisputeNanoErg + manifest.settlementReserve

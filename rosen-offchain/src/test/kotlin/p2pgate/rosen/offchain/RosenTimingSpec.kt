@@ -85,6 +85,36 @@ class RosenTimingSpec {
     }
 
     @Test
+    fun `withdrawal commit grace is enforced by contract factory and indexer`() {
+        val env = RosenFactoryContractSpec().FactoryEnvironment(RosenTiming.FIVE_BLOCK_CANARY)
+        val vaultId = env.vaultIdBytes().toHex()
+        val announcement = RosenTransactionFactory.announceWithdrawal(env.indexer, vaultId, "graceAnnounce", 1000)
+        assertTrue(env.verifyAction(env.vaultTree(), 0, announcement, byteVars = setOf(0), secrets = listOf(env.ownerSecret())))
+        assertTrue(env.indexer.apply(announcement))
+
+        val terms = RosenDealTerms(
+            env.vaultIdBytes(), 1, 1, ByteArray(32) { 21 }, ByteArray(32) { 1 }, ByteArray(32) { 2 }, env.backupRecipientHash(),
+            100_000, 2, ByteArray(32) { 22 }, ByteArray(32) { 3 }, 95_000, 100,
+            env.sourcePoolIdBytes(), env.destinationPoolIdBytes(), 100_000, 2_000_000,
+        )
+        val quorum = env.quorum(RosenProtocol.preDealMessage(env.attestationPoolIdBytes(), terms.dealId))
+        val signature = RosenSchnorr.sign(env.ownerBigInteger(), RosenProtocol.serviceMessage(terms.encode()))
+        val (tree, proof) = env.commitTreeUpdate(terms)
+        val last = RosenTransactionFactory.commit(env.indexer, terms, signature, quorum, tree, proof, "lastGraceCommit", 1005)
+        assertTrue(env.verifyAction(env.vaultTree(), 0, last, byteVars = setOf(0, 7)))
+        val late = last.copy(id = "lateGraceCommit", height = 1006)
+        assertFalse(env.verifyAction(env.vaultTree(), 0, late, byteVars = setOf(0, 7)))
+        assertFailsWith<IllegalArgumentException> {
+            RosenTransactionFactory.commit(env.indexer, terms, signature, quorum, tree, proof, "rejectedGraceCommit", 1006)
+        }
+
+        val snapshot = env.indexer.snapshot()
+        assertTrue(env.indexer.apply(last))
+        env.indexer.restore(snapshot)
+        assertFalse(env.indexer.apply(late))
+    }
+
+    @Test
     fun `direct report age and service deadline are enforced`() {
         val env = RosenFactoryContractSpec().FactoryEnvironment(RosenTiming.FIVE_BLOCK_CANARY)
         val deal = env.deal(status = 0)

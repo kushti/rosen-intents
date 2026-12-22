@@ -62,6 +62,26 @@ class RosenAppkitRoundTripSpec {
     }
 
     @Test
+    fun `withdrawal context and token burning survive AppKit round trips`() {
+        val env = RosenFactoryContractSpec().FactoryEnvironment()
+        val vaultId = env.vaultIdBytes().toHex()
+        val deal = env.deal(status = 0)
+        env.indexer.deals[deal.id] = TrackedDeal(deal)
+        val announcement = RosenTransactionFactory.announceWithdrawal(env.indexer, vaultId, "appkitAnnounce", 1000)
+        assertRoundTrip(env, announcement, mapOf(0 to RosenContextTypes(byteVariables = setOf(0))))
+        assertTrue(env.indexer.apply(announcement))
+
+        val refund = RosenTransactionFactory.noDealMerge(env.indexer, deal, env.feeInput(), "appkitWithdrawRefund", 1161)
+        assertTrue(env.indexer.apply(refund))
+        val vault = env.indexer.vaults.getValue(vaultId).box
+        val burnAll = RosenBox("appkitWithdraw:0", env.ownerTreeHash(), vault.value, 6041, emptyList(), emptyMap())
+        val completion = RosenTransactionFactory.completeWithdrawal(env.indexer, vaultId, listOf(burnAll), "appkitWithdraw", 6041)
+        assertRoundTrip(env, completion, mapOf(0 to RosenContextTypes(byteVariables = setOf(0))))
+        assertTrue(completion.outputs[0].tokens.isEmpty())
+        assertEquals(3, completion.inputs[0].tokens.size)
+    }
+
+    @Test
     fun `dispute votes finalization and consume forms preserve every context extension`() {
         val env = RosenFactoryContractSpec().FactoryEnvironment()
         val deal = env.deal(status = 0)

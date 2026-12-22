@@ -1,7 +1,6 @@
 // This box: Rosen deal core. It authenticates the action and preserves its box;
 // the action contract validates the specific transition.
-// The vault's TopUp, Freeze, AnnounceWithdrawal, and CompleteWithdrawal actions
-// remain incomplete. Do not deploy.
+// The vault's TopUp and Freeze actions remain incomplete. Do not deploy them.
 //
 // TOKENS
 //   tokens(0): deal token issued from vault tokens(2), amount 1.

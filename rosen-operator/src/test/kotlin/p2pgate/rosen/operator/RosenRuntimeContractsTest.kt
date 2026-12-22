@@ -124,7 +124,7 @@ class RosenRuntimeContractsTest {
         )
         RosenRuntimeContracts(manifest, "mainnet")
         assertEquals("701a180ebdb121451b9cbf7f35e77c520b7b4e89a3efdf9a60654db2ab92c301", manifest.poolScriptHash)
-        assertEquals("4b8aa643c05afb441a71a3f29ad820733f8e00c29c25b562b32de00255e2a2f7", manifest.vaultScriptHash)
+        assertEquals("ff486e021cba8299750d4deacf925828b72e78aaa730deaff0a2ea4e07a0350f", manifest.vaultScriptHash)
         assertEquals("c0756a1ea558b0cf70ad6c3a2cf91d248dacc9ae640b19468e710f1a81ba9bd0", manifest.dealScriptHash)
         assertEquals("c0da0a70917d698af7d7eaef7ee59ad806c90118c7465fe7fa5ba854149053c3", manifest.disputeScriptHash)
         assertEquals("013b4270360333daa529fbf8d740c7b5327793c6a33c9f8734daebc10ad3470d", manifest.permitScriptHash)

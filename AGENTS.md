@@ -60,7 +60,8 @@ Focused tests are useful during development, but a final change requires the ful
 - ServiceMerge requires four distinct fee-output indices. UserPayout requires five distinct fee-output indices, including when recipients or pool roles are shared.
 - Vault, deal, pool, permit, and dispute cores intentionally share some recreated outputs with their action contracts. These shared checks are part of the design and must remain consistent.
 - Fee/change inputs are not protocol-authenticated. Their requested output values and protocol state transitions provide the constraints instead.
-- Vault action codes 1, 5, 6, and 7 are disabled and must continue rejecting arbitrary drains.
+- Vault action codes 1 and 5 are disabled and must continue rejecting arbitrary drains.
+- AnnounceWithdrawal requires an unannounced vault, an otherwise identical recreation with new `R7 >= HEIGHT`, and the owner's `proveDlog(R4)`. CompleteWithdrawal requires only `HEIGHT > R7 + 5040` and the same owner proof; its outputs are owner-selected. Withdrawing with open deals permanently strands their boxes and reserved collateral because settlement requires the vault input.
 - Pool formation is irreversible and uses eight operators with a five-signature quorum. Voting period is 180 blocks.
 - Pool tracker actions are AdmitOperator (0), CreateDispute (1), CloseDispute (2), and DissolvePool (3); the retired TopUp action code (4) must remain rejected.
 - DissolvePool requires exactly 11 inputs: tracker, non-permit fee input, dissolve action, and all eight current permits in index order. Five sorted distinct operator signatures must cover `RPD1 || poolNftId || trackerBoxId`. It returns exact permit ERG/RSN stakes to registered owner P2PK outputs, returns tracker ERG to R7, spends the dissolve action without requiring recreation, and forbids pool/operator/dispute tokens in every output.

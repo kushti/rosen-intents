@@ -10,7 +10,8 @@ Verified locally:
 - PostgreSQL reservations, watch/trace persistence, concurrent reservation battles, and restart recovery;
 - Monero inclusion-reorg rejection and dependent-settlement blocking;
 - AppKit JSON/sigma-byte round trips and real prover signatures;
-- disabled vault actions 1, 5, 6, and 7 rejecting arbitrary draining;
+- disabled vault actions 1 and 5 rejecting arbitrary draining;
+- owner-signed withdrawal announcement and delayed completion, including open-deal abandonment, negative mutations, and snapshot recovery;
 - pool/vault genesis schemas and pool admission through the real interpreter and AppKit prover;
 - descriptor validation and cost reports for 38, 48, 52, and 57 transactions.
 
@@ -77,7 +78,7 @@ Acceptance criteria:
 
 Stage 1 proves mainnet deployment, real operator signatures, contract acceptance, recipients, token transitions, and recovery. It does not prove a real Monero transfer, wallet proof, live confirmation, or cross-chain economic correctness.
 
-Stop immediately on version/descriptor mismatch, unexpected cost/output, missing quorum, node/indexer disagreement, evidence-affecting reorg, or use of vault action codes 1, 5, 6, or 7.
+Stop immediately on version/descriptor mismatch, unexpected cost/output, missing quorum, node/indexer disagreement, evidence-affecting reorg, or use of vault action codes other than Commit and final settlement.
 
 ## Phase 3 — real Monero payment and dispute matrix
 
@@ -150,8 +151,9 @@ Review and publish a redacted evidence bundle containing:
 
 Remaining boundaries for this canary:
 
-- vault action codes 1, 5, 6, and 7 remain disabled;
-- sealed vault residue and irreversibly locked pool stakes are accepted test costs;
+- vault action codes 1 and 5 remain disabled;
+- withdrawal actions 6 and 7 are interpreter/AppKit-tested but excluded from the live canary;
+- sealed vault residue for this run and irreversibly locked pool stakes are accepted test costs;
 - dispute burn remains interpreter-only because its delay is approximately three years;
 - mainnet reorg behavior is monitored rather than intentionally induced;
 - valuable production collateral and production deployment approval are outside this test.

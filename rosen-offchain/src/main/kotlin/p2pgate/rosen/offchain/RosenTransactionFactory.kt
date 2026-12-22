@@ -6,6 +6,51 @@ import p2pgate.dealprotocol.Blake2b256
 import p2pgate.rosen.offchain.nostr.QuorumStamp
 
 object RosenTransactionFactory {
+    fun announceWithdrawal(
+        indexer: RosenIndexer,
+        vaultId: String,
+        transactionId: String,
+        height: Int,
+        traceSink: TraceSink = NoOpTraceSink,
+        traceActor: String = "vault-service",
+    ): ChainTransaction {
+        val vault = indexer.vaults[vaultId]?.box ?: error("untracked vault")
+        require(vault.long(7) == 0L) { "withdrawal is already announced" }
+        val vaultOut = vault.copy(
+            id = "$transactionId:0", creationHeight = height,
+            registers = vault.registers + (7 to LongValue(height.toLong())),
+        )
+        val transaction = ChainTransaction(
+            transactionId, height, listOf(vault), emptyList(), listOf(vaultOut),
+            context = mapOf(0 to mapOf(0 to byteArrayOf(60))),
+        )
+        recordChainTransaction(traceSink, transaction, indexer.manifest.deploymentId, traceActor, vaultId.hexToBytes())
+        return transaction
+    }
+
+    fun completeWithdrawal(
+        indexer: RosenIndexer,
+        vaultId: String,
+        outputs: List<RosenBox>,
+        transactionId: String,
+        height: Int,
+        additionalInputs: List<RosenBox> = emptyList(),
+        traceSink: TraceSink = NoOpTraceSink,
+        traceActor: String = "vault-service",
+    ): ChainTransaction {
+        val vault = indexer.vaults[vaultId]?.box ?: error("untracked vault")
+        val announcedHeight = vault.long(7)
+        require(outputs.isNotEmpty()) { "withdrawal requires at least one output" }
+        require(announcedHeight > 0L) { "withdrawal is not announced" }
+        require(height.toLong() - announcedHeight > RosenContractTiming.WITHDRAWAL_DELAY) { "withdrawal delay has not elapsed" }
+        val transaction = ChainTransaction(
+            transactionId, height, listOf(vault) + additionalInputs, emptyList(), outputs,
+            context = mapOf(0 to mapOf(0 to byteArrayOf(70))),
+        )
+        recordChainTransaction(traceSink, transaction, indexer.manifest.deploymentId, traceActor, vaultId.hexToBytes())
+        return transaction
+    }
+
     fun commit(
         indexer: RosenIndexer,
         terms: RosenDealTerms,
@@ -19,6 +64,11 @@ object RosenTransactionFactory {
         traceActor: String = "vault-service",
     ): ChainTransaction {
         val vault = indexer.vaults[terms.vaultId.toHex()]?.box ?: error("untracked vault")
+        val announcedHeight = vault.long(7)
+        require(vault.longs(8)[1] == 0L) { "vault is frozen" }
+        require(announcedHeight == 0L || height.toLong() <= announcedHeight + indexer.manifest.timing.withdrawalCommitGrace) {
+            "withdrawal commit grace has elapsed"
+        }
         val encoded = terms.encode()
         val dealErg = indexer.manifest.dealMinNanoErg + terms.maxDisputeNanoErg + indexer.manifest.settlementReserve
         val vaultOut = vault.copy(

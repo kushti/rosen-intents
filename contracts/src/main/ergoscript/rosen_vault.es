@@ -1,6 +1,6 @@
 // This box: Rosen collateral vault.
-// TopUp, Freeze, AnnounceWithdrawal, and CompleteWithdrawal are disabled in
-// this version. Only Commit and final settlement actions may spend the vault.
+// TopUp and Freeze are disabled in this version. Commit, final settlement,
+// AnnounceWithdrawal, and CompleteWithdrawal may spend the vault.
 //
 // TOKENS
 //   tokens(0): vault NFT, identifies the vault and its deals.
@@ -55,13 +55,16 @@
 //   Intended to set R8 frozen using equivocation evidence. Currently only var 0
 //   is checked; no evidence inputs, data-inputs, outputs, tokens, or registers
 //   are validated.
-// ANNOUNCE WITHDRAWAL (code 6; disabled for now)
-//   Intended to set R7 under owner signature. Currently only var 0 is checked;
-//   no inputs, data-inputs, outputs, tokens, or registers are validated.
-// COMPLETE WITHDRAWAL (code 7; disabled for now)
-//   Intended to drain an empty vault after the R7 delay. Currently only var 0
-//   is checked; no inputs, data-inputs, outputs, tokens, or registers are
-//   validated.
+// ANNOUNCE WITHDRAWAL (code 6)
+//   Inputs: 0 vault.
+//   Data-inputs: none.
+//   Outputs: var 0 recreates the identical vault except R7 >= HEIGHT.
+//   Conditions: old R7=0 and proveDlog(R4). R7 cannot later be cleared or moved.
+// COMPLETE WITHDRAWAL (code 7)
+//   Inputs: 0 vault.
+//   Data-inputs: none.
+//   Outputs: owner-selected; the vault and all its tokens may be drained.
+//   Conditions: HEIGHT > R7+5040 and proveDlog(R4). Open deals are stranded.
 //
 // Compile-time UI settings: UI_FEE_BPS=5; UI_RECIPIENT_HASH is the 32-byte
 // blake2b256 hash of the UI recipient's propositionBytes.
@@ -270,9 +273,28 @@
   } else if (action == freeze) {
     sigmaProp(false)
   } else if (action == announceWithdrawal) {
-    sigmaProp(false)
+    // Announce withdrawal once under the vault owner key. Preserve every other
+    // value, token, and register; only the announcement height may change.
+    val announcedHeight = SELF.R7[Long].getOrElse(0L)
+    val vaultOut = OUTPUTS(actionIndex)
+    val vaultOutValid = vaultOut.propositionBytes == SELF.propositionBytes &&
+      vaultOut.value >= SELF.value &&
+      vaultOut.tokens == vaultTokens &&
+      vaultOut.R4[GroupElement].get == vaultOwnerKey &&
+      vaultOut.R5[AvlTree].get == SELF.R5[AvlTree].get &&
+      vaultOut.R6[Long].get == SELF.R6[Long].get &&
+      vaultOut.R7[Long].getOrElse(0L) >= HEIGHT &&
+      vaultOut.R8[Coll[Long]].get == vaultState &&
+      vaultOut.R9[Coll[Byte]].get == vaultAttestationPoolId
+    sigmaProp(announcedHeight == 0L && vaultOutValid) && proveDlog(vaultOwnerKey)
   } else if (action == completeWithdrawal) {
-    sigmaProp(false)
+    // Complete withdrawal after the delay under the vault owner key. Any open
+    // deals are abandoned and their boxes can no longer be settled.
+    val announcedHeight = SELF.R7[Long].getOrElse(0L)
+    sigmaProp(
+      announcedHeight > 0L &&
+      HEIGHT - announcedHeight > 5040L
+    ) && proveDlog(vaultOwnerKey)
   } else {
     // Reject unknown action codes.
     sigmaProp(false)

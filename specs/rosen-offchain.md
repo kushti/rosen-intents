@@ -130,6 +130,8 @@ Public events never contain clear Monero addresses, txids, proofs, view keys, pr
 7. A vault/relayer requests one `(eventDigest, reportKind, reportHeight)` payment payload. Operators independently verify and publish payment stamps. Collector sorts five matching stamps and submits the report within the contract report-age limit of 30 Ergo blocks.
 
 Protocol block delays are hardcoded in the contracts and mirrored by `RosenContractTiming`. Transaction construction, pool genesis, and indexers use those same constants. `manifest.timing` validates the fixed values and only parameterizes withdrawal commit grace; it cannot shorten protocol timeouts or the 180-block voting period.
+
+The vault owner may announce withdrawal once with action 6, recreating the vault with only `R7` changed. Commit remains available through the configured grace height. Action 7 allows an owner-signed withdrawal strictly after `R7 + 5040`; the indexer then retires the vault and restores it if an earlier snapshot is restored. Deals normally settle well before this delay. Withdrawing with open deals is an abandonment exit: their boxes and reserved collateral become permanently unspendable because settlement requires the vault input.
 8. If direct reporting fails, a relayer opens the existing dispute and operators vote using the same independently verified digest.
 
 Each attestation operator durably enforces `(vaultId, nonce) -> dealId`; each payment operator enforces `txid -> dealId`. Same-object retries are idempotent and conflicts are rejected. Confirmed Commit finalizes nonce reservations; signed request expiry releases abandoned reservations.

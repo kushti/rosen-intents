@@ -78,7 +78,7 @@ class RosenVaultSpec {
 
     @Test
     fun `disabled vault actions reject arbitrary draining`() {
-        for (action in listOf(1, 5, 6, 7)) {
+        for (action in listOf(1, 5)) {
             val fixture = RosenCommitFixture()
             val drain = SigmaBridge.candidate(
                 1L, fixture.vaultTree, 1000, SigmaBridge.emptyTokens(), SigmaBridge.emptyRegs(),
@@ -88,6 +88,48 @@ class RosenVaultSpec {
                 outputs = listOf(drain),
             ), "action $action drained the vault")
         }
+    }
+
+    @Test
+    fun `withdrawal announcement requires owner and exact vault preservation`() {
+        assertTrue(RosenWithdrawalFixture().verifyAnnouncement())
+        assertTrue(RosenWithdrawalFixture(flags = 1L, newAnnouncedHeight = 1001L).verifyAnnouncement())
+        assertFalse(RosenWithdrawalFixture().verifyAnnouncement(secrets = emptyList()))
+        assertFalse(RosenWithdrawalFixture().verifyAnnouncement(secrets = listOf(DLogProtocol.DLogProverInput(BigInteger.TWO))))
+        assertFalse(RosenWithdrawalFixture(announcedHeight = 900L).verifyAnnouncement())
+        assertFalse(RosenWithdrawalFixture(newAnnouncedHeight = 999L).verifyAnnouncement())
+
+        val fx = RosenWithdrawalFixture()
+        val original = fx.announcementOutput()
+        val wrongScript = SigmaBridge.candidate(
+            original.value(), fx.driver.p2pkTree, original.creationHeight(), original.additionalTokens(), original.additionalRegisters(),
+        )
+        val wrongValue = SigmaBridge.candidate(
+            original.value() - 1L, original.ergoTree(), original.creationHeight(), original.additionalTokens(), original.additionalRegisters(),
+        )
+        val wrongTokens = withTokenAmount(original, 1, 999_999L)
+        val wrongOwner = fx.announcementOutput(register = 4 to SigmaBridge.geConst(SigmaBridge.groupElement(SigmaBridge.ecp(fx.otherOwner))))
+        val wrongTree = fx.announcementOutput(register = 5 to SigmaBridge.avlConst(SigmaBridge.avlEmptyInsertOnly(40, 32).tree()))
+        val wrongNonce = fx.announcementOutput(register = 6 to SigmaBridge.longConst(0L))
+        val wrongState = fx.announcementOutput(register = 8 to longsConst(0L, 1L))
+        val wrongPool = fx.announcementOutput(register = 9 to SigmaBridge.bytesConst(ByteArray(32) { 9 }))
+        for (output in listOf(wrongScript, wrongValue, wrongTokens, wrongOwner, wrongTree, wrongNonce, wrongState, wrongPool)) {
+            assertFalse(fx.verifyAnnouncement(outputs = listOf(output)))
+        }
+    }
+
+    @Test
+    fun `complete withdrawal enforces announcement delay and owner`() {
+        assertTrue(RosenWithdrawalFixture(announcedHeight = 1000L).verifyCompletion())
+        assertTrue(RosenWithdrawalFixture(announcedHeight = 1000L, flags = 1L).verifyCompletion())
+        assertTrue(RosenWithdrawalFixture(announcedHeight = 1000L, outstanding = 100_000L, dealTokens = 1L).verifyCompletion())
+        assertFalse(RosenWithdrawalFixture(announcedHeight = 1000L).verifyCompletion(height = 6040))
+        assertFalse(RosenWithdrawalFixture().verifyCompletion())
+        assertFalse(RosenWithdrawalFixture(announcedHeight = Long.MAX_VALUE).verifyCompletion())
+        assertFalse(RosenWithdrawalFixture(announcedHeight = 1000L).verifyCompletion(secrets = emptyList()))
+        assertFalse(RosenWithdrawalFixture(announcedHeight = 1000L).verifyCompletion(
+            secrets = listOf(DLogProtocol.DLogProverInput(BigInteger.TWO)),
+        ))
     }
 
     @Test
@@ -586,6 +628,93 @@ private class RosenCommitFixture(
         writeLong(payout)
         writeLong(2_000_000L)
         return out.toByteArray()
+    }
+}
+
+private class RosenWithdrawalFixture(
+    announcedHeight: Long = 0L,
+    private val outstanding: Long = 0L,
+    private val dealTokens: Long = 10L,
+    private val flags: Long = 0L,
+    private val newAnnouncedHeight: Long = 1000L,
+) {
+    val driver = RosenContractFixture(activatedVersion = 3)
+    private val owner = DLogProtocol.DLogProverInput(BigInteger.ONE)
+    val otherOwner: DLogProtocol.DLogProverInput = DLogProtocol.DLogProverInput(BigInteger.TWO)
+    private val vaultId = ByteArray(32) { 1 }
+    private val collateralTokenId = ByteArray(32) { 5 }
+    private val dealTokenId = ByteArray(32) { 6 }
+    private val attestationPoolId = ByteArray(32) { 4 }
+    private val avl = SigmaBridge.avlEmptyInsertOnly().tree()
+    private val scriptHash = SigmaBridge.blake2b256(driver.p2pkTree.bytes())
+    private val vaultTree = ContractCompiler.compileResourceV6("rosen_vault.es", mapOf(
+        "DEAL_SCRIPT_HASH" to ConstValue.Bytes(scriptHash),
+        "DISPUTE_SCRIPT_HASH" to ConstValue.Bytes(scriptHash),
+        "TRACKER_SCRIPT_HASH" to ConstValue.Bytes(scriptHash),
+        "DEAL_MIN_NANOERG" to ConstValue.LongNum(1_000_000L),
+        "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(1_000_000L),
+        "SETTLEMENT_RESERVE" to ConstValue.LongNum(5_000_000L),
+        "VAULT_MIN_NANOERG" to ConstValue.LongNum(1_000_000L),
+        "FEE_OUTPUT_NANOERG" to ConstValue.LongNum(1_000_000L),
+        "MIN_PAYOUT_AMOUNT" to ConstValue.Raw("10000L"),
+        "WITHDRAWAL_COMMIT_GRACE" to ConstValue.LongNum(720L),
+        "UI_FEE_BPS" to ConstValue.LongNum(5L),
+        "UI_RECIPIENT_HASH" to ConstValue.Bytes(scriptHash),
+    ))
+    private val tokens = SigmaBridge.tokens(listOf(
+        t(vaultId, 1L), t(collateralTokenId, 1_000_000L), t(dealTokenId, dealTokens),
+    ))
+    private val vaultBox = SigmaBridge.box(
+        20_000_000L,
+        vaultTree,
+        tokens,
+        SigmaBridge.regs(listOf(
+            reg(4, SigmaBridge.geConst(SigmaBridge.groupElement(SigmaBridge.ecp(owner)))),
+            reg(5, SigmaBridge.avlConst(avl)),
+            reg(6, SigmaBridge.longConst(-1L)),
+            reg(7, SigmaBridge.longConst(announcedHeight)),
+            reg(8, longsConst(outstanding, flags)),
+            reg(9, SigmaBridge.bytesConst(attestationPoolId)),
+        )),
+        "ab".repeat(32), 0, 1000,
+    )
+
+    fun announcementOutput(
+        announcementHeight: Long = newAnnouncedHeight,
+        register: Pair<Int, EvaluatedValue<out SType>>? = null,
+    ): ErgoBoxCandidate {
+        val registers = mutableMapOf<Int, EvaluatedValue<out SType>>(
+            4 to SigmaBridge.geConst(SigmaBridge.groupElement(SigmaBridge.ecp(owner))),
+            5 to SigmaBridge.avlConst(avl),
+            6 to SigmaBridge.longConst(-1L),
+            7 to SigmaBridge.longConst(announcementHeight),
+            8 to longsConst(outstanding, flags),
+            9 to SigmaBridge.bytesConst(attestationPoolId),
+        )
+        if (register != null) registers[register.first] = register.second
+        return SigmaBridge.candidate(
+            20_000_000L, vaultTree, 1000, tokens,
+            SigmaBridge.regs(registers.map { reg(it.key, it.value) }),
+        )
+    }
+
+    fun verifyAnnouncement(
+        outputs: List<ErgoBoxCandidate> = listOf(announcementOutput()),
+        secrets: List<sigmastate.crypto.SigmaProtocolPrivateInput<*>> = listOf(owner),
+    ): Boolean = driver.verifySpend(
+        vaultTree, vaultBox, listOf(vaultBox), outputs = outputs, height = 1000,
+        vars = mapOf(0 to SigmaBridge.byteConst(60)), secrets = secrets,
+    )
+
+    fun verifyCompletion(
+        height: Int = 6041,
+        secrets: List<sigmastate.crypto.SigmaProtocolPrivateInput<*>> = listOf(owner),
+    ): Boolean {
+        val drain = SigmaBridge.candidate(1L, driver.p2pkTree, height, SigmaBridge.emptyTokens(), SigmaBridge.emptyRegs())
+        return driver.verifySpend(
+            vaultTree, vaultBox, listOf(vaultBox), outputs = listOf(drain), height = height,
+            vars = mapOf(0 to SigmaBridge.byteConst(70)), secrets = secrets,
+        )
     }
 }
 

@@ -115,6 +115,34 @@ class RosenIndexerTest {
     }
 
     @Test
+    fun `tracks withdrawal announcement completion and snapshot recovery`() {
+        val indexer = RosenIndexer(manifest)
+        indexer.apply(ChainTransaction("genesis", 1, listOf(funding()), emptyList(), listOf(poolGenesis())))
+        indexer.registerActionGenesis(actionBox("admit", "admitScript", "admit0"), "admit")
+        repeat(8) { index -> indexer.apply(admitTransaction(indexer, index)) }
+
+        assertTrue(indexer.apply(ChainTransaction("vaultGenesis", 21, listOf(funding()), emptyList(), listOf(vaultGenesis()))))
+        val genesisSnapshot = indexer.snapshot()
+
+        val announcement = RosenTransactionFactory.announceWithdrawal(indexer, vaultId, "announce", 30)
+        val malformed = announcement.copy(outputs = listOf(announcement.outputs[0].copy(value = announcement.outputs[0].value - 1)))
+        assertFalse(indexer.apply(malformed))
+        assertNull(indexer.vaults[vaultId])
+        indexer.restore(genesisSnapshot)
+        assertTrue(indexer.apply(announcement))
+        assertEquals(30L, indexer.vaults.getValue(vaultId).box.long(7))
+
+        val announcedSnapshot = indexer.snapshot()
+        val vault = indexer.vaults.getValue(vaultId).box
+        val recipient = RosenBox("withdraw:0", "other", vault.value, 5071, vault.tokens, emptyMap())
+        val completion = RosenTransactionFactory.completeWithdrawal(indexer, vaultId, listOf(recipient), "withdraw", 5071)
+        assertTrue(indexer.apply(completion))
+        assertNull(indexer.vaults[vaultId])
+        indexer.restore(announcedSnapshot)
+        assertEquals(vault, indexer.vaults.getValue(vaultId).box)
+    }
+
+    @Test
     fun `rejects directly formed pool and ends unrecognized vault lineage`() {
         val malformed = poolGenesis().copy(registers = poolGenesis().registers + (6 to LongsValue(listOf(8, 5, 180, 50_000, 500_000_000))))
         val indexer = RosenIndexer(manifest)

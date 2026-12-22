@@ -134,9 +134,9 @@ with no more action the box is going to a user. If swap service's payment in rec
 
 After vault withdrawal announced, topping up is not possible, and new obligations can be committed for one day after the announcement height. During this period, 
 anyone holding a valid pool-stamped deal message can register the deal from the current vault state without further service authorization, 
-using the normal nonce, tree, deal-token and quota rules. Withdrawal by vault can be completed only after the one-week delay and when 
-all the deal tokens are back in the vault box and outstanding amount in the vault box is zero, so all the disputes are 
-finished in much less time than one week.
+using the normal nonce, tree, deal-token and quota rules. Withdrawal by vault can be completed after the one-week delay
+under the owner key. Deals and disputes are normally finished in much less time than one week; withdrawing with open deals
+abandons them and leaves their boxes and reserved collateral permanently unspendable.
 
 ## Rosen Oracle Pools
 

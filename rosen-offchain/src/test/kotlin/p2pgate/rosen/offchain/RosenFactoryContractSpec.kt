@@ -3,6 +3,7 @@ package p2pgate.rosen.offchain
 import java.math.BigInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import p2pgate.contracts.ConstValue
@@ -108,6 +109,63 @@ class RosenFactoryContractSpec {
         assertTrue(env.verifyAction(env.payoutTree(), 2, payout, byteVars = setOf(0, 1, 2, 3, 4, 5, 6)))
         assertTrue(env.verifyAction(env.disputeTree(), 4, payout, byteVars = setOf(0, 1)))
         assertTrue(env.verifyAction(env.poolTree(), 3, payout, byteVars = setOf(0, 1)))
+    }
+
+    @Test
+    fun `factory withdrawal announcement settlement and completion pass contracts and indexer`() {
+        val env = FactoryEnvironment()
+        val deal = env.deal(status = 0)
+        env.indexer.deals[deal.id] = TrackedDeal(deal)
+        val vaultId = env.vaultIdBytes().toHex()
+        val announcement = RosenTransactionFactory.announceWithdrawal(env.indexer, vaultId, "announce", 1000)
+        assertTrue(env.verifyAction(env.vaultTree(), 0, announcement, byteVars = setOf(0), secrets = listOf(env.ownerSecret())))
+        assertTrue(env.indexer.apply(announcement))
+        assertEquals(1000L, env.indexer.vaults.getValue(vaultId).box.long(7))
+
+        val refund = RosenTransactionFactory.noDealMerge(env.indexer, deal, env.feeInput(), "withdrawRefund", 1161)
+        assertTrue(env.verifyAction(env.noDealTree(), 2, refund, byteVars = setOf(0, 1)))
+        assertTrue(env.verifyAction(env.vaultTree(), 0, refund, byteVars = setOf(0, 1)))
+        assertTrue(env.indexer.apply(refund))
+        val settled = env.indexer.vaults.getValue(vaultId).box
+        assertEquals(1000L, settled.long(7))
+        assertEquals(0L, settled.longs(8)[0])
+        assertEquals(100L, settled.token(2).amount)
+
+        assertFailsWith<IllegalArgumentException> {
+            RosenTransactionFactory.completeWithdrawal(env.indexer, vaultId, listOf(env.feeInput()), "earlyWithdraw", 6040)
+        }
+        val recipient = RosenBox("withdraw:0", env.ownerTreeHash(), settled.value, 6041, settled.tokens, emptyMap())
+        val completion = RosenTransactionFactory.completeWithdrawal(env.indexer, vaultId, listOf(recipient), "withdraw", 6041)
+        assertTrue(env.verifyAction(env.vaultTree(), 0, completion, byteVars = setOf(0), secrets = listOf(env.ownerSecret())))
+        val snapshot = env.indexer.snapshot()
+        assertTrue(env.indexer.apply(completion))
+        assertFalse(vaultId in env.indexer.vaults)
+        assertFalse(env.indexer.apply(completion))
+        env.indexer.restore(snapshot)
+        assertEquals(settled, env.indexer.vaults.getValue(vaultId).box)
+    }
+
+    @Test
+    fun `factory withdrawal abandons an open deal after the delay`() {
+        val env = FactoryEnvironment()
+        val deal = env.deal(status = 0)
+        env.indexer.deals[deal.id] = TrackedDeal(deal)
+        val vaultId = env.vaultIdBytes().toHex()
+        val announcement = RosenTransactionFactory.announceWithdrawal(env.indexer, vaultId, "abandonAnnounce", 1000)
+        assertTrue(env.indexer.apply(announcement))
+        val vault = env.indexer.vaults.getValue(vaultId).box
+        assertTrue(vault.longs(8)[0] > 0L)
+        assertTrue(vault.token(2).amount < 100L)
+
+        val recipient = RosenBox("abandon:0", env.ownerTreeHash(), vault.value, 6041, vault.tokens, emptyMap())
+        val completion = RosenTransactionFactory.completeWithdrawal(env.indexer, vaultId, listOf(recipient), "abandon", 6041)
+        assertTrue(env.verifyAction(env.vaultTree(), 0, completion, byteVars = setOf(0), secrets = listOf(env.ownerSecret())))
+        assertTrue(env.indexer.apply(completion))
+        assertFalse(vaultId in env.indexer.vaults)
+        assertTrue(deal.id in env.indexer.deals)
+        assertFailsWith<IllegalStateException> {
+            RosenTransactionFactory.noDealMerge(env.indexer, deal, env.feeInput(), "strandedMerge", 6042)
+        }
     }
 
     @Test
@@ -469,6 +527,7 @@ class RosenFactoryContractSpec {
         fun sourceTree(): ErgoTree = sourceTree
         fun noDealTree(): ErgoTree = noDealTree
         fun payoutTree(): ErgoTree = payoutTree
+        fun vaultTree(): ErgoTree = vaultTree
         fun disputeTree(): ErgoTree = disputeTree
         fun poolTree(): ErgoTree = poolTree
         fun permitTree(): ErgoTree = permitTree
@@ -483,6 +542,7 @@ class RosenFactoryContractSpec {
             mapOf(RosenSchnorr.publicKey(owner).toHex() to SigmaBridge.groupElement(SigmaBridge.ecp(dlog(owner)))),
         )
         fun operatorSecret(index: Int): SigmaProtocolPrivateInput<*> = dlog(operators[index])
+        fun ownerSecret(): SigmaProtocolPrivateInput<*> = dlog(owner)
         fun operatorBigInteger(index: Int): BigInteger = operators[index]
         fun ownerBigInteger(): BigInteger = owner
         fun vaultIdBytes(): ByteArray = vaultId

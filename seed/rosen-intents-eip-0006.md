@@ -1,6 +1,6 @@
 # Rosen Intents — EIP-0006 On-chain Contract Specification (v1)
 
-**Status:** draft; Commit, all deal actions, and the pool/permit/dispute actions are compiled and prover/interpreter tested. Vault TopUp, Freeze, AnnounceWithdrawal, and CompleteWithdrawal remain sketches; full protocol cost review is pending.
+**Status:** draft; Commit, all deal actions, the pool/permit/dispute actions, and vault withdrawal announcement/completion are compiled and prover/interpreter tested. Vault TopUp and Freeze remain sketches; full protocol cost review is pending.
 **Companion to:** `seed/rosen-intents-draft-2.md`.
 **Format:** [EIP-0006](https://github.com/ergoplatform/eips/blob/master/eip-0006.md).
 
@@ -207,9 +207,9 @@ States are `OPERATING` (not frozen, R7=0), `WITHDRAWAL_GRACE` (R7>0, `HEIGHT<=R7
 [*] --CreateVault--> OPERATING
 OPERATING --AnnounceWithdrawal announce--> WITHDRAWAL_GRACE
 WITHDRAWAL_GRACE --grace expires--> WITHDRAWAL_WAIT
-WITHDRAWAL_WAIT --CompleteWithdrawal delay + empty + owner signature--> WITHDRAWN
+WITHDRAWAL_WAIT --CompleteWithdrawal delay + owner signature--> WITHDRAWN
 OPERATING / WITHDRAWAL_GRACE / WITHDRAWAL_WAIT --Freeze--> FROZEN
-FROZEN --CompleteWithdrawal announced + delay + empty--> WITHDRAWN
+FROZEN --CompleteWithdrawal announced + delay + owner signature--> WITHDRAWN
 
 Self transitions:
   OPERATING:         Commit, TopUp, NoDealMerge/ServiceMerge/UserPayout
@@ -220,7 +220,7 @@ Self transitions:
 
 ### 4.4 Actions
 
-The current mainnet canary disables TopUp, Freeze, AnnounceWithdrawal, and CompleteWithdrawal with `sigmaProp(false)`; only Commit and final settlement actions are enabled. The action descriptions below specify the target protocol, not behavior enabled by the canary script.
+The current deployment disables TopUp and Freeze with `sigmaProp(false)`. AnnounceWithdrawal and CompleteWithdrawal are implemented as specified below; the live canary excludes their broadcast but tests them through the interpreter and AppKit.
 
 **Commit — OPERATING/WITHDRAWAL_GRACE → same.**
 Off-chain prerequisites: the current vault and selected source, destination, and attestation pools are tracked. These prerequisites are not replaced by the local on-chain checks.
@@ -253,7 +253,7 @@ Conditions: old R7=0, new R7>=HEIGHT, and `proveDlog(R4)`. R7 cannot later be cl
 
 **CompleteWithdrawal — announced state → WITHDRAWN.**
 Data-inputs: none. Inputs: vault. Outputs: owner-selected.
-Conditions: `HEIGHT > R7+WITHDRAWAL_DELAY`, outstanding=0, all `MAX_DEALS` deal tokens are present, and `proveDlog(R4)`. The vault and its tokens may be drained.
+Conditions: `HEIGHT > R7+WITHDRAWAL_DELAY` and `proveDlog(R4)`. The vault and its tokens may be drained even with outstanding obligations or missing deal tokens. Any deals left open are abandoned: their boxes and reserved collateral become permanently unspendable because every settlement action requires the vault at `INPUTS(0)`. Under timely pool operation, deals are expected to resolve well before the withdrawal delay.
 
 ## 5. Deal
 
@@ -516,7 +516,7 @@ Direct payment reports use tracker data-inputs. Dispute reports are spending inp
 - **Payouts:** recipient hashes, fee outputs, compile-time UI configuration, collateral amounts, and settlement ERG are consensus-checked. No-deal resolution pays no fees.
 - **Reports:** five distinct operator keys are required for direct attestations or matching votes. Source `reportHeight`, not the later application height, determines the service deadline.
 - **Disputes:** one source and one destination dispute are allowed per deal. Each permit writes one slot; a final `PAID` names one quorum digest, while `NOT_PAID` proves no quorum.
-- **Lifecycle:** frozen vaults accept no new commitments; existing deals still settle. Withdrawal requires its delay, zero outstanding, and all deal tokens. Admission and pool membership are immutable at 8 after formation; only a 5-of-8 DissolvePool action ends the pool and unlocks permit stakes.
+- **Lifecycle:** frozen vaults accept no new commitments; existing deals still settle. Withdrawal requires its delay and owner authorization. Withdrawing with open deals permanently strands those deals and their reserved collateral. Admission and pool membership are immutable at 8 after formation; only a 5-of-8 DissolvePool action ends the pool and unlocks permit stakes.
 - **Report lifecycle:** a dispute is consumed atomically by its deal action, returning its token and ERG to the tracker. It cannot be deleted independently while a deal needs it; abandoned disputes remain until the three-year burn path. Positive collateral and deal-token entries are preserved in every non-terminal vault.
 - **Off-chain trust:** conforming software discovers and uses only tracked deployments, pools, vaults, permits, and deals. Tracking proves protocol conformance, not operator honesty, independence, reputation, or liveness. Pools validate foreign inclusion, confirmations, event uniqueness, payment deadlines, reorgs, and any taint policy. Height durations use nominal two-minute blocks.
 
