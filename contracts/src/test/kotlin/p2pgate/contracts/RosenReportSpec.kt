@@ -36,10 +36,11 @@ class RosenReportSpec {
             5 to reportBytes(env.sourceSignatures(990L)),
             6 to SigmaBridge.byteConst(0),
         ))
-        assertTrue(env.verifyDeal(deal, listOf(deal, deal, action), dataInputs, outputs, mapOf(0 to SigmaBridge.byteConst(0))))
+        assertTrue(env.verifyDeal(deal, listOf(deal, deal, action), dataInputs, outputs, mapOf(0 to SigmaBridge.byteConst(1))))
         assertTrue(env.verifyAction(0, listOf(deal, deal, action), dataInputs, outputs, good))
         val bad = good + (5 to reportBytes(env.sourceSignatures(990L, wrong = true)))
         assertFalse(env.verifyAction(0, listOf(deal, deal, action), dataInputs, outputs, bad))
+        env.verifyActionAuthenticationMutations(0, inputs = listOf(deal, deal, action), dataInputs, outputs, good)
     }
 
     @Test
@@ -73,17 +74,17 @@ class RosenReportSpec {
         val tracker = env.pool.tracker()
         val dispute = env.sourceDispute(deal, result = 1L)
         val inputs = listOf(deal, deal, action, tracker, dispute)
-        val outputs = listOf(env.dealOutSourceReport(deal, 990L), env.trackerOut(tracker, disputeTokens = 101L), env.actionOut(0))
+        val outputs = listOf(env.dealOutSourceReport(deal, 990L), env.actionOut(0), env.trackerOut(tracker, disputeTokens = 101L))
         val dataInputs = emptyList<ErgoBox>()
-        val actionVars = env.actionVars(0, outputs.size - 1, mapOf(
+        val actionVars = env.actionVars(0, 1, mapOf(
             1 to SigmaBridge.byteConst(1),
             2 to SigmaBridge.bytesConst(env.eventDigest),
             3 to SigmaBridge.longConst(990L),
             6 to SigmaBridge.byteConst(0),
         ))
         val poolVars = mapOf(0 to SigmaBridge.byteConst(21))
-        val disputeVars = mapOf(0 to SigmaBridge.byteConst(30), 1 to SigmaBridge.byteConst(1))
-        assertTrue(env.verifyDeal(deal, inputs, dataInputs, outputs, mapOf(0 to SigmaBridge.byteConst(0))))
+        val disputeVars = mapOf(0 to SigmaBridge.byteConst(30), 1 to SigmaBridge.byteConst(2))
+        assertTrue(env.verifyDeal(deal, inputs, dataInputs, outputs, mapOf(0 to SigmaBridge.byteConst(1))))
         assertTrue(env.verifyAction(0, inputs, dataInputs, outputs, actionVars))
         assertTrue(env.pool.verifyPool(tracker, inputs, outputs, poolVars))
         assertTrue(env.pool.verifyDispute(dispute, inputs, outputs, disputeVars))
@@ -93,7 +94,7 @@ class RosenReportSpec {
         assertFalse(env.pool.verifyDispute(wrong, listOf(deal, deal, action, tracker, wrong), outputs, disputeVars))
 
         val wrongRefund = outputs.toMutableList()
-        wrongRefund[1] = env.trackerOut(tracker, disputeTokens = 100L)
+        wrongRefund[2] = env.trackerOut(tracker, disputeTokens = 100L)
         assertFalse(env.pool.verifyDispute(dispute, inputs, wrongRefund, disputeVars))
 
         val wrongRelations = listOf(
@@ -131,12 +132,13 @@ class RosenReportSpec {
             4 to SigmaBridge.byteConst(0), 6 to SigmaBridge.byteConst(0), 12 to SigmaBridge.byteConst(1),
         ))
         val poolVars = mapOf(
-            0 to SigmaBridge.byteConst(11), 1 to SigmaBridge.bytesConst(proof),
+            0 to SigmaBridge.byteConst(13), 1 to SigmaBridge.bytesConst(proof),
             2 to SigmaBridge.byteConst(2), 3 to SigmaBridge.byteConst(0), 4 to SigmaBridge.byteConst(0),
         )
-        assertTrue(env.verifyDeal(deal, inputs, dataInputs, outputs, mapOf(0 to SigmaBridge.byteConst(10))))
+        assertTrue(env.verifyDeal(deal, inputs, dataInputs, outputs, mapOf(0 to SigmaBridge.byteConst(13))))
         assertTrue(env.verifyAction(1, inputs, dataInputs, outputs, actionVars))
         assertTrue(env.pool.verifyPool(tracker, inputs, outputs, poolVars))
+        env.verifyActionAuthenticationMutations(1, inputs, dataInputs, outputs, actionVars)
 
         val early = env.dealBox(commitHeight = 1000L)
         assertFalse(env.verifyAction(1, listOf(early, deal, action, tracker), dataInputs, outputs, actionVars))
@@ -166,9 +168,9 @@ class RosenReportSpec {
             1 to SigmaBridge.byteConst(1), 2 to SigmaBridge.byteConst(2), 3 to SigmaBridge.bytesConst(proof),
             4 to SigmaBridge.byteConst(0), 6 to SigmaBridge.byteConst(0), 12 to SigmaBridge.byteConst(1),
         ))
-        assertTrue(env.verifyDeal(deal, inputs, dataInputs, outputs, mapOf(0 to SigmaBridge.byteConst(10))))
+        assertTrue(env.verifyDeal(deal, inputs, dataInputs, outputs, mapOf(0 to SigmaBridge.byteConst(13))))
         assertTrue(env.verifyAction(1, inputs, dataInputs, outputs, actionVars))
-        assertTrue(env.pool.verifyPool(tracker, inputs, outputs, mapOf(0 to SigmaBridge.byteConst(11))))
+        assertTrue(env.pool.verifyPool(tracker, inputs, outputs, mapOf(0 to SigmaBridge.byteConst(13))))
 
         val late = env.dealBox(status = 1L, sharedPool = true, origin = origin, serviceDeadline = 999L)
         val lateOutputs = listOf(
@@ -203,10 +205,10 @@ class RosenReportSpec {
             4 to SigmaBridge.byteConst(1), 6 to SigmaBridge.byteConst(0), 12 to SigmaBridge.byteConst(1),
         ))
         val poolVars = mapOf(
-            0 to SigmaBridge.byteConst(11), 1 to SigmaBridge.bytesConst(proof),
+            0 to SigmaBridge.byteConst(13), 1 to SigmaBridge.bytesConst(proof),
             2 to SigmaBridge.byteConst(2), 3 to SigmaBridge.byteConst(1), 4 to SigmaBridge.byteConst(1),
         )
-        assertTrue(env.verifyDeal(deal, inputs, dataInputs, outputs, mapOf(0 to SigmaBridge.byteConst(10))))
+        assertTrue(env.verifyDeal(deal, inputs, dataInputs, outputs, mapOf(0 to SigmaBridge.byteConst(13))))
         assertTrue(env.verifyAction(1, inputs, dataInputs, outputs, actionVars))
         assertFalse(env.verifyAction(1, inputs, dataInputs, outputs, actionVars + (3 to SigmaBridge.bytesConst(ByteArray(32)))))
         assertTrue(env.pool.verifyPool(tracker, inputs, outputs, poolVars))
@@ -240,7 +242,7 @@ class RosenReportSpec {
             4 to SigmaBridge.byteConst(0), 6 to SigmaBridge.byteConst(0), 12 to SigmaBridge.byteConst(1),
         ))
         val poolVars = mapOf(
-            0 to SigmaBridge.byteConst(11), 1 to SigmaBridge.bytesConst(ByteArray(32)),
+            0 to SigmaBridge.byteConst(13), 1 to SigmaBridge.bytesConst(ByteArray(32)),
             2 to SigmaBridge.byteConst(2), 3 to SigmaBridge.byteConst(0), 4 to SigmaBridge.byteConst(0),
         )
         assertFalse(env.verifyAction(1, inputs, dataInputs, outputs, actionVars))
@@ -268,8 +270,10 @@ private class ReportEnvironment {
         "FEE_OUTPUT_NANOERG" to ConstValue.LongNum(1_000_000L),
         "UI_FEE_BPS" to ConstValue.LongNum(5L),
     )
-    private val actionTrees = ROSEN_DEAL_ACTION_RESOURCES.map { resource ->
-        ContractCompiler.compileResourceV6(resource, actionConstants)
+    private val actionTrees = ROSEN_DEAL_ACTION_RESOURCES.mapIndexed { action, resource ->
+        ContractCompiler.compileResourceV6(
+            resource, actionConstants + (ROSEN_DEAL_ACTION_NFT_CONSTANTS[action] to ConstValue.Bytes(actionNfts[action])),
+        )
     }
 
     fun originId() = originId
@@ -284,6 +288,16 @@ private class ReportEnvironment {
         1_000_000L, actionTrees[action], 1000,
         SigmaBridge.tokens(listOf(reportT(actionNfts[action], 1L))), SigmaBridge.emptyRegs(),
     )
+
+    fun verifyActionAuthenticationMutations(
+        action: Int,
+        inputs: List<ErgoBox>,
+        dataInputs: List<ErgoBox>,
+        outputs: List<ErgoBoxCandidate>,
+        vars: Map<Int, EvaluatedValue<out SType>>,
+    ) = assertDealActionAuthenticationRejected(inputs, dataInputs, outputs) { self, mutatedInputs, mutatedOutputs ->
+        driver.verifySpend(actionTrees[action], self, mutatedInputs, dataInputs, mutatedOutputs, 1000, vars = vars)
+    }
 
     fun dealBox(
         status: Long = 0L,

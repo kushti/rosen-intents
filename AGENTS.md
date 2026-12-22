@@ -54,7 +54,7 @@ Focused tests are useful during development, but a final change requires the ful
 ## Contract invariants
 
 - Authenticate protocol inputs with unique NFTs, script hashes, parent-core `SELF.id` checks, register relationships, and signatures. Positions alone are not authentication.
-- Action boxes normally occupy `INPUTS(2)` and must carry the expected action NFT and be recreated according to the parent contract.
+- Action boxes normally occupy `INPUTS(2)`. Every non-dissolve action contract must bind `SELF` at that position, require exactly one expected action NFT of amount 1, and require an output with the same proposition, full token collection, and at least the input ERG. Action recreation positions are fixed: AdmitOperator 2, SourceReport/NoDealMerge 1, OpenDispute 3, ServiceMerge 5, and UserPayout 6. Deal/pool cores bind the low digit of context variable 0 to the same action output; DissolvePool uses selector 30 and requires no action recreation. Parent-core NFT and recreation checks supplement these local checks.
 - Role trackers must match their pool NFT and tracker script. Vault/deal relationships must match the vault NFT, collateral token, and deal-token id.
 - Validate output proposition, value, tokens, registers, and state transitions. Output selector variables select positions only; they do not replace those checks.
 - ServiceMerge requires four distinct fee-output indices. UserPayout requires five distinct fee-output indices, including when recipients or pool roles are shared.
@@ -62,17 +62,19 @@ Focused tests are useful during development, but a final change requires the ful
 - Fee/change inputs are not protocol-authenticated. Their requested output values and protocol state transitions provide the constraints instead.
 - Vault action codes 1, 5, 6, and 7 are disabled and must continue rejecting arbitrary drains.
 - Pool formation is irreversible and uses eight operators with a five-signature quorum. Voting period is 180 blocks.
-- Pool tracker actions are AdmitOperator (0), CreateDispute (1), and CloseDispute (2); the retired TopUp action code (4) must remain rejected.
+- Pool tracker actions are AdmitOperator (0), CreateDispute (1), CloseDispute (2), and DissolvePool (3); the retired TopUp action code (4) must remain rejected.
+- DissolvePool requires exactly 11 inputs: tracker, non-permit fee input, dissolve action, and all eight current permits in index order. Five sorted distinct operator signatures must cover `RPD1 || poolNftId || trackerBoxId`. It returns exact permit ERG/RSN stakes to registered owner P2PK outputs, returns tracker ERG to R7, spends the dissolve action without requiring recreation, and forbids pool/operator/dispute tokens in every output.
 - Source dispute windows (`120..360`), no-deal timeout (`360`), service timeout (`180`), report age (`30`), voting period (`180`), and dispute burn delay (`788400`) are hardcoded in the contracts. Off-chain timing constants must match them; `manifest.timing` only parameterizes withdrawal commit grace and rejects overrides of the fixed protocol values.
 - Do not weaken disabled actions, quorum checks, timeout checks, duplicate-output prevention, or NFT validation to make a test pass.
 
 ## Off-chain and connector rules
 
 - Canonical terms and recipient commitments bind exact chain, asset, address/script, amount, vault, nonce, and pool roles.
-- Evidence connectors independently validate transaction/receipt status, token contract, recipient, amount, locator, inclusion, confirmations, and reorgs before signing.
+- Evidence connectors independently validate transaction/receipt status, token contract, recipient, chain-specific amount policy, locator, inclusion, confirmations, and reorgs before signing. Monero accepts exact payment or overpayment of the committed amount and rejects underpayment.
 - Monero payment checks use real proof verification and the 142-byte event encoding. Negative tests should mutate real valid proofs where available.
 - Transaction factories, deployment factories, indexers, and contracts must use the same timing and deployment manifest.
-- Preserve idempotent watch, nonce, txid, and signature behavior. Recovery must not create a second payment or settlement transaction.
+- Preserve idempotent watch, nonce, txid, and signature behavior. Recovery must not create a second payment, settlement, or dissolution transaction.
+- Dissolution signatures are explicit manual approvals bound to the current tracker. Persist terminal dissolved-pool markers in indexer snapshots, disable further automation after dissolution, and restore the active pool if the dissolution block reorgs.
 
 ## Live deployment and mainnet work
 

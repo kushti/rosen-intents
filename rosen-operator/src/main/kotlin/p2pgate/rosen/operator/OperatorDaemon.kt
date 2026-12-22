@@ -37,7 +37,12 @@ class OperatorDaemon(
         runtime.chainHeight = status.height
         runtime.nodeHeight = status.nodeHeight
         runtime.ergoNodeUp = true
-        val pool = indexer.pools[config.poolId] ?: error("configured pool is not tracked at chain start height")
+        val pool = indexer.pools[config.poolId]
+        if (pool == null) {
+            require(config.poolId in indexer.dissolvedPools) { "configured pool is not tracked at chain start height" }
+            runtime.poolDissolved = true
+            return
+        }
         require(pool.formed) { "configured pool is not formed" }
         val secretKey = pool.box.byteLists(4)[config.operatorIndex]
         require(secretKey.contentEquals(operatorPublicKey)) { "operator key does not match registered pool slot" }
@@ -50,8 +55,9 @@ class OperatorDaemon(
                 runtime.chainHeight = status.height
                 runtime.nodeHeight = status.nodeHeight
                 runtime.ergoNodeUp = true
+                runtime.poolDissolved = config.poolId in indexer.dissolvedPools
                 reconcileBroadcasts(status.reorged)
-                if (!store.isAutomationPaused() && !config.readOnly) automateDisputes()
+                if (!store.isAutomationPaused() && !config.readOnly && !runtime.poolDissolved) automateDisputes()
             } catch (error: Throwable) {
                 runtime.ergoNodeUp = false
                 workerError("chain", error)

@@ -13,6 +13,7 @@ import org.ergoplatform.appkit.impl.NodeInfoParameters
 import org.ergoplatform.appkit.impl.UnsignedTransactionImpl
 import org.ergoplatform.restapi.client.NodeInfo
 import org.ergoplatform.restapi.client.Parameters
+import org.ergoplatform.sdk.ErgoToken
 import org.ergoplatform.sdk.wallet.protocol.context.BlockchainStateContext
 import p2pgate.contracts.SigmaBridge
 import sigma.Coll
@@ -36,8 +37,20 @@ class RosenAppkitTransactionBuilder(
         changeAddress,
         OfflineStateContext(preHeader(transaction.height, timestampMs)),
         BlockchainContextImpl(OfflineDataSource(networkType), networkType),
-        emptyList(),
+        burnedTokens(transaction),
     )
+
+    fun withAdditionalTrees(additionalTrees: Map<String, sigma.ast.ErgoTree>): RosenAppkitTransactionBuilder =
+        if (additionalTrees.isEmpty()) this else RosenAppkitTransactionBuilder(adapter.withAdditionalTrees(additionalTrees), networkType, changeAddress)
+
+    private fun burnedTokens(transaction: ChainTransaction): List<ErgoToken> {
+        val inputs = transaction.inputs.flatMap { it.tokens }.groupBy { it.id }.mapValues { (_, tokens) -> tokens.sumOf { it.amount } }
+        val outputs = transaction.outputs.flatMap { it.tokens }.groupBy { it.id }.mapValues { (_, tokens) -> tokens.sumOf { it.amount } }
+        return inputs.mapNotNull { (id, amount) ->
+            val burned = amount - outputs.getOrDefault(id, 0L)
+            if (burned > 0) ErgoToken(id, burned) else null
+        }.sortedBy { it.id.toString() }
+    }
 
     private fun preHeader(height: Int, timestampMs: Long): PreHeader {
         val generator = DLogProtocol.DLogProverInput(java.math.BigInteger.ONE).publicImage().value()

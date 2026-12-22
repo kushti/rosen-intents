@@ -2,6 +2,7 @@ package p2pgate.rosen.operator
 
 import p2pgate.rosen.offchain.hexToBytes
 import p2pgate.rosen.offchain.toHex
+import p2pgate.rosen.offchain.nostr.DissolveStamp
 import kotlinx.serialization.json.*
 
 class OperatorControlService(
@@ -56,6 +57,17 @@ class OperatorControlService(
                 }
                 else -> throw IllegalArgumentException("unknown dispute actionType")
             }
+        }
+        "prepare_pool_dissolution" -> {
+            val stateVersion = arguments.stateVersion()
+            val stamps = arguments["stamps"]?.jsonArray?.map {
+                Json.decodeFromJsonElement(DissolveStamp.serializer(), it)
+            } ?: throw IllegalArgumentException("stamps is required")
+            val transaction = transactions.dissolvePool(stamps, stateVersion)
+            prepared(OperatorActionType.DISSOLVE_POOL, transaction, stateVersion, transaction.id)
+        }
+        "sign_pool_dissolution" -> transactions.dissolveStamp(arguments.stateVersion()).let {
+            Json.encodeToJsonElement(DissolveStamp.serializer(), it)
         }
         "execute_prepared_action" -> {
             val id = arguments.requiredString("id")

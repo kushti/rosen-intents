@@ -36,11 +36,13 @@ class OperatorStateCodecTest {
             disputes = mapOf("dispute" to TrackedDispute(box)),
             actions = mapOf("action" to box),
             lastHeight = 10,
+            dissolvedPools = setOf("dissolved"),
         )
         val decoded = OperatorStateCodec.decodeSnapshot(OperatorStateCodec.encodeSnapshot(snapshot))
         assertEquals(10, decoded.lastHeight)
         assertEquals(8L, decoded.pools.getValue("pool").box.longs(6)[0])
         assertEquals(box.tree(5).toHex(), decoded.pools.getValue("pool").box.tree(5).toHex())
         assertEquals(box.group(8).toHex(), decoded.vaults.getValue("vault").box.group(8).toHex())
+        assertEquals(setOf("dissolved"), decoded.dissolvedPools)
     }
 }

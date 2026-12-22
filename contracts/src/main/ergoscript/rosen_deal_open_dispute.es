@@ -27,14 +27,19 @@
 //     not read; conventionally it is the fee/change funding input, keeping the
 //     action box at the common INPUTS(2) position. Data-input 0 is the vault
 //     authenticating deal-token lineage.
-//   Outputs: var 2 new dispute; var 6 recreated deal; var 12 recreated tracker.
-//     The core preserves the action box.
+//   Outputs: 0 recreated deal selected by var 6; 1 recreated tracker selected
+//     by var 12; 2 new dispute selected by var 2; 3 recreated action.
 //   Context vars: 0=actionCode*10+selfOutputIndex (not read here); 1=report kind
 //     (0 source, 1 destination); 2=dispute output; 3=AVL proof; 4=tree mode
 //     (0 insert, 1 lookup of an existing shared-pool entry); 6=deal output;
 //     12=tracker output. No other context vars are read.
 {
   val actionInputValid = INPUTS(2).id == SELF.id
+  val actionNftValid = SELF.tokens.size == 1 && SELF.tokens(0)._1 == %%OPEN_DISPUTE_ACTION_NFT%% && SELF.tokens(0)._2 == 1L
+  val actionOut = OUTPUTS(3)
+  val actionPreserved =
+    actionOut.propositionBytes == SELF.propositionBytes &&
+    actionOut.value >= SELF.value && actionOut.tokens == SELF.tokens
 
   val deal = INPUTS(0)
   val dealId = deal.R4[Coll[Byte]].get
@@ -124,5 +129,5 @@
     trackerOut.R8[Coll[Byte]].get == tracker.R8[Coll[Byte]].get &&
     trackerOut.R9[Coll[Coll[Byte]]].get == tracker.R9[Coll[Coll[Byte]]].get
 
-  sigmaProp(actionInputValid && counterpartsValid && stateAndTimingValid && dealOutValid && disputeValid && treeValid && trackerValid)
+  sigmaProp(actionInputValid && actionNftValid && actionPreserved && counterpartsValid && stateAndTimingValid && dealOutValid && disputeValid && treeValid && trackerValid)
 }

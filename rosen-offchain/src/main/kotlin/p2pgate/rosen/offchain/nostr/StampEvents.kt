@@ -33,6 +33,15 @@ data class PaymentStamp(
     val signature: String,
 )
 
+@Serializable
+data class DissolveStamp(
+    val deploymentId: String,
+    val poolId: String,
+    val trackerBoxId: String,
+    val operatorIndex: Int,
+    val signature: String,
+)
+
 data class QuorumStamp(val indices: ByteArray, val signatures: List<ByteArray>)
 
 object StampEvents {
@@ -43,6 +52,9 @@ object StampEvents {
 
     fun payment(secret: BigInteger, createdAt: Long, stamp: PaymentStamp, traceId: String? = null): NostrEvent =
         NostrEvent.sign(secret, createdAt, RosenEventKinds.PAYMENT_STAMP, eventTags(stamp.deploymentId, stamp.dealId, traceId), json.encodeToString(PaymentStamp.serializer(), stamp))
+
+    fun dissolve(secret: BigInteger, createdAt: Long, stamp: DissolveStamp, traceId: String? = null): NostrEvent =
+        NostrEvent.sign(secret, createdAt, RosenEventKinds.DISSOLVE_STAMP, eventTags(stamp.deploymentId, stamp.trackerBoxId, traceId), json.encodeToString(DissolveStamp.serializer(), stamp))
 
     private fun eventTags(deploymentId: String, dealId: String, traceId: String?): List<List<String>> =
         listOfNotNull(listOf("d", dealId), listOf("deployment", deploymentId), traceId?.let { listOf("trace", it) })
@@ -94,6 +106,30 @@ object StampEvents {
                     it.reportKind == reportKind && it.eventDigest == eventDigest.toHex() && it.reportHeight == reportHeight.toString()
             }
             .filter(evidenceCurrent)
+            .filter { stamp ->
+                runCatching {
+                    RosenSchnorr.verify(operatorKeys[stamp.operatorIndex], message, stamp.signature.hexToBytes())
+                }.getOrDefault(false)
+            }
+            .distinctBy { it.operatorIndex }.sortedBy { it.operatorIndex }.take(5).toList()
+        if (valid.size < 5) return null
+        return QuorumStamp(ByteArray(5) { valid[it].operatorIndex.toByte() }, valid.map { it.signature.hexToBytes() })
+    }
+
+    fun collectDissolve(
+        events: Collection<NostrEvent>,
+        deploymentId: ByteArray,
+        poolId: ByteArray,
+        trackerBoxId: ByteArray,
+        operatorKeys: List<ByteArray>,
+    ): QuorumStamp? {
+        val message = RosenProtocol.dissolveMessage(poolId, trackerBoxId)
+        val valid = events.asSequence().filter { it.kind == RosenEventKinds.DISSOLVE_STAMP && it.verify() }
+            .mapNotNull { runCatching { json.decodeFromString(DissolveStamp.serializer(), it.content) }.getOrNull() }
+            .filter {
+                it.deploymentId == deploymentId.toHex() && it.poolId == poolId.toHex() &&
+                    it.trackerBoxId == trackerBoxId.toHex()
+            }
             .filter { stamp ->
                 runCatching {
                     RosenSchnorr.verify(operatorKeys[stamp.operatorIndex], message, stamp.signature.hexToBytes())

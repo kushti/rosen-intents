@@ -29,6 +29,7 @@ class RosenAppkitRoundTripSpec {
         val digest = ByteArray(32) { 9 }
         val sourceQuorum = env.quorum(RosenProtocol.paymentMessage(env.sourcePoolIdBytes(), deal.bytes(4), 0, digest, 990))
         val source = RosenTransactionFactory.sourceReport(env.indexer, deal, env.feeInput(), digest, 990, sourceQuorum, "source", 1000)
+        assertEquals(source.inputs[2].scriptHash, source.outputs[1].scriptHash)
         assertRoundTrip(env, source, mapOf(
             0 to RosenContextTypes(setOf(3), setOf(0, 1, 6)), 2 to RosenContextTypes(setOf(3), setOf(0, 1, 6)),
         ))
@@ -128,6 +129,34 @@ class RosenAppkitRoundTripSpec {
 
         val notPaid = env.withRealBoxIds(RosenTransactionFactory.finalizeDispute(env.indexer, voted, null, "finalizeNotPaid", 1200))
         assertRoundTrip(env, notPaid, mapOf(0 to RosenContextTypes(byteVariables = setOf(0))))
+    }
+
+    @Test
+    fun `dissolution survives AppKit signing and sigma serialization`() {
+        val env = RosenFactoryContractSpec().FactoryEnvironment()
+        env.installPermits()
+        val tracker = env.formedPoolWithRealId()
+        val quorum = env.quorum(RosenProtocol.dissolveMessage(env.sourcePoolIdBytes(), tracker.id.hexToBytes()))
+        val funding = env.feeInput().copy(scriptHash = env.ownerTreeHash(), value = 2_000_000L)
+        val transaction = RosenTransactionFactory.dissolvePool(
+            env.indexer, env.sourceIdHex, funding, quorum, "dissolveRoundTrip", 1001,
+        )
+        val types = mapOf(0 to RosenContextTypes(byteVariables = setOf(0)))
+        assertTrue(env.verifyDissolve(transaction))
+        assertRoundTrip(env, transaction, types)
+
+        val unsigned = RosenAppkitTransactionBuilder(
+            env.appkitAdapter(), NetworkType.TESTNET, env.ownerAddress(NetworkType.TESTNET),
+        ).build(transaction, types, timestampMs = 1_800_000_000_000L)
+        val signed = org.ergoplatform.appkit.ColdErgoClient(
+            NetworkType.TESTNET, rosenColdParameters(NetworkType.TESTNET),
+        ).execute { context ->
+            context.newProverBuilder().withDLogSecret(env.operatorBigInteger(0)).build().sign(unsigned)
+        }
+        val decoded = ErgoLikeTransactionSerializer.fromBytes(signed.toBytes()) as ErgoLikeTransaction
+        assertEquals(signed.id, decoded.id())
+        assertTrue(env.indexer.apply(transaction))
+        assertTrue(env.sourceIdHex in env.indexer.dissolvedPools)
     }
 
     private fun assertRoundTrip(

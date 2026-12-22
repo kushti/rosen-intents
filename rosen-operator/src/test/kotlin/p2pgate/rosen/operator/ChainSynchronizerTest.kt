@@ -37,6 +37,32 @@ class ChainSynchronizerTest {
         assertEquals("replacement", store.journalAfter(1).single().id)
         assertNotNull(indexer.pools["01".repeat(32)])
     }
+
+    @Test
+    fun `dissolved marker survives snapshot restore and rolls back with its block`() = runTest {
+        val manifest = operatorTestManifest()
+        val poolId = "01".repeat(32)
+        val blocks = mutableMapOf(
+            1 to operatorBlock(1, "block-1", "genesis-parent", listOf(operatorPoolGenesis(manifest))),
+            2 to operatorBlock(2, "block-2", "block-1", listOf(operatorEmptyTransaction(2))),
+            3 to operatorBlock(3, "block-3", "block-2", listOf(operatorEmptyTransaction(3))),
+        )
+        val store = InMemoryOperatorStore()
+        val indexer = RosenIndexer(manifest)
+        val synchronizer = ChainSynchronizer(indexer, store, FakeChainGateway(blocks), 1, 1)
+        synchronizer.syncOnce()
+        indexer.dissolvedPools += poolId
+        store.recordBlock(blocks.getValue(3), indexer.snapshot())
+
+        val restored = RosenIndexer(manifest)
+        ChainSynchronizer(restored, store, FakeChainGateway(blocks), 1, 1).restore()
+        assertTrue(poolId in restored.dissolvedPools)
+
+        blocks[3] = operatorBlock(3, "block-3-reorg", "block-2", listOf(operatorEmptyTransaction(3, "replacement")))
+        assertTrue(synchronizer.syncOnce().reorged)
+        assertTrue(poolId !in indexer.dissolvedPools)
+        assertNotNull(indexer.pools[poolId])
+    }
 }
 
 private class FakeChainGateway(private val blocks: Map<Int, ChainBlock>) : ErgoChainGateway {

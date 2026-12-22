@@ -22,6 +22,7 @@ class RosenFactoryContractSpec {
         val message = RosenProtocol.paymentMessage(env.destinationId, deal.bytes(4), 1, digest, height)
         val quorum = env.quorum(message)
         val tx = RosenTransactionFactory.serviceMerge(env.indexer, deal, env.feeInput(), digest, height, quorum, "merge", 1000)
+        assertEquals(tx.inputs[2].scriptHash, tx.outputs[5].scriptHash)
         assertTrue(env.verifyServiceMerge(tx))
         val mutated = tx.copy(outputs = tx.outputs.mapIndexed { index, output -> if (index == 1) output.copy(value = output.value + 1) else output })
         assertFalse(env.verifyServiceMerge(mutated))
@@ -33,6 +34,7 @@ class RosenFactoryContractSpec {
         val deal = env.deal(status = 0)
         val (tree, proof) = env.disputeTreeUpdate(deal)
         val tx = RosenTransactionFactory.openDispute(env.indexer, deal, env.feeInput(), 0, tree, proof, 0, "open", 1000)
+        assertEquals(tx.inputs[2].scriptHash, tx.outputs[3].scriptHash)
         assertTrue(env.verifyOpenDispute(tx))
         assertFalse(env.verifyOpenDispute(tx.copy(context = tx.context + (0 to (tx.context.getValue(0) + (3 to ByteArray(32)))))))
     }
@@ -61,6 +63,8 @@ class RosenFactoryContractSpec {
         assertTrue(env.verifyFinalize(finalized))
         assertTrue(env.indexer.apply(finalized))
         val report = RosenTransactionFactory.sourceDisputeReport(env.indexer, env.indexer.deals.values.single().box, env.indexer.disputes.values.single().box, env.feeInput(), "consume", 1011)
+        assertEquals(report.inputs[2].scriptHash, report.outputs[1].scriptHash)
+        assertEquals(report.inputs[3].scriptHash, report.outputs[2].scriptHash)
         assertTrue(env.verifySourceDisputeReport(report))
         assertTrue(env.indexer.apply(report))
         assertTrue(env.indexer.disputes.isEmpty())
@@ -90,6 +94,8 @@ class RosenFactoryContractSpec {
         val disputed = env.withDisputeFlag(active, 1)
         val notPaidSource = env.finalizedDispute(disputed, result = 2)
         val noDeal = RosenTransactionFactory.noDealMerge(env.indexer, disputed, env.feeInput(), "noDealDispute", 1161, notPaidSource)
+        assertEquals(noDeal.inputs[2].scriptHash, noDeal.outputs[1].scriptHash)
+        assertEquals(noDeal.inputs[3].scriptHash, noDeal.outputs[2].scriptHash)
         assertTrue(env.verifyAction(env.noDealTree(), 2, noDeal, byteVars = setOf(0, 1)))
         assertTrue(env.verifyAction(env.disputeTree(), 4, noDeal, byteVars = setOf(0, 1)))
         assertTrue(env.verifyAction(env.poolTree(), 3, noDeal, byteVars = setOf(0, 1)))
@@ -97,6 +103,8 @@ class RosenFactoryContractSpec {
         val paid = env.withDisputeFlag(env.deal(status = 1), 2)
         val notPaidDestination = env.finalizedDispute(paid, result = 2, kind = 1)
         val payout = RosenTransactionFactory.userPayout(env.indexer, paid, env.feeInput(), "payoutDispute", 1101, notPaidDestination)
+        assertEquals(payout.inputs[2].scriptHash, payout.outputs[6].scriptHash)
+        assertEquals(payout.inputs[3].scriptHash, payout.outputs[7].scriptHash)
         assertTrue(env.verifyAction(env.payoutTree(), 2, payout, byteVars = setOf(0, 1, 2, 3, 4, 5, 6)))
         assertTrue(env.verifyAction(env.disputeTree(), 4, payout, byteVars = setOf(0, 1)))
         assertTrue(env.verifyAction(env.poolTree(), 3, payout, byteVars = setOf(0, 1)))
@@ -108,6 +116,7 @@ class RosenFactoryContractSpec {
         val deal = env.deal(status = 1)
         env.indexer.deals[deal.id] = TrackedDeal(deal)
         val tx = RosenTransactionFactory.userPayout(env.indexer, deal, env.feeInput(), "payout", 1101)
+        assertEquals(tx.inputs[2].scriptHash, tx.outputs[6].scriptHash)
         assertTrue(env.verifyAction(env.payoutTree(), 2, tx, byteVars = setOf(0, 1, 2, 3, 4, 5, 6)))
         assertTrue(env.indexer.apply(tx))
         assertTrue(env.indexer.deals.isEmpty())
@@ -122,7 +131,13 @@ class RosenFactoryContractSpec {
         val early = RosenTransactionFactory.noDealMerge(env.indexer, deal, env.feeInput(), "noDealEarly", 1160)
         assertFalse(env.verifyAction(env.noDealTree(), 2, early, byteVars = setOf(0, 1)))
         val tx = RosenTransactionFactory.noDealMerge(env.indexer, deal, env.feeInput(), "noDeal", 1161)
+        assertEquals(tx.inputs[2].scriptHash, tx.outputs[1].scriptHash)
         assertTrue(env.verifyAction(env.noDealTree(), 2, tx, byteVars = setOf(0, 1)))
+        val relocatedAction = tx.copy(outputs = listOf(tx.outputs[0], tx.outputs[0], tx.outputs[1]))
+        assertFalse(env.verifyAction(env.noDealTree(), 2, relocatedAction, byteVars = setOf(0, 1)))
+        val snapshot = env.indexer.snapshot()
+        assertFalse(env.indexer.apply(relocatedAction))
+        env.indexer.restore(snapshot)
         assertTrue(env.indexer.apply(tx))
         assertTrue(env.indexer.deals.isEmpty())
         assertEquals(0L, env.indexer.vaults.values.single().box.longs(8)[0])
@@ -153,6 +168,78 @@ class RosenFactoryContractSpec {
 
     }
 
+    @Test
+    fun `factory DissolvePool passes all contracts and indexer removes pool`() {
+        val env = FactoryEnvironment()
+        env.installPermits()
+        val tracker = env.formedPoolWithRealId()
+        val quorum = env.quorum(RosenProtocol.dissolveMessage(env.sourcePoolIdBytes(), tracker.id.hexToBytes()))
+        val tx = RosenTransactionFactory.dissolvePool(
+            env.indexer, env.sourceIdHex, env.feeInput(), quorum, "dissolve", 1001,
+        )
+        assertTrue(env.verifyDissolve(tx))
+        assertEquals(9, tx.outputs.size)
+        assertTrue(env.indexer.apply(tx))
+        assertFalse(env.indexer.pools.containsKey(env.sourceIdHex))
+        assertTrue(env.sourceIdHex in env.indexer.dissolvedPools)
+        assertFalse(env.indexer.apply(tx))
+        assertTrue(env.sourceIdHex in env.indexer.dissolvedPools)
+        val restored = RosenIndexer(env.indexer.manifest).also { it.restore(env.indexer.snapshot()) }
+        assertTrue(env.sourceIdHex in restored.dissolvedPools)
+        assertEquals(0, restored.actions.values.count { it.token(0).id == restored.manifest.dissolveActionNft })
+        assertEquals(0, env.indexer.actions.values.count { it.token(0).id == env.indexer.manifest.dissolveActionNft })
+        assertTrue(tx.outputs.none { output ->
+            output.tokens.any { it.id == env.sourceIdHex || it.id == "cd".repeat(32) || it.id == "ab".repeat(32) }
+        })
+    }
+
+    @Test
+    fun `factory DissolvePool rejects missing permits wrong refunds bad quorum redirected tokens and extra inputs`() {
+        val env = FactoryEnvironment()
+        env.installPermits()
+        val tracker = env.formedPoolWithRealId()
+        val quorum = env.quorum(RosenProtocol.dissolveMessage(env.sourcePoolIdBytes(), tracker.id.hexToBytes()))
+        val tx = RosenTransactionFactory.dissolvePool(
+            env.indexer, env.sourceIdHex, env.feeInput(), quorum, "dissolveReject", 1001,
+        )
+        assertTrue(env.verifyDissolve(tx))
+        val snapshot = env.indexer.snapshot()
+        fun assertRejected(mutated: ChainTransaction) {
+            assertFalse(env.verifyDissolve(mutated))
+            env.indexer.restore(snapshot)
+            assertFalse(env.indexer.apply(mutated))
+        }
+
+        val operatorTokenId = tracker.byteLists(9)[0].toHex()
+        val poolNftId = tracker.token(0).id
+        val permit0 = tx.inputs[3]
+
+        assertRejected(tx.copy(inputs = tx.inputs.dropLast(1)))
+        assertRejected(tx.copy(inputs = tx.inputs + env.feeInput()))
+        assertRejected(tx.copy(inputs = tx.inputs.toMutableList().also { it[1] = permit0 }))
+        assertRejected(tx.copy(outputs = tx.outputs.mapIndexed { index, output ->
+            if (index == 0) output.copy(scriptHash = env.operatorP2pkHash(1)) else output
+        }))
+        assertRejected(tx.copy(outputs = tx.outputs.mapIndexed { index, output ->
+            if (index == 0) output.copy(value = output.value + 1) else output
+        }))
+        assertRejected(tx.copy(outputs = tx.outputs.mapIndexed { index, output ->
+            if (index == 0) output.copy(tokens = output.tokens + RosenToken(operatorTokenId, 1L)) else output
+        }))
+        assertRejected(tx.copy(outputs = tx.outputs.mapIndexed { index, output ->
+            if (index == 0) output.copy(tokens = output.tokens + RosenToken(poolNftId, 1L)) else output
+        }))
+        assertRejected(tx.copy(signatureLists = mapOf(0 to mapOf(2 to tx.signatureLists.getValue(0).getValue(2).dropLast(1)))))
+        assertRejected(tx.copy(context = tx.context + (0 to (tx.context.getValue(0) + (1 to byteArrayOf(4, 3, 2, 1, 0))))))
+        assertRejected(tx.copy(outputs = tx.outputs.mapIndexed { index, output ->
+            if (index == 8) output.copy(scriptHash = env.operatorP2pkHash(0)) else output
+        }))
+        assertRejected(tx.copy(outputs = tx.outputs.mapIndexed { index, output ->
+            if (index == 8) output.copy(value = output.value - 1) else output
+        }))
+        assertRejected(tx.copy(outputs = tx.outputs.dropLast(1)))
+    }
+
     internal inner class FactoryEnvironment(private val timing: RosenTiming = RosenTiming.DEFAULT) {
         val driver = RosenOffchainFixture(activatedVersion = 3)
         private val tree = driver.p2pkTree
@@ -176,10 +263,11 @@ class RosenFactoryContractSpec {
         private val noDealNft = ByteArray(32) { 22 }
         private val payoutNft = ByteArray(32) { 24 }
         private val admitNft = ByteArray(32) { 25 }
+        private val dissolveNft = ByteArray(32) { 26 }
         private val serviceTree by lazy { ContractCompiler.compileResourceV6("rosen_deal_service_merge.es", actionConstants()) }
         private val noDealTree by lazy { ContractCompiler.compileResourceV6("rosen_deal_no_deal_merge.es", actionConstants()) }
         private val payoutTree by lazy { ContractCompiler.compileResourceV6("rosen_deal_user_payout.es", actionConstants()) }
-        private val admitTree by lazy { ContractCompiler.compileResourceV6("rosen_pool_admit_operator.es", mapOf("TRACKER_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(poolTree.bytes())), "PERMIT_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(permitTree.bytes())), "PERMIT_MIN_NANOERG" to ConstValue.LongNum(1_000_000L))) }
+        private val admitTree by lazy { ContractCompiler.compileResourceV6("rosen_pool_admit_operator.es", mapOf("TRACKER_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(poolTree.bytes())), "PERMIT_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(permitTree.bytes())), "PERMIT_MIN_NANOERG" to ConstValue.LongNum(1_000_000L), "ADMIT_OPERATOR_ACTION_NFT" to ConstValue.Bytes(admitNft))) }
         private val openTree by lazy { ContractCompiler.compileResourceV6("rosen_deal_open_dispute.es", actionConstants()) }
         private val sourceTree by lazy { ContractCompiler.compileResourceV6("rosen_deal_source_report.es", actionConstants()) }
         private val vaultTree by lazy {
@@ -198,16 +286,31 @@ class RosenFactoryContractSpec {
             ) + timing.compilerConstants())
         }
         private val disputeTree by lazy { ContractCompiler.compileResourceV6("rosen_dispute.es", actionNftConstants()) }
-        private val permitTree by lazy { ContractCompiler.compileResourceV6("rosen_permit.es", mapOf("DISPUTE_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(disputeTree.bytes())))) }
+        private val permitTree by lazy {
+            ContractCompiler.compileResourceV6("rosen_permit.es", mapOf(
+                "DISPUTE_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(disputeTree.bytes())),
+                "DISSOLVE_ACTION_NFT" to ConstValue.Bytes(dissolveNft),
+            ))
+        }
         private val disputeScriptHash by lazy { SigmaBridge.blake2b256(disputeTree.bytes()) }
         private val poolTree by lazy { ContractCompiler.compileResourceV6("rosen_pool.es", poolTreeConstants()) }
+        private val dissolveTree by lazy {
+            ContractCompiler.compileResourceV6("rosen_pool_dissolve.es", mapOf(
+                "DISSOLVE_ACTION_NFT" to ConstValue.Bytes(dissolveNft),
+                "TRACKER_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(poolTree.bytes())),
+                "PERMIT_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(permitTree.bytes())),
+            ))
+        }
+        private val operatorP2pkTrees by lazy {
+            operators.indices.associate { operatorP2pkHash(it) to operatorP2pkTree(it) }
+        }
         private val ownerTree = SigmaBridge.p2pkTree(dlog(operators[0]).publicImage())
         private val ownerTreeHash = SigmaBridge.blake2b256(ownerTree.bytes())
         private val backupHash = treeHash
         private val avlModels = mutableMapOf(treeKey(avl).toHex() to avl, treeKey(vaultAvl).toHex() to vaultAvl)
         private val adapter by lazy {
             SigmaRosenAdapter(
-            mapOf("pool" to poolTree, "deal" to tree, "vault" to vaultTree, "dispute" to disputeTree, "permit" to permitTree, "report" to sourceTree, "merge" to serviceTree, "noDeal" to noDealTree, "payout" to payoutTree, "admit" to admitTree, "open" to openTree, "other" to tree, treeHash.toHex() to tree, ownerTreeHash.toHex() to ownerTree, backupHash.toHex() to tree),
+            mapOf("pool" to poolTree, "deal" to tree, "vault" to vaultTree, "dispute" to disputeTree, "permit" to permitTree, "report" to sourceTree, "merge" to serviceTree, "noDeal" to noDealTree, "payout" to payoutTree, "admit" to admitTree, "open" to openTree, "dissolve" to dissolveTree, "other" to tree, treeHash.toHex() to tree, ownerTreeHash.toHex() to ownerTree, backupHash.toHex() to tree) + operatorP2pkTrees,
             avlModels,
             mapOf(RosenSchnorr.publicKey(owner).toHex() to SigmaBridge.groupElement(SigmaBridge.ecp(dlog(owner)))),
         ) }
@@ -221,6 +324,7 @@ class RosenFactoryContractSpec {
             indexer.registerActionGenesis(RosenBox("report0", "report", 1_000_000, 100, listOf(RosenToken(reportNft.toHex(), 1)), emptyMap()), reportNft.toHex())
             indexer.registerActionGenesis(RosenBox("noDeal0", "noDeal", 1_000_000, 100, listOf(RosenToken(noDealNft.toHex(), 1)), emptyMap()), noDealNft.toHex())
             indexer.registerActionGenesis(RosenBox("payout0", "payout", 1_000_000, 100, listOf(RosenToken(payoutNft.toHex(), 1)), emptyMap()), payoutNft.toHex())
+            indexer.registerActionGenesis(RosenBox("dissolve0", "dissolve", 1_000_000, 100, listOf(RosenToken(dissolveNft.toHex(), 1)), emptyMap()), dissolveNft.toHex())
         }
 
         fun deal(status: Long): RosenBox {
@@ -236,6 +340,17 @@ class RosenFactoryContractSpec {
         }
 
         fun feeInput() = RosenBox("fee", "other", 1_000_000, 100, emptyList(), emptyMap())
+
+        fun operatorP2pkTree(index: Int): ErgoTree = SigmaBridge.p2pkTree(dlog(operators[index]).publicImage())
+        fun operatorP2pkHash(index: Int): String = SigmaBridge.blake2b256(operatorP2pkTree(index).bytes()).toHex()
+
+        fun formedPoolWithRealId(poolId: ByteArray = sourceId): RosenBox {
+            val tracked = indexer.pools.getValue(poolId.toHex())
+            val base = tracked.box.copy(tokens = tracked.box.tokens.take(2))
+            val real = base.copy(id = adapter.box(base).id().toHex())
+            tracked.box = real
+            return real
+        }
 
         fun withRealBoxIds(transaction: ChainTransaction): ChainTransaction = transaction.copy(
             outputs = transaction.outputs.map { output ->
@@ -320,6 +435,27 @@ class RosenFactoryContractSpec {
             return sourceOk && disputeOk && poolOk
         }
 
+        fun verifyDissolve(tx: ChainTransaction): Boolean {
+            if (tx.inputs.size != 11 || tx.outputs.size < 9) return false
+            val inputs = adapter.boxes(tx.inputs)
+            val outputs = adapter.candidates(tx.outputs)
+            val actionOk = driver.verifySpend(
+                dissolveTree, adapter.box(tx.inputs[2]), inputs, emptyList(), outputs, tx.height,
+                vars = adapter.vars(tx, 2, emptySet(), emptySet()),
+            )
+            val poolOk = driver.verifySpend(
+                poolTree, adapter.box(tx.inputs[0]), inputs, emptyList(), outputs, tx.height,
+                vars = adapter.vars(tx, 0, emptySet(), setOf(0)),
+            )
+            val permitsOk = (3..10).all { index ->
+                driver.verifySpend(
+                    permitTree, adapter.box(tx.inputs[index]), inputs, emptyList(), outputs, tx.height,
+                    vars = adapter.vars(tx, index, emptySet(), emptySet()),
+                )
+            }
+            return actionOk && poolOk && permitsOk
+        }
+
         fun verifyServiceMerge(tx: ChainTransaction): Boolean = driver.verifySpend(
             serviceTree, adapter.box(tx.inputs[2]), adapter.boxes(tx.inputs), adapter.boxes(tx.dataInputs), adapter.candidates(tx.outputs), tx.height,
             vars = adapter.vars(tx, 2, longVars = setOf(3), byteVars = setOf(0, 1, 6, 7, 8, 9, 10)),
@@ -337,11 +473,12 @@ class RosenFactoryContractSpec {
         fun poolTree(): ErgoTree = poolTree
         fun permitTree(): ErgoTree = permitTree
         fun admitTree(): ErgoTree = admitTree
+        fun dissolveTree(): ErgoTree = dissolveTree
         fun ownerTreeHash(): String = ownerTreeHash.toHex()
         fun ownerAddress(network: org.ergoplatform.appkit.NetworkType): ErgoAddress =
             org.ergoplatform.appkit.Address.fromSigmaBoolean(dlog(owner).publicImage(), network).ergoAddress
         fun appkitAdapter(): RosenAppkitAdapter = RosenAppkitAdapter(
-            mapOf("pool" to poolTree, "deal" to tree, "vault" to vaultTree, "dispute" to disputeTree, "permit" to permitTree, "report" to sourceTree, "merge" to serviceTree, "noDeal" to noDealTree, "payout" to payoutTree, "admit" to admitTree, "open" to openTree, "other" to tree, treeHash.toHex() to tree, ownerTreeHash.toHex() to ownerTree, backupHash.toHex() to tree),
+            mapOf("pool" to poolTree, "deal" to tree, "vault" to vaultTree, "dispute" to disputeTree, "permit" to permitTree, "report" to sourceTree, "merge" to serviceTree, "noDeal" to noDealTree, "payout" to payoutTree, "admit" to admitTree, "open" to openTree, "dissolve" to dissolveTree, "other" to tree, treeHash.toHex() to tree, ownerTreeHash.toHex() to ownerTree, backupHash.toHex() to tree) + operatorP2pkTrees,
             avlModels,
             mapOf(RosenSchnorr.publicKey(owner).toHex() to SigmaBridge.groupElement(SigmaBridge.ecp(dlog(owner)))),
         )
@@ -422,9 +559,9 @@ class RosenFactoryContractSpec {
 
         private fun manifest() = DeploymentManifest(
             deploymentId = ByteArray(32) { 4 }, poolScriptHash = "pool", vaultScriptHash = "vault", dealScriptHash = "deal",
-            disputeScriptHash = "dispute", permitScriptHash = "permit", actionScripts = mapOf(actionNft.toHex() to "merge", openNft.toHex() to "open", reportNft.toHex() to "report", noDealNft.toHex() to "noDeal", payoutNft.toHex() to "payout", admitNft.toHex() to "admit"),
+            disputeScriptHash = "dispute", permitScriptHash = "permit", actionScripts = mapOf(actionNft.toHex() to "merge", openNft.toHex() to "open", reportNft.toHex() to "report", noDealNft.toHex() to "noDeal", payoutNft.toHex() to "payout", admitNft.toHex() to "admit", dissolveNft.toHex() to "dissolve"),
             admitOperatorActionNft = admitNft.toHex(), sourceReportActionNft = reportNft.toHex(), openDisputeActionNft = openNft.toHex(),
-            serviceMergeActionNft = actionNft.toHex(), noDealMergeActionNft = noDealNft.toHex(), userPayoutActionNft = payoutNft.toHex(), operatorRsnStake = 50_000, operatorErgStake = 500_000_000,
+            serviceMergeActionNft = actionNft.toHex(), noDealMergeActionNft = noDealNft.toHex(), userPayoutActionNft = payoutNft.toHex(), dissolveActionNft = dissolveNft.toHex(), operatorRsnStake = 50_000, operatorErgStake = 500_000_000,
             rsnTokenId = "ee".repeat(32), emptyTree = treeKey(avl), dealMinNanoErg = 1_000_000, disputeMinNanoErg = 1_000_000,
             settlementReserve = 5_000_000, vaultMinNanoErg = 1_000_000, trackerMinNanoErg = 1_000_000,
             permitMinNanoErg = 1_000_000, uiRecipientHash = treeHash, timing = timing,
@@ -442,6 +579,7 @@ class RosenFactoryContractSpec {
             "SERVICE_MERGE_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 23 }),
             "USER_PAYOUT_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 24 }),
             "ADMIT_OPERATOR_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 25 }),
+            "DISSOLVE_ACTION_NFT" to ConstValue.Bytes(dissolveNft),
         )
 
         private fun actionNftConstants() = mapOf(
@@ -452,7 +590,7 @@ class RosenFactoryContractSpec {
             "USER_PAYOUT_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 24 }),
         )
 
-        private fun actionConstants() = mapOf(
+        private fun actionConstants() = actionNftConstants() + mapOf(
             "DEAL_SCRIPT_HASH" to ConstValue.Bytes(treeHash),
             "DISPUTE_SCRIPT_HASH" to ConstValue.Bytes(disputeScriptHash),
             "TRACKER_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(poolTree.bytes())),

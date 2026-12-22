@@ -31,19 +31,31 @@ class StampEventsTest {
     }
 
     @Test
-    fun `payment quorum rejects a different report height`() {
+    fun `dissolve quorum binds the exact tracker and rejects invalid stamps`() {
         val keys = List(8) { RosenSchnorr.publicKey(BigInteger.valueOf(it + 1L)) }
         val pool = ByteArray(32) { 2 }
-        val deal = ByteArray(32) { 3 }
-        val digest = ByteArray(32) { 9 }
+        val tracker = ByteArray(32) { 7 }
         val deployment = ByteArray(32) { 4 }
-        val message = RosenProtocol.paymentMessage(pool, deal, 0, digest, 1000)
-        val events = (0 until 5).map { index ->
-            val stamp = PaymentStamp(deployment.toHex(), pool.toHex(), deal.toHex(), 0, digest.toHex(), "1000", index, RosenSchnorr.sign(BigInteger.valueOf(index + 1L), message).toHex())
-            StampEvents.payment(BigInteger.valueOf(index + 11L), 100, stamp)
+        val message = RosenProtocol.dissolveMessage(pool, tracker)
+        val events = (0 until 8).map { index ->
+            val stamp = DissolveStamp(
+                deployment.toHex(), pool.toHex(), tracker.toHex(), index,
+                RosenSchnorr.sign(BigInteger.valueOf(index + 1L), message).toHex(),
+            )
+            StampEvents.dissolve(BigInteger.valueOf(index + 11L), 100, stamp)
         }
-        val quorum = StampEvents.collectPayment(events, deployment, pool, deal, 0, digest, 1000, keys)!!
+
+        val quorum = StampEvents.collectDissolve(events.shuffled() + events.first(), deployment, pool, tracker, keys)!!
         assertContentEquals(byteArrayOf(0, 1, 2, 3, 4), quorum.indices)
-        assertNull(StampEvents.collectPayment(events, deployment, pool, deal, 0, digest, 1001, keys))
+        assertEquals(5, quorum.signatures.size)
+        assertNull(StampEvents.collectDissolve(events.take(4), deployment, pool, tracker, keys))
+        assertNull(StampEvents.collectDissolve(events, deployment, pool, ByteArray(32) { 8 }, keys))
+
+        val invalid = DissolveStamp(
+            deployment.toHex(), pool.toHex(), tracker.toHex(), 0,
+            RosenSchnorr.sign(BigInteger.ONE, RosenProtocol.dissolveMessage(pool, ByteArray(32) { 8 })).toHex(),
+        )
+        val mutated = listOf(StampEvents.dissolve(BigInteger.valueOf(11), 100, invalid)) + events.drop(1)
+        assertNull(StampEvents.collectDissolve(mutated.take(5), deployment, pool, tracker, keys))
     }
 }

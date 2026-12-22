@@ -143,11 +143,14 @@ object RosenProtocol {
     val SERVICE_DOMAIN = "RIS1".encodeToByteArray()
     val ATTEST_DOMAIN = "RIA1".encodeToByteArray()
     val PAYMENT_DOMAIN = "RIP1".encodeToByteArray()
+    val DISSOLVE_DOMAIN = "RPD1".encodeToByteArray()
 
     fun dealId(encodedTerms: ByteArray): ByteArray = Blake2b256.digest(DEAL_DOMAIN, encodedTerms)
     fun serviceMessage(encodedTerms: ByteArray): ByteArray = SERVICE_DOMAIN + encodedTerms
     fun preDealMessage(attestationPoolId: ByteArray, dealId: ByteArray): ByteArray =
         ATTEST_DOMAIN + attestationPoolId.requireSize(32, "attestationPoolId") + dealId.requireSize(32, "dealId")
+    fun dissolveMessage(poolNftId: ByteArray, trackerBoxId: ByteArray): ByteArray =
+        DISSOLVE_DOMAIN + poolNftId.requireSize(32, "poolNftId") + trackerBoxId.requireSize(32, "trackerBoxId")
 
     fun paymentMessage(
         paymentPoolId: ByteArray,

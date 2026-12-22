@@ -12,7 +12,7 @@ import p2pgate.rosen.offchain.*
 class RosenRuntimeContractsTest {
     @Test
     fun `manifest contracts compile and create digest driven adapter`() {
-        val nfts = (0..5).map { String.format("%02x", it + 20).repeat(32) }
+        val nfts = (0..6).map { String.format("%02x", it + 20).repeat(32) }
         val actions = mapOf(
             "SOURCE_REPORT_ACTION_NFT" to ConstValue.Bytes(nfts[0].hexToBytes()),
             "OPEN_DISPUTE_ACTION_NFT" to ConstValue.Bytes(nfts[1].hexToBytes()),
@@ -22,7 +22,10 @@ class RosenRuntimeContractsTest {
         )
         val deal = ContractCompiler.compileResourceV6("rosen_deal.es", actions)
         val dispute = ContractCompiler.compileResourceV6("rosen_dispute.es", actions)
-        val permit = ContractCompiler.compileResourceV6("rosen_permit.es", mapOf("DISPUTE_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(dispute.bytes()))))
+        val permit = ContractCompiler.compileResourceV6("rosen_permit.es", mapOf(
+            "DISPUTE_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(dispute.bytes())),
+            "DISSOLVE_ACTION_NFT" to ConstValue.Bytes(nfts[6].hexToBytes()),
+        ))
         val pool = ContractCompiler.compileResourceV6("rosen_pool.es", actions + mapOf(
             "DEAL_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(deal.bytes())),
             "PERMIT_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(permit.bytes())),
@@ -30,8 +33,14 @@ class RosenRuntimeContractsTest {
             "PERMIT_MIN_NANOERG" to ConstValue.LongNum(1_000_000),
             "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(1_000_000),
             "ADMIT_OPERATOR_ACTION_NFT" to ConstValue.Bytes(nfts[5].hexToBytes()),
+            "DISSOLVE_ACTION_NFT" to ConstValue.Bytes(nfts[6].hexToBytes()),
         ))
-        val settlementConstants = mapOf(
+        val dissolveAction = ContractCompiler.compileResourceV6("rosen_pool_dissolve.es", mapOf(
+            "DISSOLVE_ACTION_NFT" to ConstValue.Bytes(nfts[6].hexToBytes()),
+            "TRACKER_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(pool.bytes())),
+            "PERMIT_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(permit.bytes())),
+        ))
+        val settlementConstants = actions + mapOf(
             "DEAL_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(deal.bytes())),
             "DISPUTE_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(dispute.bytes())),
             "TRACKER_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(pool.bytes())),
@@ -43,7 +52,7 @@ class RosenRuntimeContractsTest {
         val serviceMerge = ContractCompiler.compileResourceV6("rosen_deal_service_merge.es", settlementConstants)
         val noDealMerge = ContractCompiler.compileResourceV6("rosen_deal_no_deal_merge.es", settlementConstants)
         val userPayout = ContractCompiler.compileResourceV6("rosen_deal_user_payout.es", settlementConstants)
-        val open = ContractCompiler.compileResourceV6("rosen_deal_open_dispute.es", mapOf(
+        val open = ContractCompiler.compileResourceV6("rosen_deal_open_dispute.es", actions + mapOf(
             "DEAL_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(deal.bytes())),
             "DISPUTE_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(dispute.bytes())),
             "TRACKER_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(pool.bytes())),
@@ -52,6 +61,7 @@ class RosenRuntimeContractsTest {
         val admission = ContractCompiler.compileResourceV6("rosen_pool_admit_operator.es", mapOf(
             "PERMIT_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(permit.bytes())),
             "PERMIT_MIN_NANOERG" to ConstValue.LongNum(1_000_000),
+            "ADMIT_OPERATOR_ACTION_NFT" to ConstValue.Bytes(nfts[5].hexToBytes()),
         ))
         val vault = ContractCompiler.compileResourceV6("rosen_vault.es", mapOf(
             "DEAL_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(deal.bytes())),
@@ -79,9 +89,11 @@ class RosenRuntimeContractsTest {
                 nfts[2] to SigmaBridge.blake2b256(noDealMerge.bytes()).toHex(),
                 nfts[4] to SigmaBridge.blake2b256(userPayout.bytes()).toHex(),
                 nfts[1] to SigmaBridge.blake2b256(open.bytes()).toHex(),
+                nfts[6] to SigmaBridge.blake2b256(dissolveAction.bytes()).toHex(),
             ),
             admitOperatorActionNft = nfts[5], sourceReportActionNft = nfts[0],
             openDisputeActionNft = nfts[1], serviceMergeActionNft = nfts[3], noDealMergeActionNft = nfts[2], userPayoutActionNft = nfts[4],
+            dissolveActionNft = nfts[6],
             operatorRsnStake = 50_000, operatorErgStake = 500_000_000, rsnTokenId = "ee".repeat(32), emptyTree = ByteArray(33),
             dealMinNanoErg = 1_000_000, disputeMinNanoErg = 1_000_000, settlementReserve = 5_000_000,
             vaultMinNanoErg = 1_000_000, trackerMinNanoErg = 1_000_000, permitMinNanoErg = 1_000_000,
@@ -100,6 +112,7 @@ class RosenRuntimeContractsTest {
             "357ee9bf0a67266524c3c353af56022003e5a725a99dbbddab8cc612262d5e07",
             "9fc987615a0deab32d0a2250c62c93dc6dd4fb02dfee5f8524aa52cfd3a54b03",
             "019a15e137f59cd3014b5442bd1a332393d408493e95f82addd36a0f2af5a776",
+            "1a".repeat(32),
         )
         val manifest = liveManifest(
             "00173ff7092f265c17d4a6dc373e501f9f167666b16fb342c2c7ec5da76a5c45",
@@ -110,19 +123,20 @@ class RosenRuntimeContractsTest {
             actionIds,
         )
         RosenRuntimeContracts(manifest, "mainnet")
-        assertEquals("02f7d434e9128fd170c493765a5f9caa4bbc8e58004b82454f0933822fe50212", manifest.poolScriptHash)
-        assertEquals("25045232661475d960e6a42a18cb4666d7ae0a1ca1b86cfb648d55b0426b45d5", manifest.vaultScriptHash)
-        assertEquals("bb964cef3e815b598aa0466b21496ba2ed9232777aca2d125c5be6231e6eb0d7", manifest.dealScriptHash)
+        assertEquals("701a180ebdb121451b9cbf7f35e77c520b7b4e89a3efdf9a60654db2ab92c301", manifest.poolScriptHash)
+        assertEquals("4b8aa643c05afb441a71a3f29ad820733f8e00c29c25b562b32de00255e2a2f7", manifest.vaultScriptHash)
+        assertEquals("c0756a1ea558b0cf70ad6c3a2cf91d248dacc9ae640b19468e710f1a81ba9bd0", manifest.dealScriptHash)
         assertEquals("c0da0a70917d698af7d7eaef7ee59ad806c90118c7465fe7fa5ba854149053c3", manifest.disputeScriptHash)
-        assertEquals("60e5d42044afc09929fba41164d8d782c6c0c21e92df7808c2a99720f5c837f3", manifest.permitScriptHash)
+        assertEquals("013b4270360333daa529fbf8d740c7b5327793c6a33c9f8734daebc10ad3470d", manifest.permitScriptHash)
         assertEquals(
             mapOf(
-                actionIds[0] to "3f5fedfadaa801e198d9150003afb30acef57a0158ec2d2246ddb76f5a54d017",
-                actionIds[1] to "041dc7b45a6f8d6a4d726da6f04305b6de09fc884ef5739f68cb41774cbea593",
-                actionIds[2] to "8128206e3401b5478239aab9c495a2dd0a26331a1f37c3dd892628c0869f55be",
-                actionIds[3] to "31884214b20fff9fa8188024dd57a8be0313b8cccdbe6f262531f1dc99c9da08",
-                actionIds[4] to "5073ebcc272a5cf46ef999b43944b1ffb3dc172dc1fe9c67c7ef535c7f763bb9",
-                actionIds[5] to "0768cc376ddab917de9b7ba3848fe9d818f18d2de25c83eebdfeb387bdfbcc1f",
+                actionIds[0] to "92cb905c7d2fb51b9f8511baa1d5e4b91f4191e8cad38fdcd58e5eb74ed97631",
+                actionIds[1] to "4806cadec59cafa490663c0aafc8d5032ad54451236dbfa4dc262f68d01d6bc7",
+                actionIds[2] to "7e77f941d6e030a15273bde842321580e35287565616f0d7565ae8584ec7eb4e",
+                actionIds[3] to "6e5cffd7230981f7fb87f87996f2984ee4e2f58b62fd5de76a67114c7e90838e",
+                actionIds[4] to "e2c057086d64ca906e2386cab6f3e965dff22aa23102151e5e02614a55c1a0e8",
+                actionIds[5] to "77ed26775d4d5215dfa62eb777feb8cfd0615817e4123487f0a178957a6950bd",
+                actionIds[6] to "2ac8758d660a39239abc88a427a71df7b0ebbdc5494e91b9ed1582d037343127",
             ),
             manifest.actionScripts,
         )

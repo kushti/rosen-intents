@@ -30,9 +30,17 @@ data class OperatorStatusResponse(
     val readOnly: Boolean,
     val watchCounts: Map<String, Int>,
     val actionCounts: Map<String, Int>,
+    val poolDissolved: Boolean = false,
 )
 @Serializable
-data class PoolStateResponse(val poolId: String, val formed: Boolean, val formedCount: Long, val disputeTokens: Long, val permits: Int)
+data class PoolStateResponse(
+    val poolId: String,
+    val formed: Boolean,
+    val formedCount: Long,
+    val disputeTokens: Long,
+    val permits: Int,
+    val dissolved: Boolean = false,
+)
 @Serializable
 data class DealStateResponse(val dealId: String, val status: Long, val serviceDeadline: Long, val flags: Long, val dispute: String?)
 @Serializable
@@ -68,6 +76,7 @@ class OperatorRuntimeState(
     @Volatile var ergoNodeUp = false
     @Volatile var databaseUp = false
     @Volatile var relaysUp = 0
+    @Volatile var poolDissolved = false
     @Volatile var connectorHealth: Map<String, ConnectorHealth> = emptyMap()
     private val quorums = ConcurrentHashMap<String, QuorumResponse>()
 
@@ -100,7 +109,7 @@ class OperatorQueryService(
             }
         }
         if (runtime.nodeHeight >= 0 && runtime.nodeHeight - runtime.chainHeight > 2) reasons += "chain_sync_lag"
-        val automationReady = reasons.isEmpty() && !store.isAutomationPaused() && !runtime.readOnly
+        val automationReady = reasons.isEmpty() && !store.isAutomationPaused() && !runtime.readOnly && !runtime.poolDissolved
         return ReadyResponse(reasons.isEmpty(), automationReady, reasons)
     }
 
@@ -112,11 +121,14 @@ class OperatorQueryService(
             runtime.chainHeight, runtime.nodeHeight, (runtime.nodeHeight - runtime.chainHeight).coerceAtLeast(0),
             runtime.ergoNodeUp, runtime.databaseUp, runtime.relaysUp, runtime.relaysRequired,
             runtime.connectorHealth.mapValues { it.value.components }, store.isAutomationPaused(), runtime.readOnly,
-            watchCounts, actionCounts,
+            watchCounts, actionCounts, runtime.poolDissolved,
         )
     }
 
     fun poolState(): PoolStateResponse {
+        if (runtime.poolDissolved || runtime.poolId in indexer.dissolvedPools) {
+            return PoolStateResponse(runtime.poolId, formed = false, formedCount = 0, disputeTokens = 0, permits = 0, dissolved = true)
+        }
         val pool = indexer.pools.getValue(runtime.poolId)
         return PoolStateResponse(runtime.poolId, pool.formed, pool.box.longs(6)[0], pool.box.token(1).amount, pool.permits.size)
     }

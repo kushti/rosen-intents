@@ -31,8 +31,8 @@
 //     Roles sharing a pool id reuse one tracker. Destination is an input in
 //     dispute form and is not duplicated as a data-input.
 //   Outputs: var 6 vault; vars 7/8/9 source, destination, attestation pool fee
-//     outputs; var 10 UI fee output. The core preserves the action box, and the
-//     dispute script validates destination tracker recreation in dispute form.
+//     outputs; var 10 UI fee output; 5 recreated action; optional 6 recreated
+//     destination tracker in dispute form.
 //   Context vars: 0=actionCode*10+selfOutputIndex (not read here); 1=report form
 //     (0 direct, 1 dispute); 2=eventDigest; 3=reportHeight; 4=five destination
 //     operator indices and 5=their signatures (direct only); 6=vault output;
@@ -40,6 +40,11 @@
 {
   val PAYMENT_DOMAIN = fromBase16("52495031")
   val actionInputValid = INPUTS(2).id == SELF.id
+  val actionNftValid = SELF.tokens.size == 1 && SELF.tokens(0)._1 == %%SERVICE_MERGE_ACTION_NFT%% && SELF.tokens(0)._2 == 1L
+  val actionOut = OUTPUTS(5)
+  val actionPreserved =
+    actionOut.propositionBytes == SELF.propositionBytes &&
+    actionOut.value >= SELF.value && actionOut.tokens == SELF.tokens
 
   val trackerValid = { (tracker: Box) =>
     val keys = tracker.R4[Coll[Coll[Byte]]].get
@@ -195,7 +200,7 @@
 
   // Require USER_PAID, a known report form, safe fee arithmetic, and all transitions.
   sigmaProp(
-    actionInputValid && counterpartsValid &&
+    actionInputValid && actionNftValid && actionPreserved && counterpartsValid &&
     dealNumbers(3) == 1L && (reportForm == 0 || reportForm == 1) &&
     vaultOutstanding >= payoutAmount && trackersValid && directValid && disputeValid && feesValid && vaultOutValid
   )

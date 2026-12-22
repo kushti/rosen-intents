@@ -44,6 +44,9 @@ class RosenAppkitAdapter(
     fun boxes(models: List<RosenBox>): List<ErgoBox> = models.map(::box)
     fun candidates(models: List<RosenBox>): List<ErgoBoxCandidate> = models.map(::candidate)
 
+    fun withAdditionalTrees(additionalTrees: Map<String, ErgoTree>): RosenAppkitAdapter =
+        if (additionalTrees.isEmpty()) this else RosenAppkitAdapter(trees + additionalTrees, avlTrees, groups, avlTreeResolver, groupResolver)
+
     private fun tree(model: RosenBox): ErgoTree = trees[model.scriptHash]
         ?: error("missing ErgoTree for ${model.scriptHash} (${model.id})")
 

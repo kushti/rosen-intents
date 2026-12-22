@@ -29,10 +29,12 @@ class RosenRuntimeContracts(
     val disputeTree = ContractCompiler.compileResourceV6("rosen_dispute.es", actionConstants, prefix)
     val permitTree = ContractCompiler.compileResourceV6("rosen_permit.es", mapOf(
         "DISPUTE_SCRIPT_HASH" to bytes(hash(disputeTree)),
+        "DISSOLVE_ACTION_NFT" to bytes(manifest.dissolveActionNft),
     ), prefix)
     val admitOperatorTree = ContractCompiler.compileResourceV6("rosen_pool_admit_operator.es", mapOf(
         "PERMIT_SCRIPT_HASH" to bytes(hash(permitTree)),
         "PERMIT_MIN_NANOERG" to ConstValue.LongNum(manifest.permitMinNanoErg),
+        "ADMIT_OPERATOR_ACTION_NFT" to bytes(manifest.admitOperatorActionNft),
     ), prefix)
     val poolTree = ContractCompiler.compileResourceV6("rosen_pool.es", actionConstants + mapOf(
         "DEAL_SCRIPT_HASH" to bytes(hash(dealTree)),
@@ -41,8 +43,14 @@ class RosenRuntimeContracts(
         "PERMIT_MIN_NANOERG" to ConstValue.LongNum(manifest.permitMinNanoErg),
         "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(manifest.disputeMinNanoErg),
         "ADMIT_OPERATOR_ACTION_NFT" to bytes(manifest.admitOperatorActionNft),
+        "DISSOLVE_ACTION_NFT" to bytes(manifest.dissolveActionNft),
     ), prefix)
-    private val settlementActionConstants = mapOf(
+    val dissolveActionTree = ContractCompiler.compileResourceV6("rosen_pool_dissolve.es", mapOf(
+        "DISSOLVE_ACTION_NFT" to bytes(manifest.dissolveActionNft),
+        "TRACKER_SCRIPT_HASH" to bytes(hash(poolTree)),
+        "PERMIT_SCRIPT_HASH" to bytes(hash(permitTree)),
+    ), prefix)
+    private val settlementActionConstants = actionConstants + mapOf(
         "DEAL_SCRIPT_HASH" to bytes(hash(dealTree)),
         "DISPUTE_SCRIPT_HASH" to bytes(hash(disputeTree)),
         "TRACKER_SCRIPT_HASH" to bytes(hash(poolTree)),
@@ -54,7 +62,7 @@ class RosenRuntimeContracts(
     val serviceMergeTree = ContractCompiler.compileResourceV6("rosen_deal_service_merge.es", settlementActionConstants, prefix)
     val noDealMergeTree = ContractCompiler.compileResourceV6("rosen_deal_no_deal_merge.es", settlementActionConstants, prefix)
     val userPayoutTree = ContractCompiler.compileResourceV6("rosen_deal_user_payout.es", settlementActionConstants, prefix)
-    val openDisputeTree = ContractCompiler.compileResourceV6("rosen_deal_open_dispute.es", mapOf(
+    val openDisputeTree = ContractCompiler.compileResourceV6("rosen_deal_open_dispute.es", actionConstants + mapOf(
         "DEAL_SCRIPT_HASH" to bytes(hash(dealTree)),
         "DISPUTE_SCRIPT_HASH" to bytes(hash(disputeTree)),
         "TRACKER_SCRIPT_HASH" to bytes(hash(poolTree)),
@@ -86,6 +94,7 @@ class RosenRuntimeContracts(
         require(manifest.actionScripts[manifest.noDealMergeActionNft] == hash(noDealMergeTree)) { "NoDealMerge script hash mismatch" }
         require(manifest.actionScripts[manifest.userPayoutActionNft] == hash(userPayoutTree)) { "UserPayout script hash mismatch" }
         require(manifest.actionScripts[manifest.openDisputeActionNft] == hash(openDisputeTree)) { "OpenDispute script hash mismatch" }
+        require(manifest.actionScripts[manifest.dissolveActionNft] == hash(dissolveActionTree)) { "Dissolve action script hash mismatch" }
     }
 
     fun trees(additionalTrees: Map<String, sigma.ast.ErgoTree> = emptyMap()): Map<String, sigma.ast.ErgoTree> = mapOf(
@@ -100,6 +109,7 @@ class RosenRuntimeContracts(
         manifest.actionScripts.getValue(manifest.noDealMergeActionNft) to noDealMergeTree,
         manifest.actionScripts.getValue(manifest.userPayoutActionNft) to userPayoutTree,
         manifest.actionScripts.getValue(manifest.openDisputeActionNft) to openDisputeTree,
+        manifest.actionScripts.getValue(manifest.dissolveActionNft) to dissolveActionTree,
     ) + additionalTrees
 
     fun adapter(

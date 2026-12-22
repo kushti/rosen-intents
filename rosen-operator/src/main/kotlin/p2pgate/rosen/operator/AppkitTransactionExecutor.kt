@@ -18,9 +18,10 @@ class AppkitTransactionExecutor(
     private val client: ColdErgoClient,
     private val node: RosenErgoNode,
     private val secret: BigInteger,
+    private val additionalTrees: (ActionRecord) -> Map<String, sigma.ast.ErgoTree> = { emptyMap() },
 ) : TransactionExecutor {
     override suspend fun execute(action: ActionRecord): ActionRecord = try {
-        val unsigned = builder.build(action.transaction, contextTypes(action.type))
+        val unsigned = builder.withAdditionalTrees(additionalTrees(action)).build(action.transaction, contextTypes(action.type))
         val signed = client.execute { context ->
             context.newProverBuilder().withDLogSecret(secret).build().sign(unsigned)
         }
@@ -54,6 +55,7 @@ class AppkitTransactionExecutor(
             changeAddress: ErgoAddress,
             node: RosenErgoNode,
             secret: BigInteger,
+            additionalTrees: (ActionRecord) -> Map<String, sigma.ast.ErgoTree> = { emptyMap() },
         ): AppkitTransactionExecutor {
             val networkType = if (network.equals("mainnet", true)) NetworkType.MAINNET else NetworkType.TESTNET
             val executor = AppkitTransactionExecutor(
@@ -63,6 +65,7 @@ class AppkitTransactionExecutor(
                 ColdErgoClient(networkType, rosenColdParameters(networkType)),
                 node,
                 secret,
+                additionalTrees,
             )
             return executor
         }
@@ -80,4 +83,5 @@ internal fun contextTypes(type: OperatorActionType): Map<Int, RosenContextTypes>
         1 to RosenContextTypes(byteVariables = setOf(0)),
     )
     OperatorActionType.FINALIZE_DISPUTE -> mapOf(0 to RosenContextTypes(byteVariables = setOf(0, 1)))
+    OperatorActionType.DISSOLVE_POOL -> mapOf(0 to RosenContextTypes(byteVariables = setOf(0)))
 }

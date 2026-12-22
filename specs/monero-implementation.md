@@ -47,7 +47,7 @@ blake2b256(
 | 1 | `serviceDepositAddress` | Address to which the user pays the service |
 | 2 | `receivingAddress` | Address to which the service pays the user |
 
-For tags 0 and 1, `expectedAmount` is `sourceAmount`; for tag 2 it is `minimumReceiveAmount`. The vault id and nonce prevent reuse across deals. The amount binds the expectation used later by exact payment checks. This commitment does not establish who the Monero sender was.
+For tags 0 and 1, `expectedAmount` is `sourceAmount`; for tag 2 it is `minimumReceiveAmount`. The vault id and nonce prevent reuse across deals. The amount binds the minimum expectation used later by payment checks. This commitment does not establish who the Monero sender was.
 
 Only standard and subaddress forms are hashable. The vault id must be 32 bytes, the nonce non-negative, and the expected amount positive.
 
@@ -110,7 +110,7 @@ The event digest is `blake2b256(eventBytes)`. Confirmation count is deliberately
 5. The relevant address commitment is recomputed. Kind 0 checks `serviceDepositAddress`; kind 1 checks `receivingAddress`.
 6. The deal id is present in the current tracked deal set.
 
-An accepted watch contains the deal id, encoded terms, full address opening, report kind, exact piconero amount, expiry, and confirmation requirement. Repeating an identical registration is idempotent; conflicting fields produce a conflict.
+An accepted watch contains the deal id, encoded terms, full address opening, report kind, committed piconero amount, expiry, and confirmation requirement. Repeating an identical registration is idempotent; conflicting fields produce a conflict.
 
 ### 4.2 Attestation order
 
@@ -121,11 +121,11 @@ An accepted watch contains the deal id, encoded terms, full address opening, rep
 3. Reject a txid attached to another deal as `replay`.
 4. Recompute the deal-bound message and call wallet `check_tx_proof`.
 5. Require `good=true` and `inPool=false`, otherwise `bad_proof`.
-6. Require the proof's received amount to equal the watch amount exactly, otherwise `wrong_amount`.
+6. Require the proof's received amount to be at least the watch amount, otherwise `wrong_amount`. Exact payment and overpayment are accepted; underpayment is rejected.
 7. Fetch the transaction from the daemon. Missing transaction gives `tx_not_found`; a different returned hash gives `height_mismatch`.
 8. Read inclusion height and canonical block header from the daemon. A mempool transaction remains `Pending(0, required)`.
 9. Compute `confirmations = daemonHeight - inclusionHeight`. Below the watch requirement, store `CONFIRMING` and return `Pending(confirmations, required)`.
-10. Build the 142-byte event and its digest.
+10. Build the 142-byte event and its digest using the committed watch amount, so an overpayment does not change the canonical deal amount or digest.
 11. Ask the operator signer for a RIP1 payment stamp. On acceptance, store `SIGNED`, the digest, inclusion height/hash, locator, and proof.
 
 The signed payload is:
@@ -146,7 +146,7 @@ The signed payload is:
 | `bad_txid` | Malformed txid |
 | `replay` | Txid already belongs to another deal |
 | `bad_proof` | Wallet returns `good=false` or `inPool=true` |
-| `wrong_amount` | Proof-received amount differs from the deal amount |
+| `wrong_amount` | Proof-received amount is below the deal amount |
 | `tx_not_found` | Daemon does not know the transaction |
 | `height_mismatch` | Daemon returns a different transaction hash |
 | `Pending` | Mempool transaction or insufficient confirmations |
@@ -228,7 +228,7 @@ export JAVA_HOME="$HOME/.local/opt/jdk-17.0.20.1+1"
 python3 scripts/monero_vectors.py --check
 ```
 
-Focused suites include `RosenMoneroPipelineSpec`, connector tests, proof-message/event tests, and real-deal journal recovery tests. Mocked negatives cover bad and in-pool proofs, wrong amount, malformed txid, unknown transaction, expiry, replay, and reorg. `realMoneroNegativeCheck` runs the real wallet mutations when local Monero testnet services are available.
+Focused suites include `RosenMoneroPipelineSpec`, connector tests, proof-message/event tests, and real-deal journal recovery tests. Mocked negatives cover bad and in-pool proofs, underpayment, malformed txid, unknown transaction, expiry, replay, and reorg; an overpayment case confirms acceptance with the committed amount in the event digest. `realMoneroNegativeCheck` runs the real wallet mutations when local Monero testnet services are available.
 
 ### 7.3 Primary source references
 

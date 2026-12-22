@@ -269,6 +269,18 @@ public final class SigmaBridge {
         return sigma.ast.ErgoTree.fromSigmaBoolean(pk);
     }
 
+    public static sigma.ast.ErgoTree p2pkTree(byte[] encodedKey) {
+        sigma.GroupElement ge = groupElement(encodedKey);
+        if (!(ge instanceof sigma.data.CGroupElement)) {
+            throw new IllegalArgumentException("encoded key is not a group element");
+        }
+        return p2pkTree(new sigma.data.ProveDlog(((sigma.data.CGroupElement) ge).wrappedValue()));
+    }
+
+    public static byte[] p2pkScriptHash(byte[] encodedKey) {
+        return blake2b256(p2pkTree(encodedKey).bytes());
+    }
+
     // ---------------------------------------------------------------- context extension
 
     public static sigma.interpreter.ContextExtension contextExtension(

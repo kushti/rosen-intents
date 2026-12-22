@@ -548,7 +548,7 @@ private class EthereumUsdtNonpaymentDriver(
     }
 
     companion object {
-        private val ACTION_NAMES = listOf("admit", "sourceReport", "openDispute", "serviceMerge", "noDealMerge", "userPayout")
+        private val ACTION_NAMES = listOf("admit", "sourceReport", "openDispute", "serviceMerge", "noDealMerge", "userPayout", "dissolve")
     }
 }
 

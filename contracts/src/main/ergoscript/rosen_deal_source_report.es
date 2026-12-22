@@ -24,15 +24,20 @@
 //   Inputs: 0 deal; 2 this action. Dispute form adds 3 source tracker and
 //     4 finalized source PAID dispute. Input 1 is not read.
 //   Data-inputs: direct form 0 formed source tracker; dispute form none.
-//   Outputs: var 6 recreated deal. The core preserves the action box, and the
-//     dispute script validates tracker recreation in dispute form. Deal value and
-//     tokens are preserved; dispute ERG and one dispute token return to the tracker.
+//   Outputs: 0 recreated deal selected by var 6; 1 recreated action; optional
+//     2 recreated source tracker in dispute form. Deal value and tokens are
+//     preserved; dispute ERG and one dispute token return to the tracker.
 //   Context vars: 0=actionCode*10+selfOutputIndex (not read here); 1=report form
 //     (0 direct, 1 dispute); 2=eventDigest; 3=reportHeight; 4=five operator indices
 //     and 5=their signatures (direct only); 6=deal output.
 {
   val PAYMENT_DOMAIN = fromBase16("52495031")
   val actionInputValid = INPUTS(2).id == SELF.id
+  val actionNftValid = SELF.tokens.size == 1 && SELF.tokens(0)._1 == %%SOURCE_REPORT_ACTION_NFT%% && SELF.tokens(0)._2 == 1L
+  val actionOut = OUTPUTS(1)
+  val actionPreserved =
+    actionOut.propositionBytes == SELF.propositionBytes &&
+    actionOut.value >= SELF.value && actionOut.tokens == SELF.tokens
 
   val trackerValid = { (tracker: Box) =>
     val keys = tracker.R4[Coll[Coll[Byte]]].get
@@ -112,7 +117,7 @@
 
   // Require ACTIVE input and a valid direct or dispute source report.
   sigmaProp(
-    actionInputValid && counterpartsValid && dealNumbers(3) == 0L &&
+    actionInputValid && actionNftValid && actionPreserved && counterpartsValid && dealNumbers(3) == 0L &&
     (reportForm == 0 || reportForm == 1) && directValid && disputeValid && dealOutValid
   )
 }

@@ -26,13 +26,18 @@
 //   Inputs: 0 vault; 1 deal; 2 this action. If the source flag is set, add
 //     3 source tracker and 4 finalized source NOT_PAID dispute.
 //   Data-inputs: none.
-//   Outputs: var 1 recreated vault. The core preserves the action box, and the
-//     dispute script validates source tracker recreation. All deal ERG returns
-//     to the vault; dispute ERG/token returns to the tracker.
+//   Outputs: 0 recreated vault; 1 recreated action; optional 2 recreated source
+//     tracker. The dispute script validates source tracker recreation. All deal
+//     ERG returns to the vault; dispute ERG/token returns to the tracker.
 //   Context vars: 0=actionCode*10+selfOutputIndex (not read here); 1=vault output.
 //     No other vars are read.
 {
   val actionInputValid = INPUTS(2).id == SELF.id
+  val actionNftValid = SELF.tokens.size == 1 && SELF.tokens(0)._1 == %%NO_DEAL_MERGE_ACTION_NFT%% && SELF.tokens(0)._2 == 1L
+  val actionOut = OUTPUTS(1)
+  val actionPreserved =
+    actionOut.propositionBytes == SELF.propositionBytes &&
+    actionOut.value >= SELF.value && actionOut.tokens == SELF.tokens
 
   val trackerValid = { (tracker: Box) =>
     val keys = tracker.R4[Coll[Coll[Byte]]].get
@@ -95,7 +100,7 @@
 
   // Require ACTIVE status, H0+360 expiry, sufficient quota, and all transitions.
   sigmaProp(
-    actionInputValid && counterpartsValid &&
+    actionInputValid && actionNftValid && actionPreserved && counterpartsValid &&
     dealNumbers(3) == 0L && HEIGHT > dealNumbers(2) + 360L &&
     vaultOutstanding >= payoutAmount && sourceReportValid && vaultOutValid
   )

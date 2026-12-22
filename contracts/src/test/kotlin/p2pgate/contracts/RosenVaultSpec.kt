@@ -58,6 +58,7 @@ class RosenVaultSpec {
             ), prefix)
             for (action in 0..4) {
                 ContractCompiler.compileResourceV6(ROSEN_DEAL_ACTION_RESOURCES[action], mapOf(
+                    ROSEN_DEAL_ACTION_NFT_CONSTANTS[action] to ConstValue.Bytes(actionNfts[action]),
                     "DEAL_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(dealTree.bytes())),
                     "DISPUTE_SCRIPT_HASH" to ConstValue.Bytes(ByteArray(32)),
                     "TRACKER_SCRIPT_HASH" to ConstValue.Bytes(ByteArray(32)),
@@ -359,7 +360,7 @@ class RosenVaultSpec {
     fun `merge rejects wrong tracker token return`() {
         val fx = RosenMergeFixture(action = 2, sourceFlag = 1L)
         val outputs = fx.outputs().toMutableList()
-        outputs[1] = withTokenAmount(outputs[1], 1, 100L)
+        outputs[2] = withTokenAmount(outputs[2], 1, 100L)
         assertFalse(fx.verify(outputs = outputs))
     }
 
@@ -386,6 +387,18 @@ class RosenVaultSpec {
         val missingNft = original.toMutableList()
         missingNft[missingNft.lastIndex] = withTokenAmount(action, 0, 0L)
         assertFalse(fx.verify(outputs = missingNft))
+
+        val relocated = listOf(original[0], original[0], action)
+        assertFalse(fx.verify(outputs = relocated))
+    }
+
+    @Test
+    fun `merge actions reject malformed action NFT and weakened recreation`() {
+        for (action in 2..4) {
+            val fx = RosenMergeFixture(action = action)
+            assertTrue(fx.verify(), "positive ${ROSEN_DEAL_ACTION_RESOURCES[action]} path")
+            fx.verifyActionAuthenticationMutations()
+        }
     }
 
 }
@@ -667,6 +680,7 @@ private class RosenMergeFixture(
     private val disputeTree = ContractCompiler.compileResourceV6("rosen_dispute.es", actionNftConstants)
     private val permitTree = ContractCompiler.compileResourceV6("rosen_permit.es", mapOf(
         "DISPUTE_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(disputeTree.bytes())),
+        "DISSOLVE_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 26 }),
     ))
     private val poolTree = ContractCompiler.compileResourceV6("rosen_pool.es", actionNftConstants + mapOf(
         "DEAL_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(dealTree.bytes())),
@@ -675,10 +689,12 @@ private class RosenMergeFixture(
         "PERMIT_MIN_NANOERG" to ConstValue.LongNum(1_000_000L),
         "DISPUTE_MIN_NANOERG" to ConstValue.LongNum(1_000_000L),
         "ADMIT_OPERATOR_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 25 }),
+        "DISSOLVE_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 26 }),
     ))
     private val trackerScriptHash = SigmaBridge.blake2b256(poolTree.bytes())
     private val disputeScriptHash = SigmaBridge.blake2b256(disputeTree.bytes())
     val actionTree: ErgoTree = ContractCompiler.compileResourceV6(ROSEN_DEAL_ACTION_RESOURCES[action], mapOf(
+        ROSEN_DEAL_ACTION_NFT_CONSTANTS[action] to ConstValue.Bytes(actionNftId),
         "DEAL_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(dealTree.bytes())),
         "DISPUTE_SCRIPT_HASH" to ConstValue.Bytes(disputeScriptHash),
         "TRACKER_SCRIPT_HASH" to ConstValue.Bytes(trackerScriptHash),
@@ -845,10 +861,10 @@ private class RosenMergeFixture(
 
     fun outputs(): List<ErgoBoxCandidate> {
         val base = when (action) {
-            2 -> if (sourceFlag == 1L) {
-                listOf(vaultOut(), trackerOut(sourceTracker, dispute(0L, 2L)))
+            2 -> listOf(vaultOut(), actionOut()) + if (sourceFlag == 1L) {
+                listOf(trackerOut(sourceTracker, dispute(0L, 2L)))
             } else {
-                listOf(vaultOut())
+                emptyList()
             }
             3 -> listOf(
                 vaultOut(),
@@ -856,6 +872,7 @@ private class RosenMergeFixture(
                 feeOut(fee(payoutAmount, 5L)),
                 feeOut(fee(payoutAmount, 5L)),
                 feeOut(fee(payoutAmount, 5L)),
+                actionOut(),
             ) + if (reportForm == 1L) listOf(trackerOut(destinationTracker, dispute(1L, 1L))) else emptyList()
             else -> listOf(
                 vaultOut(),
@@ -864,9 +881,10 @@ private class RosenMergeFixture(
                 feeOut(fee(payoutAmount, 5L)),
                 feeOut(fee(payoutAmount, 10L)),
                 backupOut(),
+                actionOut(),
             ) + if (destinationFlag == 2L) listOf(trackerOut(destinationTracker, dispute(1L, 2L))) else emptyList()
         }
-        return base + actionOut()
+        return base
     }
 
     fun inputs(): List<ErgoBox> = when (action) {
@@ -920,12 +938,28 @@ private class RosenMergeFixture(
         )
     }
 
+    fun verifyActionAuthenticationMutations() = assertDealActionAuthenticationRejected(
+        inputs(), dataInputs(), outputs(),
+    ) { self, mutatedInputs, mutatedOutputs ->
+        driver.verifySpend(
+            actionTree, self, mutatedInputs, dataInputs(), mutatedOutputs, 1000,
+            vars = vars() + (0 to SigmaBridge.byteConst(action * 10 + if (action == 2) 1 else mutatedOutputs.size - 1)),
+        )
+    }
+
     fun verify(
         vars: Map<Int, EvaluatedValue<out SType>> = vars(),
         outputs: List<ErgoBoxCandidate> = outputs(),
         inputs: List<ErgoBox> = inputs(),
         dataInputs: List<ErgoBox> = dataInputs(),
     ): Boolean {
+        val actionOutputIndex = when (action) {
+            2 -> 1
+            3 -> 5
+            4 -> 6
+            else -> outputs.size - 1
+        }
+        val actionSelector = action * 10 + actionOutputIndex
         val vaultOk = driver.verifySpend(
             vaultTree,
             inputs[0],
@@ -933,7 +967,7 @@ private class RosenMergeFixture(
             dataInputs = dataInputs,
             outputs = outputs,
             height = 1000,
-            vars = mapOf(0 to SigmaBridge.byteConst(action * 10)),
+            vars = mapOf(0 to SigmaBridge.byteConst(actionSelector)),
         )
         val dealOk = driver.verifySpend(
             dealTree,
@@ -942,7 +976,7 @@ private class RosenMergeFixture(
             dataInputs = dataInputs,
             outputs = outputs,
             height = 1000,
-            vars = mapOf(0 to SigmaBridge.byteConst(action * 10)),
+            vars = mapOf(0 to SigmaBridge.byteConst(actionSelector)),
         )
         val actionOk = driver.verifySpend(
             actionTree,
@@ -951,12 +985,12 @@ private class RosenMergeFixture(
             dataInputs = dataInputs,
             outputs = outputs,
             height = 1000,
-            vars = vars + (0 to SigmaBridge.byteConst(action * 10 + outputs.size - 1)),
+            vars = vars + (0 to SigmaBridge.byteConst(actionSelector)),
         )
         val trackerOutputIndex = when {
-            action == 2 && sourceFlag == 1L -> 1
-            action == 3 && reportForm == 1L -> 5
-            action == 4 && destinationFlag == 2L -> 6
+            action == 2 && sourceFlag == 1L -> 2
+            action == 3 && reportForm == 1L -> 6
+            action == 4 && destinationFlag == 2L -> 7
             else -> null
         }
         val poolOk = trackerOutputIndex == null || driver.verifySpend(
@@ -966,7 +1000,7 @@ private class RosenMergeFixture(
             dataInputs = dataInputs,
             outputs = outputs,
             height = 1000,
-            vars = mapOf(0 to SigmaBridge.byteConst(20 + trackerOutputIndex)),
+            vars = mapOf(0 to SigmaBridge.byteConst(20 + actionOutputIndex)),
         )
         val disputeOk = trackerOutputIndex == null || driver.verifySpend(
             disputeTree,

@@ -83,7 +83,7 @@ class RosenMoneroPipeline(
         val message = ProofMessage.proofMessage(hexToBytes(dealId))
         val proofResult = wallet.checkTxProof(txid, entry.address, message, proof)
         if (!proofResult.good || proofResult.inPool) return AttestOutcome.Rejected("bad_proof")
-        if (proofResult.received != entry.amountPiconero) {
+        if (proofResult.received < entry.amountPiconero) {
             store.update(entry.copy(status = RosenWatchStatus.REJECTED, rejectReason = "wrong_amount"))
             return AttestOutcome.Rejected("wrong_amount")
         }

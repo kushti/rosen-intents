@@ -110,10 +110,10 @@ private class RealMoneroNegativeRunner(
         cases += NegativeCase(name, "$expectedOutcome with ${if (expectedOutcome == "accepted") 1 else 0} signing requests", "$actual with $signingRequests signing requests", passed)
     }
 
-    suspend fun wrongAmountCase() {
+    suspend fun underpaymentCase() {
         val terms = pipelineTerms(amount + 1)
         val reboundProof = wallet.getTxProof(txid, address, ProofMessage.proofMessage(terms.dealId))
-        pipelineCase("wrong amount", amount + 1, "wrong_amount", reboundProof)
+        pipelineCase("underpayment", amount + 1, "wrong_amount", reboundProof)
     }
 
     fun report(): JsonObject {
@@ -167,7 +167,7 @@ fun main(args: Array<String>) = runBlocking {
     val vaultNft = Json.parseToJsonElement(output.resolve("vault-assets.json").readText()).jsonObject.getValue("vaultNft").jsonObject.getValue("tokenId").jsonPrimitive.content
     val testRsn = Json.parseToJsonElement(output.resolve("test-rsn.json").readText()).jsonObject.getValue("tokenId").jsonPrimitive.content
     val actionAssets = Json.parseToJsonElement(output.resolve("action-assets.json").readText()).jsonObject
-    val actionIds = listOf("admit", "sourceReport", "openDispute", "serviceMerge", "noDealMerge", "userPayout")
+    val actionIds = listOf("admit", "sourceReport", "openDispute", "serviceMerge", "noDealMerge", "userPayout", "dissolve")
         .map { actionAssets.getValue(it).jsonObject.getValue("tokenId").jsonPrimitive.content }
     val fundingAddress = "9eh9WDsRAsujyFx4x7YeSoxrLCqmhuQihDwgsWVqEuXte7QJRCU"
     val backupHash = SigmaBridge.blake2b256(Address.create(fundingAddress).ergoAddress.script().bytes()).toHex()
@@ -185,7 +185,7 @@ fun main(args: Array<String>) = runBlocking {
         runner.walletCase("wrong deal message", message = ProofMessage.proofMessage(ByteArray(32) { 9 }))
         runner.walletCase("wrong real transaction", transactionId = OTHER_TESTNET_TXID)
         runner.walletCase("wrong recipient", recipient = OTHER_TESTNET_ADDRESS)
-        runner.wrongAmountCase()
+        runner.underpaymentCase()
         runner.walletCase("final untouched proof", validBaseline = true)
         val report = runner.report()
         output.resolve("real-monero-negative-check.json").writeText(report.toString())

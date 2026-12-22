@@ -33,4 +33,22 @@ class OperatorQueryServiceTest {
         assertFalse(query.recentErrors(10).single().result.contains(sensitive))
         assertTrue(query.recentErrors(10).single().result.contains("redacted"))
     }
+
+    @Test
+    fun `dissolved pool remains queryable and disables automation readiness`() {
+        val store = InMemoryOperatorStore()
+        val runtime = OperatorRuntimeState("04".repeat(32), "01".repeat(32), 0, setOf(OperatorRole.ATTESTATION), false, 0).apply {
+            chainHeight = 10
+            nodeHeight = 10
+            ergoNodeUp = true
+            poolDissolved = true
+        }
+        val indexer = p2pgate.rosen.offchain.RosenIndexer(operatorTestManifest()).also {
+            it.dissolvedPools += runtime.poolId
+        }
+        val query = OperatorQueryService(indexer, store, runtime, null, null)
+        assertTrue(query.poolState().dissolved)
+        assertTrue(query.status().poolDissolved)
+        assertFalse(query.ready().automationReady)
+    }
 }

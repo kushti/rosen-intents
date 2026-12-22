@@ -7,11 +7,13 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import p2pgate.rosen.offchain.ChainTransaction
 import p2pgate.rosen.offchain.RosenIndexer
+import p2pgate.rosen.offchain.nostr.DissolveStamp
 
 class OperatorControlServiceTest {
     @Test
@@ -30,6 +32,8 @@ class OperatorControlServiceTest {
             override suspend fun openDispute(dealId: String, reportKind: Int, stateVersion: Int) = transaction
             override suspend fun vote(dealId: String, eventDigest: ByteArray, stateVersion: Int) = transaction
             override suspend fun finalizeDispute(dealId: String, paidDigest: ByteArray?, stateVersion: Int) = transaction
+            override suspend fun dissolveStamp(stateVersion: Int) = DissolveStamp("04".repeat(32), "01".repeat(32), "02".repeat(32), 0, "aa")
+            override suspend fun dissolvePool(stamps: List<DissolveStamp>, stateVersion: Int) = transaction
         }
         val executor = object : TransactionExecutor {
             var executions = 0
@@ -63,6 +67,22 @@ class OperatorControlServiceTest {
         assertFailsWith<IllegalArgumentException> {
             control.execute("prepare_top_up", args("amountNanoErg" to JsonPrimitive(1000), "stateVersion" to JsonPrimitive(10)))
         }
+        val stamp = control.execute("sign_pool_dissolution", args("stateVersion" to JsonPrimitive(10)))
+        val dissolutionArgs = JsonObject(mapOf(
+            "stateVersion" to JsonPrimitive(10),
+            "stamps" to JsonArray(List(5) { stamp }),
+        ))
+        val dissolution = control.execute("prepare_pool_dissolution", dissolutionArgs)
+        assertEquals("DISSOLVE_POOL", dissolution.jsonObject.getValue("type").jsonPrimitive.content)
+        assertEquals(
+            dissolution.jsonObject.getValue("id").jsonPrimitive.content,
+            control.execute("prepare_pool_dissolution", dissolutionArgs).jsonObject.getValue("id").jsonPrimitive.content,
+        )
+        control.execute("cancel_prepared_action", args(
+            "kind" to JsonPrimitive("outbox"),
+            "id" to JsonPrimitive(dissolution.jsonObject.getValue("id").jsonPrimitive.content),
+            "requestHash" to JsonPrimitive(dissolution.jsonObject.getValue("requestHash").jsonPrimitive.content),
+        ))
         val prepared = control.execute("prepare_dispute_action", args(
             "actionType" to JsonPrimitive("VOTE"), "dealId" to JsonPrimitive("deal"),
             "eventDigest" to JsonPrimitive("aa".repeat(32)), "stateVersion" to JsonPrimitive(10),

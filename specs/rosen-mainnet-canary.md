@@ -9,7 +9,7 @@ This is a manual mainnet test of two pools, one vault, and up to four sequential
 
 Vault TopUp, Freeze, AnnounceWithdrawal, CompleteWithdrawal, and dispute burn are disabled and excluded. Only Commit and final settlement actions can spend the canary vault.
 
-Use valueless test collateral and capped ERG/RSN amounts. Expect sixteen pool stakes and the remaining vault balance to stay locked. Do not use a valuable vault asset or assume owner withdrawal. XMR is required only for Stage 2.
+Use valueless test collateral and capped ERG/RSN amounts. Expect sixteen pool stakes and the remaining vault balance to stay locked unless a pool is explicitly dissolved by five of its eight operators. Do not use a valuable vault asset or assume owner withdrawal. XMR is required only for Stage 2.
 
 ## 1. Local acceptance gate
 
@@ -33,7 +33,7 @@ Generate a template only as a starting point:
 
 Replace every placeholder with the selected mainnet deployment values:
 
-- deployment id, funding address, script hashes, and six unique action NFT ids;
+- deployment id, funding address, script hashes, and seven unique action NFT ids;
 - two distinct pool NFT/dispute/operator token triples and fee recipients;
 - pilot RSN id and capped operator stakes;
 - valueless collateral id, vault NFT, deal-token id, capped amounts, owner key, and recipients;
@@ -52,17 +52,17 @@ Compute and review the complete cost report:
 The report includes:
 
 - the selected evidence mode and deal count;
-- 37 transactions and 0.037 ERG miner fees for Stage 1, or 56 transactions and 0.056 ERG for the full matrix, at 0.001 ERG each;
+- 38 transactions and 0.038 ERG miner fees for Stage 1, or 57 transactions and 0.057 ERG for the full matrix, at 0.001 ERG each;
 - sixteen locked ERG/RSN permit stakes;
 - sealed vault ERG and test collateral.
 
-Transaction prefixes are 37, 47, 51, and 56 transactions for one through four deals. The full 56 comprise:
+Transaction prefixes are 38, 48, 52, and 57 transactions for one through four deals. The full 57 comprise:
 
-- 18 setup transactions: six pool-asset mints, two pool genesis transactions, six action-NFT/action-box transactions, three vault-asset mints, and one vault genesis;
+- 19 setup transactions: six pool-asset mints, two pool genesis transactions, seven action-NFT/action-box transactions, three vault-asset mints, and one vault genesis;
 - 16 operator admissions;
 - 22 transactions across the four deals.
 
-Stage 1 includes only Commit, SourceReport, and ServiceMerge after the 34 setup/admission transactions. Stop if any cap is exceeded. Record the approved descriptor hash before broadcasting.
+Stage 1 includes only Commit, SourceReport, and ServiceMerge after the 35 setup/admission transactions. Stop if any cap is exceeded. Record the approved descriptor hash before broadcasting.
 
 ## 3. Verify the node and activation
 
@@ -92,7 +92,7 @@ For each pool:
 4. Use `RosenDeploymentFactory.admitOperator` for indices 0–7. Each transaction has tracker, permit-funding, and action inputs, with tracker/permit/action outputs. Confirm before the next admission.
 5. After the eighth admission, require `formedCount=8`, zero tracker operator tokens, and eight current permits reconstructed from the node.
 
-Permits have no exit path, so every operator stake is locked from admission.
+Permit stake remains locked unless five of the eight registered operators explicitly approve DissolvePool. There is no unilateral exit path.
 
 ## 5. Deploy the vault
 
@@ -153,7 +153,20 @@ Repeat Deal 0 with real capped source and destination payments, real `check_tx_p
 
 At nominal two-minute blocks, allow four hours for the source opening window, six hours for destination NOT_PAID, and twelve hours for source NOT_PAID. No seven-day withdrawal wait is needed.
 
-## 8. Reconcile and export evidence
+## 8. Optional pool dissolution
+
+Dissolution is outside the standard deal matrix and adds one transaction and 0.001 ERG per dissolved pool. Use it only after reviewing active deals and disputes. Five operators sign the exact current tracker with `"RPD1" || poolNftId || trackerBoxId`; one operator then prepares and broadcasts the transaction.
+
+For the basis deployment driver:
+
+```bash
+./gradlew :rosen-operator:basisDeploy \
+  --args='dissolve <node-url> <api-key> <output-directory>'
+```
+
+The driver records the signed transaction id and canonical request before broadcasting. A rerun reconciles that transaction and verifies all eight owner refunds, the tracker residual, and absence of pool/operator/dispute tokens. It does not rebuild after a timeout. Remaining disputes cannot receive new votes after dissolution; their existing finalization and delayed burn rules continue to apply.
+
+## 9. Reconcile and export evidence
 
 Finish with zero outstanding for every executed deal and all deal tokens returned. Record sealed vault value and locked pool stakes explicitly.
 

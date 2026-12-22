@@ -67,6 +67,7 @@ class RosenDeploymentFactorySpec {
             env.indexer, env.sourceIdHex, funding, 1, env.operatorBigInteger(1), "admit1", 1001,
         )
         val secrets = listOf(env.operatorSecret(0), env.operatorSecret(1))
+        assertEquals(transaction.inputs[2].scriptHash, transaction.outputs[2].scriptHash)
         assertTrue(env.verifyAction(env.poolTree(), 0, transaction, byteVars = setOf(0), secrets = secrets))
         assertTrue(env.verifyAction(env.admitTree(), 2, transaction, byteVars = setOf(0, 1, 3, 12), secrets = secrets))
         assertTrue(env.indexer.apply(transaction))

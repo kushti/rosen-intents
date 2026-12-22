@@ -147,6 +147,7 @@ internal class BasisDriver(
         signingSecrets: List<BigInteger>? = null,
         useWalletSigner: Boolean = false,
         additionalFunding: List<RosenBox> = emptyList(),
+        additionalTrees: Map<String, sigma.ast.ErgoTree> = emptyMap(),
         beforeBroadcast: (JsonObject) -> Unit = {},
     ): JsonObject {
         val fundingInputs = listOf(funding) + additionalFunding
@@ -175,19 +176,13 @@ internal class BasisDriver(
             id = stage,
             outputs = withFunding.outputs + change + RosenLiveTransactionSupport.minerFeeBox(stage, height),
         )
-        val trees = contracts.trees(mapOf(
+        val deployedTrees = mapOf(
             fundingHash to fundingTree,
             feeHash to feeTree,
             RosenLiveTransactionSupport.minerFeeScriptHash to RosenLiveTransactionSupport.minerFeeTree,
-        ))
-        val adapter = contracts.adapter(
-            mapOf(
-                fundingHash to fundingTree,
-                feeHash to feeTree,
-                RosenLiveTransactionSupport.minerFeeScriptHash to RosenLiveTransactionSupport.minerFeeTree,
-            ),
-            setOf(poolNftScriptHash()),
-        )
+        ) + additionalTrees
+        val trees = contracts.trees(deployedTrees)
+        val adapter = contracts.adapter(deployedTrees, setOf(poolNftScriptHash()))
         if (verificationTree != null) {
             val verification = RosenLiveTransactionSupport.verifyLocally(complete, types, adapter, verificationTree, 0)
             val details = if (verificationTree == contracts.dealTree) sourceVerificationDetails(complete, types, adapter) else commitVerificationDetails(complete, types, adapter)
@@ -238,6 +233,7 @@ internal class BasisDriver(
     fun sourceVerificationDetails(transaction: ChainTransaction, types: Map<Int, RosenContextTypes>, adapter: RosenAppkitAdapter): String {
         val source = ContractCompiler.loadSource("rosen_deal_source_report.es")
         val constants = mapOf(
+            "SOURCE_REPORT_ACTION_NFT" to ConstValue.Bytes(manifest.sourceReportActionNft.hexToBytes()),
             "DEAL_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(contracts.dealTree.bytes())),
             "DISPUTE_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(contracts.disputeTree.bytes())),
             "TRACKER_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(contracts.poolTree.bytes())),
@@ -251,6 +247,36 @@ internal class BasisDriver(
             val tree = ContractCompiler.compileV6(source.replace(expression, "sigmaProp($predicate)"), constants)
             RosenLiveTransactionSupport.verifyLocally(transaction, types, adapter, tree, 0) != "OK"
         }.joinToString(",")
+    }
+
+    fun verifyDissolution(transaction: JsonObject, tracker: RosenBox, permits: List<RosenBox>) {
+        val outputs = transaction.getValue("outputs").jsonArray.map { it.jsonObject }
+        require(outputs.size >= 9) { "dissolution has too few outputs" }
+        val burnedIds = setOf(tracker.token(0).id) + tracker.byteLists(9).map { it.toHex() }
+        require(outputs.all { output ->
+            output["assets"]?.jsonArray.orEmpty().none { token -> token.jsonObject.getValue("tokenId").jsonPrimitive.content in burnedIds }
+        }) { "dissolution preserved a burned protocol token" }
+
+        permits.forEachIndexed { index, permit ->
+            val output = outputs[index]
+            val expectedTree = SigmaBridge.p2pkTree(tracker.byteLists(4)[index])
+            val actualTree = output.getValue("ergoTree").jsonPrimitive.content.hexToBytes()
+            require(SigmaBridge.blake2b256(actualTree).contentEquals(SigmaBridge.blake2b256(expectedTree.bytes()))) {
+                "wrong dissolution refund recipient $index"
+            }
+            require(output.getValue("value").jsonPrimitive.long == permit.value) { "wrong dissolution refund ERG $index" }
+            val assets = output["assets"]?.jsonArray.orEmpty()
+            require(assets.size == 1 && assets[0].jsonObject.getValue("tokenId").jsonPrimitive.content == permit.token(1).id &&
+                assets[0].jsonObject.getValue("amount").jsonPrimitive.long == permit.token(1).amount) { "wrong dissolution refund stake $index" }
+        }
+
+        val residual = outputs[8]
+        require(SigmaBridge.blake2b256(residual.getValue("ergoTree").jsonPrimitive.content.hexToBytes()).contentEquals(tracker.bytes(7))) {
+            "wrong dissolution residual recipient"
+        }
+        require(residual.getValue("value").jsonPrimitive.long == tracker.value && residual["assets"]?.jsonArray.orEmpty().isEmpty()) {
+            "wrong dissolution residual output"
+        }
     }
 
     fun poolNftScriptHash(): String = manifest.poolScriptHash
@@ -276,7 +302,7 @@ fun main(args: Array<String>) = runBlocking {
     val disputeToken = assets.getValue("RosenDisputeToken").jsonObject.getValue("tokenId").jsonPrimitive.content
     val operatorToken = assets.getValue("RosenOperatorToken").jsonObject.getValue("tokenId").jsonPrimitive.content
     val testRsn = Json.parseToJsonElement(output.resolve("test-rsn.json").readText()).jsonObject.getValue("tokenId").jsonPrimitive.content
-    val actionIds = listOf("admit", "sourceReport", "openDispute", "serviceMerge", "noDealMerge", "userPayout")
+    val actionIds = listOf("admit", "sourceReport", "openDispute", "serviceMerge", "noDealMerge", "userPayout", "dissolve")
         .map { actionAssets.getValue(it).jsonObject.getValue("tokenId").jsonPrimitive.content }
     val fundingAddress = "9eh9WDsRAsujyFx4x7YeSoxrLCqmhuQihDwgsWVqEuXte7QJRCU"
     val operators = Json.parseToJsonElement(output.resolve("operators.json").readText()).jsonArray.map { it.jsonObject.getValue("address").jsonPrimitive.content }
@@ -454,6 +480,63 @@ fun main(args: Array<String>) = runBlocking {
                 "mergeActionId" to JsonPrimitive(newAction.getValue("boxId").jsonPrimitive.content),
             ))
             println(mempool.getValue("id").jsonPrimitive.content)
+        }
+        stage == "dissolve" -> {
+            val recordedId = driver.state()["basis-dissolveTransactionId"]?.jsonPrimitive?.content
+            if (recordedId != null) {
+                val request = OperatorStateCodec.decodeTransaction(driver.stateId("basis-dissolveRequest"))
+                val signed = node.transactionById(recordedId)
+                    ?: node.getJson("/transactions/unconfirmed/byTransactionId/$recordedId").jsonObject
+                driver.verifyDissolution(signed, request.inputs[0], request.inputs.drop(3))
+                println(recordedId)
+            } else {
+                val tracker = driver.tracker()
+                val action = driver.action(manifest.dissolveActionNft)
+                val permitBoxes = node.getJson("/blockchain/box/unspent/byTokenId/$operatorToken?limit=100").jsonArray
+                    .map { chain.parseBox(it.jsonObject, it.jsonObject["transactionId"]?.jsonPrimitive?.content ?: "") }
+                val permits = (0..7).map { index ->
+                    permitBoxes.single {
+                        it.scriptHash == manifest.permitScriptHash && it.long(6) == index.toLong() &&
+                            it.bytes(5).contentEquals(poolNft.hexToBytes())
+                    }
+                }
+                operators.forEachIndexed { index, address ->
+                    val publicKey = Address.create(address).getPublicKeyGE().getEncoded().toArray() as ByteArray
+                    require(tracker.byteLists(4)[index].contentEquals(publicKey)) { "tracker key $index differs from signing address" }
+                }
+                val indexer = RosenIndexer(manifest)
+                indexer.pools[poolNft] = TrackedPool(
+                    tracker, permits.mapIndexed { index, permit -> index to permit }.toMap().toMutableMap(),
+                )
+                indexer.registerActionGenesis(action, manifest.dissolveActionNft)
+                val quorum = driver.quorum(RosenProtocol.dissolveMessage(poolNft.hexToBytes(), tracker.id.hexToBytes()))
+                val funding = driver.funding()
+                val height = maxOf(node.fullHeight() + 1, tracker.creationHeight, action.creationHeight, funding.creationHeight)
+                val transaction = RosenTransactionFactory.dissolvePool(
+                    indexer, poolNft, funding, quorum, "basis-dissolve", height,
+                )
+                val operatorTrees = tracker.byteLists(4).associate { key ->
+                    val tree = SigmaBridge.p2pkTree(key)
+                    SigmaBridge.blake2b256(tree.bytes()).toHex() to tree
+                }
+                require(tracker.bytes(7).toHex() == driver.fundingHash) { "dissolution residual recipient differs from funding address" }
+                val signed = driver.execute(
+                    "basis-dissolve", transaction, funding, appendFunding = false,
+                    types = mapOf(0 to RosenContextTypes(byteVariables = setOf(0))),
+                    additionalTrees = operatorTrees,
+                    beforeBroadcast = { signedTransaction ->
+                        driver.updateState(mapOf(
+                            "basis-dissolveTransactionId" to JsonPrimitive(signedTransaction.getValue("id").jsonPrimitive.content),
+                            "basis-dissolveRequest" to JsonPrimitive(OperatorStateCodec.encodeTransaction(transaction)),
+                        ))
+                    },
+                )
+                driver.verifyDissolution(signed, tracker, permits)
+                driver.updateState(mapOf(
+                    "dissolvedPoolId" to JsonPrimitive(poolNft),
+                ))
+                println(signed.getValue("id").jsonPrimitive.content)
+            }
         }
         else -> error("unknown stage $stage")
     }

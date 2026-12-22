@@ -106,7 +106,7 @@ class OperatorConfig(
         val descriptor = Json.decodeFromString(RosenCanaryDescriptor.serializer(), descriptorFile.readText())
         descriptor.validate()
         require(descriptor.pools.any { it.poolNftId == poolId }) { "configured pool is absent from descriptor" }
-        return LoadedDeployment(descriptor.deploymentManifest(), descriptor.network)
+        return LoadedDeployment(descriptor.deploymentManifest(), descriptor.network, descriptor.fundingAddress)
     }
 
     override fun toString(): String =
@@ -187,6 +187,6 @@ private fun evidenceSettings(env: Map<String, String>, requireEndpoints: Boolean
     )
 }
 
-data class LoadedDeployment(val manifest: DeploymentManifest, val network: String) {
+data class LoadedDeployment(val manifest: DeploymentManifest, val network: String, val fundingAddress: String) {
     val deploymentIdHex: String get() = manifest.deploymentId.toHex()
 }

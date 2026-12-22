@@ -23,8 +23,8 @@
 //     this deal. Every action has its persistent action box at INPUTS(2), with
 //     optional tracker/dispute at INPUTS(3)/INPUTS(4). The core reads no
 //     data-inputs and checks outputs for the recreated action box.
-//   Context var 0: Byte actionCode*10 + selfOutputIndex. Each spent input
-//     has its own extension; this core uses only the action code.
+//   Context var 0: Byte actionCode*10 + actionOutputIndex. Each spent input
+//     has its own extension; this core uses the action code and output index.
 {
   val actionSelector = getVar[Byte](0).get
   val action = actionSelector / 10
@@ -54,9 +54,9 @@
     }
 
   // The action contract authenticates this deal and all transition outputs.
-  val actionPreserved = OUTPUTS.exists({ (out: Box) =>
-    out.propositionBytes == actionBox.propositionBytes &&
-    out.value >= actionBox.value && out.tokens == actionBox.tokens
-  })
+  val actionOut = OUTPUTS(actionSelector % 10)
+  val actionPreserved =
+    actionOut.propositionBytes == actionBox.propositionBytes &&
+    actionOut.value >= actionBox.value && actionOut.tokens == actionBox.tokens
   sigmaProp(deal.id == SELF.id && actionValid && actionPreserved)
 }

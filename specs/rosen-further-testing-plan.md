@@ -12,7 +12,7 @@ Verified locally:
 - AppKit JSON/sigma-byte round trips and real prover signatures;
 - disabled vault actions 1, 5, 6, and 7 rejecting arbitrary draining;
 - pool/vault genesis schemas and pool admission through the real interpreter and AppKit prover;
-- descriptor validation and cost reports for 37, 47, 51, and 56 transactions.
+- descriptor validation and cost reports for 38, 48, 52, and 57 transactions.
 
 The full Gradle suite and Monero vectors pass. No funded Ergo deployment, live node confirmation, public-relay deployment, or real XMR payment has been executed.
 
@@ -30,7 +30,7 @@ Before using funds, complete the operational pieces that are currently library-l
 
 Acceptance criteria:
 
-- the complete 37-transaction Stage 1 can be generated as a linked dry-run plan without placeholders;
+- the complete 38-transaction Stage 1 can be generated as a linked dry-run plan without placeholders;
 - every input is unspent and every output matches the approved descriptor;
 - costs and sealed balances reconcile before the first broadcast;
 - node-only state reconstruction matches the local indexer after a simulated restart.
@@ -44,7 +44,7 @@ Acceptance criteria:
 - encrypted funding, vault-owner, and operator keystores stored outside the repository;
 - valueless test collateral and capped ERG/RSN amounts;
 - descriptor with `dealCount=1`, `evidenceMode=synthetic`, zero XMR caps, and approved sealed residue;
-- exact cost approval: 37 transactions, 0.037 ERG miner fees, sixteen locked stakes, and sealed vault value.
+- exact cost approval: 38 transactions, 0.038 ERG miner fees, sixteen locked stakes, and sealed vault value.
 
 ### Execution
 
@@ -96,7 +96,7 @@ Run only after Phase 2 reconciles.
 1. Make capped source and destination Monero payments.
 2. Obtain real `check_tx_proof` results and wait the configured Monero confirmations.
 3. Complete SourceReport and ServiceMerge with the same node/state assertions as Phase 2.
-4. Verify wrong address, wrong amount, wrong message, and unconfirmed payment are rejected off-chain without an Ergo transaction.
+4. Verify wrong address, underpayment, wrong message, and unconfirmed payment are rejected off-chain without an Ergo transaction.
 
 ### Deal 1 — source PAID dispute
 
@@ -120,7 +120,7 @@ Run only after Phase 2 reconciles.
 4. After the service deadline, execute UserPayout with dispute consumption.
 5. Verify exact source, destination, attestation, UI, and backup outputs and destination tracker refund.
 
-The full four-deal matrix uses 56 transactions and approximately 0.056 ERG miner fees. Allow roughly four hours for the source opening window, six hours for destination NOT_PAID, and twelve hours for source NOT_PAID, plus payment/confirmation delays.
+The full four-deal matrix uses 57 transactions and approximately 0.057 ERG miner fees. Allow roughly four hours for the source opening window, six hours for destination NOT_PAID, and twelve hours for source NOT_PAID, plus payment/confirmation delays.
 
 ## Phase 4 — public interoperability and failure testing
 

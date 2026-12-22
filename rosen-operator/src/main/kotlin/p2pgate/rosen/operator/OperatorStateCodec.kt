@@ -39,6 +39,7 @@ private data class SnapshotDto(
     val disputes: Map<String, BoxDto>,
     val actions: Map<String, BoxDto>,
     val lastHeight: Int,
+    val dissolvedPools: Set<String> = emptySet(),
 )
 
 object OperatorStateCodec {
@@ -63,6 +64,7 @@ object OperatorStateCodec {
             disputes = dto.disputes.mapValues { TrackedDispute(it.value.toModel()) },
             actions = dto.actions.mapValues { it.value.toModel() },
             lastHeight = dto.lastHeight,
+            dissolvedPools = dto.dissolvedPools,
         )
     }
 
@@ -74,6 +76,7 @@ object OperatorStateCodec {
         disputes = disputes.mapValues { it.value.box.toDto() },
         actions = actions.mapValues { it.value.toDto() },
         lastHeight = lastHeight,
+        dissolvedPools = dissolvedPools,
     )
 
     private fun ChainTransaction.toDto() = TransactionDto(

@@ -67,17 +67,40 @@ fun main() = runBlocking<Unit> {
         val fundingAddress = Address.fromSigmaBoolean(dlog.publicImage(), networkType)
         val fundingTree = SigmaBridge.p2pkTree(dlog.publicImage())
         val fundingHash = SigmaBridge.blake2b256(fundingTree.bytes()).toHex()
+        val deploymentFundingTree = Address.create(loaded.fundingAddress).ergoAddress.script()
+        val deploymentFundingHash = SigmaBridge.blake2b256(deploymentFundingTree.bytes()).toHex()
+        val knownTrees = mapOf(fundingHash to fundingTree, deploymentFundingHash to deploymentFundingTree)
         val runtimeContracts = RosenRuntimeContracts(loaded.manifest, loaded.network)
-        val adapter = runtimeContracts.adapter(mapOf(fundingHash to fundingTree))
+        val adapter = runtimeContracts.adapter(knownTrees)
         val outbox = ActionOutbox(store, config.approvalExpirySeconds)
-        val executor = AppkitTransactionExecutor.create(outbox, store, adapter, loaded.network, fundingAddress.ergoAddress, node, operatorSecret)
+        val executor = AppkitTransactionExecutor.create(
+            outbox, store, adapter, loaded.network, fundingAddress.ergoAddress, node, operatorSecret,
+            additionalTrees = additionalTrees@{ action ->
+                if (action.type != OperatorActionType.DISSOLVE_POOL) return@additionalTrees emptyMap()
+                val tracker = action.transaction.inputs[0]
+                val operatorTrees = tracker.byteLists(4).associate { key ->
+                    val tree = SigmaBridge.p2pkTree(key)
+                    SigmaBridge.blake2b256(tree.bytes()).toHex() to tree
+                }
+                val recipientHash = tracker.bytes(7).toHex()
+                val recipientTree = knownTrees[recipientHash] ?: error("missing ErgoTree for dissolution recipient $recipientHash")
+                operatorTrees + (recipientHash to recipientTree)
+            },
+        )
         val httpClient = HttpClient(CIO)
         val moneroDaemon = config.evidence.moneroDaemonUrl?.let { HttpMoneroDaemonRpc(it, httpClient) }
         val moneroWallet = config.evidence.moneroWalletRpcUrl?.let { HttpMoneroWalletRpc(it, httpClient) }
-        val attestation = if (OperatorRole.ATTESTATION in config.roles) {
+        val avlRegistry = PoolAvlRegistry(loaded.manifest)
+        val synchronizer = ChainSynchronizer(indexer, store, chain, config.chainStartHeight, config.snapshotIntervalBlocks, avlRegistry)
+        val initialStatus = synchronizer.syncOnce()
+        runtime.chainHeight = initialStatus.height
+        runtime.nodeHeight = initialStatus.nodeHeight
+        runtime.ergoNodeUp = true
+        runtime.poolDissolved = config.poolId in indexer.dissolvedPools
+        val attestation = if (OperatorRole.ATTESTATION in config.roles && !runtime.poolDissolved) {
             AttestationOperator(indexer, safety, config.poolId.hexToBytes(), config.operatorIndex, operatorSecret, traceSink)
         } else null
-        val paymentSigner = if (config.roles.any { it != OperatorRole.ATTESTATION }) {
+        val paymentSigner = if (config.roles.any { it != OperatorRole.ATTESTATION } && !runtime.poolDissolved) {
             PaymentOperator(indexer, safety, config.poolId.hexToBytes(), config.operatorIndex, operatorSecret, traceSink)
         } else null
         val moneroNetwork = when (config.evidence.network("monero").lowercase()) {
@@ -117,15 +140,15 @@ fun main() = runBlocking<Unit> {
         val evidenceCoordinator = EvidenceCoordinator(connectors, watchStore, loaded.manifest.disputeMinNanoErg)
         val evidence = EvidencePolicy { dealId, digest -> evidenceCoordinator.requireCurrent(dealId, digest) }
         val funding = NodeFundingProvider(chain, fundingAddress.toString())
-        val avlRegistry = PoolAvlRegistry(loaded.manifest)
-        val transactionFactory = DefaultControlTransactionFactory(indexer, config.poolId, config.operatorIndex, funding, evidence, avlRegistry)
+        val transactionFactory = DefaultControlTransactionFactory(
+            indexer, config.poolId, config.operatorIndex, funding, evidence, avlRegistry, operatorSecret,
+        )
         val control = if (config.mcpControlEnabled) {
             OperatorControlService(
                 store, outbox, ControlApprovalService(store, config.approvalExpirySeconds), transactionFactory,
                 executor, query,
             )
         } else DisabledMcpControlPlane()
-        val synchronizer = ChainSynchronizer(indexer, store, chain, config.chainStartHeight, config.snapshotIntervalBlocks, avlRegistry)
         lateinit var nostrWorker: OperatorNostrWorker
         val relays = config.relayUrls.map { KtorRelayTransport(it, nostrSecret).also(resources::add) }
         val gateway = NostrGateway(relays, traceSink = traceSink) { _, event -> nostrWorker.onEvent(event) }

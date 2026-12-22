@@ -25,6 +25,7 @@ object MessageTypes {
 object RosenEventKinds {
     const val PRE_DEAL_STAMP = 7100
     const val PAYMENT_STAMP = 7101
+    const val DISSOLVE_STAMP = 7104
     const val DEAL_HINT = 7102
     const val EVIDENCE = 7103
     const val SERVICE_CATALOG = 37100

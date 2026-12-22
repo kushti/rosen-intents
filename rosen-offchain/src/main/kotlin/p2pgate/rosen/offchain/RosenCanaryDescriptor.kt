@@ -61,7 +61,7 @@ data class RosenCanaryDescriptor(
     }
 
     fun costReport(): RosenCostReport {
-        val transactionCount = 34 + listOf(3, 13, 17, 22)[dealCount - 1]
+        val transactionCount = 35 + listOf(3, 13, 17, 22)[dealCount - 1]
         return RosenCostReport(
             dealCount = dealCount,
             evidenceMode = evidenceMode,
@@ -133,6 +133,7 @@ data class DeploymentManifestDto(
     val serviceMergeActionNft: String,
     val noDealMergeActionNft: String,
     val userPayoutActionNft: String,
+    val dissolveActionNft: String,
     val initialDisputeTokens: Long = 100_000_000,
     val initialOperatorTokens: Long = 8,
     val operatorRsnStake: Long,
@@ -162,7 +163,7 @@ data class DeploymentManifestDto(
         }
         val actionIds = listOf(
             admitOperatorActionNft, sourceReportActionNft, openDisputeActionNft,
-            serviceMergeActionNft, noDealMergeActionNft, userPayoutActionNft,
+            serviceMergeActionNft, noDealMergeActionNft, userPayoutActionNft, dissolveActionNft,
         )
         actionIds.forEach { it.requireHex(32, "action NFT id") }
         require(actionIds.toSet().size == actionIds.size) { "action NFT ids must be unique" }
@@ -191,6 +192,7 @@ data class DeploymentManifestDto(
         serviceMergeActionNft = serviceMergeActionNft,
         noDealMergeActionNft = noDealMergeActionNft,
         userPayoutActionNft = userPayoutActionNft,
+        dissolveActionNft = dissolveActionNft,
         initialDisputeTokens = initialDisputeTokens,
         initialOperatorTokens = initialOperatorTokens,
         operatorRsnStake = operatorRsnStake,

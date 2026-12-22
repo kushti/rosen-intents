@@ -20,12 +20,18 @@
 //   Inputs: 0 tracker; 2 this action. Input 1 supplies permit ERG/RSN funding
 //     but is not read directly by this script.
 //   Data-inputs: none. Every existing operator and the new key signs the tx.
-//   Outputs: var 3 new permit; var 12 recreated tracker. The core preserves the
-//     action box. Tracker value and all unlisted registers/tokens are preserved.
+//   Outputs: 0 recreated tracker selected by var 12; 1 new permit selected by
+//     var 3; 2 recreated action. Tracker value and all unlisted registers/tokens
+//     are preserved.
 //   Context vars: 0=actionCode*10+selfOutputIndex (not read here); 1=empty key-slot
 //     index; 2=new 33-byte operator key; 3=permit output; 12=tracker output.
 {
   val actionInputValid = INPUTS(2).id == SELF.id
+  val actionNftValid = SELF.tokens.size == 1 && SELF.tokens(0)._1 == %%ADMIT_OPERATOR_ACTION_NFT%% && SELF.tokens(0)._2 == 1L
+  val actionOut = OUTPUTS(2)
+  val actionPreserved =
+    actionOut.propositionBytes == SELF.propositionBytes &&
+    actionOut.value >= SELF.value && actionOut.tokens == SELF.tokens
 
   val tracker = INPUTS(0)
   val poolNft = tracker.tokens(0)._1
@@ -78,6 +84,6 @@
     trackerOut.R8[Coll[Byte]].get == rsnTokenId &&
     trackerOut.R9[Coll[Coll[Byte]]].get == tracker.R9[Coll[Coll[Byte]]].get
 
-  sigmaProp(actionInputValid && formedCount < 8L && keyValid && permitValid && trackerValid) &&
+  sigmaProp(actionInputValid && actionNftValid && actionPreserved && formedCount < 8L && keyValid && permitValid && trackerValid) &&
   operatorsApproved && proveDlog(decodePoint(newKey))
 }

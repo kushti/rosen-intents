@@ -39,7 +39,7 @@ Payment roles also require `MONERO_DAEMON_URL` and `MONERO_WALLET_RPC_URL`. `MON
 
 | Connector | RPC configuration | Default wire id | Evidence checked |
 |---|---|---:|---|
-| `monero` | `MONERO_DAEMON_URL`, `MONERO_WALLET_RPC_URL` | 1 | `check_tx_proof`, recipient commitment, exact amount, inclusion hash, confirmations |
+| `monero` | `MONERO_DAEMON_URL`, `MONERO_WALLET_RPC_URL` | 1 | `check_tx_proof`, recipient commitment, at least the committed amount, inclusion hash, confirmations |
 | `bitcoin` | `BITCOIN_RPC_URL` | 3 | Output `vout`, `scriptPubKey`, exact satoshis, block hash |
 | `ergo` | Existing `ERGO_NODE_URL` | 4 | Output index, proposition, ERG/token amount, block id |
 | `tron` | `TRON_RPC_URL` | 5 | Native TRX or TRC20 `Transfer`, receipt, log index, block hash |
@@ -115,7 +115,7 @@ Example request:
 {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_operator_status","arguments":{}}}
 ```
 
-Control is separately opt-in. Available tools are `pause_automation`, `resume_automation`, `prepare_dispute_action`, `execute_prepared_action`, `cancel_prepared_action`, and `retry_broadcast`.
+Control is separately opt-in. Available tools are `pause_automation`, `resume_automation`, `prepare_dispute_action`, `sign_pool_dissolution`, `prepare_pool_dissolution`, `execute_prepared_action`, `cancel_prepared_action`, and `retry_broadcast`.
 
 `pause_automation` immediately stops new automatic signatures and broadcasts while synchronization and monitoring continue. Resume uses `prepare=true` and a current `stateVersion`, followed by `execute_prepared_action` with `kind=resume`.
 
@@ -131,6 +131,14 @@ Example sequence:
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"execute_prepared_action","arguments":{"kind":"outbox","id":"returned-id","requestHash":"returned-hash","stateVersion":123456}}}
 ```
 
+Pool dissolution uses the same prepared-outbox execution but requires five explicit operator approvals:
+
+1. Each of five operators calls `sign_pool_dissolution` with its current `stateVersion`. The daemon checks the configured pool, registered slot/key, and current tracker, then returns a `DissolveStamp` over `"RPD1" || poolNftId || trackerBoxId`.
+2. The coordinator supplies five stamps to `prepare_pool_dissolution` on one operator. The daemon validates deployment, pool, tracker, distinct sorted slots, and every signature, then creates a deterministic `DISSOLVE_POOL` outbox action with eight owner refunds, tracker residual, and one funding change/fee path. The dissolve action is spent without recreation.
+3. Execute the returned id/hash with `execute_prepared_action` as above. AppKit receives every operator P2PK tree and declares the pool/operator/dispute token burns explicitly.
+
+Dissolution is never triggered automatically by Nostr or dispute automation. Stale trackers, duplicate signers, wrong signatures, conflicting active inputs, and already dissolved pools are rejected.
+
 Stale, expired, mutated, conflicting, or already executed approvals fail. Dispute actions accept only tracked objects and valid transitions. `retry_broadcast` submits only the exact already-signed transaction after checking its current status. No arbitrary transaction, arbitrary message signing, SQL, secret-reading, or unrestricted RPC tool exists. Every control call is audited with its scope, redacted arguments, hashes, and result.
 
 For remote MCP access, keep the daemon on loopback and place an authenticated TLS proxy in front of it. Do not expose the control token to read-only agents.
@@ -138,6 +146,8 @@ For remote MCP access, keep the daemon on loopback and place an authenticated TL
 ## Recovery
 
 The chain synchronizer stores every confirmed transaction and periodic indexer snapshots. Pool AVL provers are rebuilt from the confirmed journal. Startup restores the latest snapshot and replays subsequent transactions. If canonical block hashes diverge, the daemon finds the common ancestor, restores/replays to it, and resumes from the canonical block. Monero evidence is independently invalidated by inclusion-hash and confirmation checks.
+
+A confirmed dissolution also persists a terminal dissolved-pool id. Restart accepts that terminal state, keeps `get_pool_state` and status queryable with `poolDissolved=true`, disables automation readiness and new signatures, and continues exact outbox reconciliation. Reorging the dissolution block restores the active pool and clears the marker.
 
 Outbox states are `PREPARED`, `APPROVED`, `SIGNED`, `BROADCAST`, `CONFIRMED`, plus `FAILED`, `REORGED`, and `CANCELLED`. Recovery checks the original transaction before any retry and does not blindly replace or rebroadcast it. Database uniqueness and active input conflicts prevent duplicate actions across restarts and workers.
 

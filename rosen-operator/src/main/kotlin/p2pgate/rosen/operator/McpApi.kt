@@ -134,6 +134,8 @@ class McpServer(
         tool("pause_automation", "Immediately pause new signatures and broadcasts"),
         tool("resume_automation", "Prepare resuming automation", mapOf("prepare" to booleanSchema(), "stateVersion" to integerSchema()), listOf("prepare", "stateVersion")),
         tool("prepare_dispute_action", "Prepare a tracked dispute transition", mapOf("actionType" to stringSchema(), "dealId" to stringSchema(), "stateVersion" to integerSchema()), listOf("actionType", "dealId", "stateVersion")),
+        tool("sign_pool_dissolution", "Sign the current tracker for explicit pool dissolution", mapOf("stateVersion" to integerSchema()), listOf("stateVersion")),
+        tool("prepare_pool_dissolution", "Prepare pool dissolution from five operator stamps", mapOf("stateVersion" to integerSchema(), "stamps" to JsonObject(mapOf("type" to JsonPrimitive("array")))), listOf("stateVersion", "stamps")),
         tool("execute_prepared_action", "Execute an exact prepared action", mapOf("kind" to stringSchema(), "id" to stringSchema(), "requestHash" to stringSchema(), "stateVersion" to integerSchema()), listOf("kind", "id", "requestHash", "stateVersion")),
         tool("cancel_prepared_action", "Cancel an unbroadcast prepared action", mapOf("kind" to stringSchema(), "id" to stringSchema(), "requestHash" to stringSchema()), listOf("kind", "id", "requestHash")),
         tool("retry_broadcast", "Retry the exact already-signed transaction", mapOf("id" to stringSchema()), listOf("id")),
@@ -144,6 +146,7 @@ class McpServer(
         private val supportedVersions = listOf("2025-06-18", "2025-03-26", "2024-11-05")
         private val controlTools = setOf(
             "pause_automation", "resume_automation", "prepare_dispute_action",
+            "sign_pool_dissolution", "prepare_pool_dissolution",
             "execute_prepared_action", "cancel_prepared_action", "retry_broadcast",
         )
 

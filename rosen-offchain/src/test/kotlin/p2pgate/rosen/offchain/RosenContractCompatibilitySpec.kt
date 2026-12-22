@@ -106,6 +106,7 @@ class RosenContractCompatibilitySpec {
         val digest = ByteArray(32) { 9 }
         val actionNft = ByteArray(32) { 20 }
         val actionTree = ContractCompiler.compileResourceV6("rosen_deal_source_report.es", mapOf(
+            "SOURCE_REPORT_ACTION_NFT" to ConstValue.Bytes(actionNft),
             "DEAL_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(tree.bytes())),
             "DISPUTE_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(tree.bytes())),
             "TRACKER_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(tree.bytes())),

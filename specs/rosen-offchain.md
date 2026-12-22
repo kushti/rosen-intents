@@ -87,6 +87,7 @@ Public event kinds:
 | 7101 | regular | `PaymentStamp` |
 | 7102 | regular | confirmed-deal hint |
 | 7103 | regular | equivocation evidence |
+| 7104 | regular | `DissolveStamp` |
 | 37100 | addressable | aggregator/service catalog |
 | 37101 | addressable | vault catalog |
 | 37102 | addressable | pool catalog |
@@ -105,6 +106,16 @@ NIP-44/NIP-59 wraps private rumors. Sensitive online messages use ephemeral kind
 ```
 {poolId, dealId, reportKind, eventDigest, reportHeight, operatorIndex, signature}
 ```
+
+`DissolveStamp` body:
+
+```
+{deploymentId, poolId, trackerBoxId, operatorIndex, signature}
+```
+
+The signature covers `"RPD1" || poolNftId || trackerBoxId`. Dissolve stamps are
+created only through an operator's explicit authenticated control approval;
+receiving one never triggers automatic signing or broadcasting.
 
 Public events never contain clear Monero addresses, txids, proofs, view keys, private terms openings, or decrypted trace payloads.
 

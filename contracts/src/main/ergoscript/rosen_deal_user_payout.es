@@ -31,13 +31,18 @@
 //     sharing a pool id reuse one tracker. Destination is an input in dispute
 //     form and is not duplicated as a data-input.
 //   Outputs: var 1 vault; vars 2/3/4 source, destination, attestation pool fees;
-//     var 5 UI fee; var 6 backup payout. The core preserves the action box, and
-//     the dispute script validates destination tracker recreation.
+//     var 5 UI fee; var 6 backup payout; 6 recreated action; optional 7 recreated
+//     destination tracker in dispute form.
 //   Context vars: 0=actionCode*10+selfOutputIndex (not read here); 1=vault output;
 //     2-5=pool and UI fee outputs as above; 6=backup output. No report-signature
 //     vars are read by this action.
 {
   val actionInputValid = INPUTS(2).id == SELF.id
+  val actionNftValid = SELF.tokens.size == 1 && SELF.tokens(0)._1 == %%USER_PAYOUT_ACTION_NFT%% && SELF.tokens(0)._2 == 1L
+  val actionOut = OUTPUTS(6)
+  val actionPreserved =
+    actionOut.propositionBytes == SELF.propositionBytes &&
+    actionOut.value >= SELF.value && actionOut.tokens == SELF.tokens
 
   val trackerValid = { (tracker: Box) =>
     val keys = tracker.R4[Coll[Coll[Byte]]].get
@@ -164,7 +169,7 @@
 
   // Require USER_PAID, an expired deadline, safe fee arithmetic, and all transitions.
   sigmaProp(
-    actionInputValid && counterpartsValid &&
+    actionInputValid && actionNftValid && actionPreserved && counterpartsValid &&
     dealNumbers(3) == 1L && HEIGHT > dealNumbers(4) &&
     vaultOutstanding >= payoutAmount && trackersValid && disputeValid && feesValid && vaultOutValid
   )

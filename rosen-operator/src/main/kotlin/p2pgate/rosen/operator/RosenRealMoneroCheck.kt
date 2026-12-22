@@ -32,7 +32,7 @@ fun main(args: Array<String>) = runBlocking {
     val operatorToken = output.resolve("assets.json").let { Json.parseToJsonElement(it.readText()).jsonObject.getValue("RosenOperatorToken").jsonObject.getValue("tokenId").jsonPrimitive.content }
     val testRsn = output.resolve("test-rsn.json").let { Json.parseToJsonElement(it.readText()).jsonObject.getValue("tokenId").jsonPrimitive.content }
     val actionAssets = Json.parseToJsonElement(output.resolve("action-assets.json").readText()).jsonObject
-    val actionIds = listOf("admit", "sourceReport", "openDispute", "serviceMerge", "noDealMerge", "userPayout")
+    val actionIds = listOf("admit", "sourceReport", "openDispute", "serviceMerge", "noDealMerge", "userPayout", "dissolve")
         .map { actionAssets.getValue(it).jsonObject.getValue("tokenId").jsonPrimitive.content }
     val fundingAddress = "9eh9WDsRAsujyFx4x7YeSoxrLCqmhuQihDwgsWVqEuXte7QJRCU"
     val manifest = liveManifest(poolNft, disputeToken, operatorToken, testRsn, fundingAddress, actionIds)

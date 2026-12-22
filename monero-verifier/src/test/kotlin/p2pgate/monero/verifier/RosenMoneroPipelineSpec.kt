@@ -44,6 +44,23 @@ class RosenMoneroPipelineSpec {
     }
 
     @Test
+    fun `overpayment is accepted with the committed amount in the event digest`() = runBlocking {
+        val h = Harness()
+        h.wallet.result = TxProofResult(good = true, inPool = false, received = 1_000_000_000_001uL)
+        val dealId = h.register()
+        h.daemon.txs[txid] = DaemonTx(txid, 1990, false)
+        h.daemon.headers[1990] = DaemonBlockHeader(1990, "ef".repeat(32))
+        val outcome = h.pipeline.attest(dealId, txid, proof, 1000, 1000, 1_800_000_000)
+        assertIs<RosenMoneroPipeline.AttestOutcome.Accepted>(outcome)
+        val expectedEvent = p2pgate.monero.Event.eventBytes(
+            MoneroAddressForTests.decode(TestSupport.MAINNET_1), 1, 1,
+            hexToBytes(dealId), hexToBytes(txid), 1_000_000_000_000uL, 1990uL,
+        )
+        assertEquals(p2pgate.monero.Event.eventId(expectedEvent).toHex(), outcome.stamp.eventDigest)
+        assertEquals(RosenWatchStatus.SIGNED, h.store.find(dealId)?.status)
+    }
+
+    @Test
     fun `wrong address commitment and unconfirmed payment are rejected without signing`() = runBlocking {
         val h = Harness()
         val invalid = h.pipeline.register(this@RosenMoneroPipelineSpec.terms(MoneroAddressForTests.decode(TestSupport.MAINNET_1), ByteArray(32) { 1 }).encode(), TestSupport.MAINNET_2, 0, 1_900_000_000, null, 1_800_000_000)
@@ -90,7 +107,7 @@ class RosenMoneroPipelineSpec {
     }
 
     @Test
-    fun `wrong amount unknown transaction and malformed txid are rejected without signing`() = runBlocking {
+    fun `underpayment unknown transaction and malformed txid are rejected without signing`() = runBlocking {
         val wrongAmount = Harness()
         wrongAmount.wallet.result = TxProofResult(good = true, inPool = false, received = 999_999_999_999uL)
         val wrongAmountDeal = wrongAmount.register()
