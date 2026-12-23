@@ -26,5 +26,14 @@ class MoneroWatchStoreAdapterTest {
         assertEquals(entry.dealId, adapter.dealForTxid(txid))
         assertEquals(EventLocator(txid), store.find("monero", entry.dealId, 1)?.locator)
         assertEquals(1, adapter.byStatus(RosenWatchStatus.SIGNED).size)
+        val source = entry.copy(
+            reportKind = 0, address = "source-address", status = RosenWatchStatus.WATCHING,
+            txid = null, proof = null, inclusionHeight = null, inclusionBlockHash = null, eventDigest = null,
+        )
+        adapter.register(source)
+        assertEquals(0, adapter.find(entry.dealId, 0)?.reportKind)
+        assertEquals(1, adapter.find(entry.dealId, 1)?.reportKind)
+        assertEquals("source-address", adapter.find(entry.dealId, 0)?.address)
+        assertEquals("address", adapter.find(entry.dealId, 1)?.address)
     }
 }

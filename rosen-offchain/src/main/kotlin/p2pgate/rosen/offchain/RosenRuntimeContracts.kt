@@ -1,4 +1,4 @@
-package p2pgate.rosen.operator
+package p2pgate.rosen.offchain
 
 import p2pgate.contracts.ConstValue
 import p2pgate.contracts.ContractCompiler
@@ -18,6 +18,7 @@ class RosenRuntimeContracts(
         "testnet" -> ContractParams.NETWORK_PREFIX_TESTNET
         else -> throw IllegalArgumentException("unsupported network $network")
     }
+    private val timingConstants = manifest.timing.compilerConstants()
     private val actionConstants = mapOf(
         "SOURCE_REPORT_ACTION_NFT" to bytes(manifest.sourceReportActionNft),
         "OPEN_DISPUTE_ACTION_NFT" to bytes(manifest.openDisputeActionNft),
@@ -26,7 +27,7 @@ class RosenRuntimeContracts(
         "USER_PAYOUT_ACTION_NFT" to bytes(manifest.userPayoutActionNft),
     )
     val dealTree = ContractCompiler.compileResourceV6("rosen_deal.es", actionConstants, prefix)
-    val disputeTree = ContractCompiler.compileResourceV6("rosen_dispute.es", actionConstants, prefix)
+    val disputeTree = ContractCompiler.compileResourceV6("rosen_dispute.es", actionConstants + timingConstants, prefix)
     val permitTree = ContractCompiler.compileResourceV6("rosen_permit.es", mapOf(
         "DISPUTE_SCRIPT_HASH" to bytes(hash(disputeTree)),
         "DISSOLVE_ACTION_NFT" to bytes(manifest.dissolveActionNft),
@@ -36,7 +37,7 @@ class RosenRuntimeContracts(
         "PERMIT_MIN_NANOERG" to ConstValue.LongNum(manifest.permitMinNanoErg),
         "ADMIT_OPERATOR_ACTION_NFT" to bytes(manifest.admitOperatorActionNft),
     ), prefix)
-    val poolTree = ContractCompiler.compileResourceV6("rosen_pool.es", actionConstants + mapOf(
+    val poolTree = ContractCompiler.compileResourceV6("rosen_pool.es", actionConstants + timingConstants + mapOf(
         "DEAL_SCRIPT_HASH" to bytes(hash(dealTree)),
         "PERMIT_SCRIPT_HASH" to bytes(hash(permitTree)),
         "DISPUTE_SCRIPT_HASH" to bytes(hash(disputeTree)),
@@ -49,8 +50,8 @@ class RosenRuntimeContracts(
         "DISSOLVE_ACTION_NFT" to bytes(manifest.dissolveActionNft),
         "TRACKER_SCRIPT_HASH" to bytes(hash(poolTree)),
         "PERMIT_SCRIPT_HASH" to bytes(hash(permitTree)),
-    ), prefix)
-    private val settlementActionConstants = actionConstants + mapOf(
+    ) + timingConstants, prefix)
+    private val settlementActionConstants = actionConstants + timingConstants + mapOf(
         "DEAL_SCRIPT_HASH" to bytes(hash(dealTree)),
         "DISPUTE_SCRIPT_HASH" to bytes(hash(disputeTree)),
         "TRACKER_SCRIPT_HASH" to bytes(hash(poolTree)),
@@ -62,7 +63,7 @@ class RosenRuntimeContracts(
     val serviceMergeTree = ContractCompiler.compileResourceV6("rosen_deal_service_merge.es", settlementActionConstants, prefix)
     val noDealMergeTree = ContractCompiler.compileResourceV6("rosen_deal_no_deal_merge.es", settlementActionConstants, prefix)
     val userPayoutTree = ContractCompiler.compileResourceV6("rosen_deal_user_payout.es", settlementActionConstants, prefix)
-    val openDisputeTree = ContractCompiler.compileResourceV6("rosen_deal_open_dispute.es", actionConstants + mapOf(
+    val openDisputeTree = ContractCompiler.compileResourceV6("rosen_deal_open_dispute.es", actionConstants + timingConstants + mapOf(
         "DEAL_SCRIPT_HASH" to bytes(hash(dealTree)),
         "DISPUTE_SCRIPT_HASH" to bytes(hash(disputeTree)),
         "TRACKER_SCRIPT_HASH" to bytes(hash(poolTree)),

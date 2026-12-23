@@ -1,4 +1,4 @@
-package p2pgate.rosen.operator
+package p2pgate.rosen.offchain
 
 import p2pgate.rosen.offchain.ChainTransaction
 import p2pgate.rosen.offchain.RosenIndexer
@@ -26,11 +26,11 @@ interface ErgoChainGateway {
 
 class ChainSynchronizer(
     private val indexer: RosenIndexer,
-    private val store: OperatorStore,
+    private val store: ChainStore,
     private val chain: ErgoChainGateway,
     private val startHeight: Int,
     private val snapshotIntervalBlocks: Int,
-    private val avlRegistry: PoolAvlRegistry = PoolAvlRegistry(indexer.manifest),
+    private val avlRegistry: ChainAvlRegistry = PoolAvlRegistry(indexer.manifest),
 ) {
     private var avlInitialized = false
 

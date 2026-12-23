@@ -14,7 +14,7 @@ import p2pgate.rosen.offchain.nostr.QuorumStamp
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 
-internal class BasisDriver(
+class BasisDriver(
     val output: File,
     val node: RosenErgoNode,
     val chain: RosenNodeChainGateway,

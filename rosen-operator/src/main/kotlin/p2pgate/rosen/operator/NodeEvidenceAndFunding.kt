@@ -4,6 +4,7 @@ import p2pgate.monero.verifier.MoneroDaemonRpc
 import p2pgate.monero.verifier.RosenWatchStatus
 import p2pgate.monero.verifier.RosenWatchStore
 import p2pgate.rosen.offchain.RosenErgoNode
+import p2pgate.rosen.offchain.RosenNodeChainGateway
 import p2pgate.rosen.offchain.toHex
 class MoneroEvidencePolicy(
     private val store: RosenWatchStore,

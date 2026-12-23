@@ -64,6 +64,7 @@ private class FakeConnector(
     override suspend fun attest(request: EvidenceRequest): AttestOutcome = AttestOutcome.Accepted(
         PaymentStamp("04".repeat(32), "03".repeat(32), request.dealId, request.reportKind, "ab".repeat(32), "1000", 0, "00".repeat(65)),
     )
+    override suspend fun collect(request: EvidenceRequest): Evaluation = Evaluation.Accepted(100, "block", "ab".repeat(32).hexToBytes())
     override suspend fun isCurrent(stamp: PaymentStamp): Boolean = true
     override suspend fun checkReorgs() { reorgs++ }
     override suspend fun health(): ConnectorHealth = ConnectorHealth(mapOf(chainKey to true))

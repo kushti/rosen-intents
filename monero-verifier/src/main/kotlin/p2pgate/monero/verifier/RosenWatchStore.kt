@@ -31,6 +31,7 @@ data class RosenWatchEntry(
 interface RosenWatchStore {
     fun register(entry: RosenWatchEntry): RosenWatchEntry
     fun find(dealId: String): RosenWatchEntry?
+    fun find(dealId: String, reportKind: Int): RosenWatchEntry? = find(dealId)?.takeIf { it.reportKind == reportKind }
     fun update(entry: RosenWatchEntry)
     fun dealForTxid(txid: String): String?
     fun byStatus(vararg statuses: RosenWatchStatus): List<RosenWatchEntry>

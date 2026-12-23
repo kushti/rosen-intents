@@ -13,6 +13,7 @@ class MoneroWatchStoreAdapter(
     override fun register(entry: RosenWatchEntry): RosenWatchEntry = store.register(entry.toEvidence(chainKey)).toMonero()
 
     override fun find(dealId: String): RosenWatchEntry? = store.findByDeal(dealId).sortedBy { it.reportKind }.firstOrNull()?.toMonero()
+    override fun find(dealId: String, reportKind: Int): RosenWatchEntry? = store.find(chainKey, dealId, reportKind)?.toMonero()
 
     override fun update(entry: RosenWatchEntry) = store.update(entry.toEvidence(chainKey))
 
@@ -60,12 +61,20 @@ class MoneroEvidenceConnector(
     override suspend fun attest(request: EvidenceRequest): AttestOutcome = when (
         val outcome = pipeline.attest(
             request.dealId, request.locator.transactionId, request.proof.orEmpty(),
-            request.reportHeight, request.currentHeight, request.now,
+            request.reportHeight, request.currentHeight, request.now, request.reportKind,
         )
     ) {
         is RosenMoneroPipeline.AttestOutcome.Accepted -> AttestOutcome.Accepted(outcome.stamp)
         is RosenMoneroPipeline.AttestOutcome.Pending -> AttestOutcome.Pending(outcome.confirmations, outcome.required)
         is RosenMoneroPipeline.AttestOutcome.Rejected -> AttestOutcome.Rejected(outcome.reason)
+    }
+
+    override suspend fun collect(request: EvidenceRequest): Evaluation = when (
+        val outcome = pipeline.collect(request.dealId, request.locator.transactionId, request.proof.orEmpty(), request.now, request.reportKind)
+    ) {
+        is RosenMoneroPipeline.CollectOutcome.Accepted -> Evaluation.Accepted(outcome.inclusionHeight, outcome.inclusionBlockHash, outcome.eventDigest.hexToBytes())
+        is RosenMoneroPipeline.CollectOutcome.Pending -> Evaluation.Pending(null, null, outcome.confirmations, outcome.required)
+        is RosenMoneroPipeline.CollectOutcome.Rejected -> Evaluation.Rejected(outcome.reason)
     }
 
     override suspend fun isCurrent(stamp: p2pgate.rosen.offchain.nostr.PaymentStamp): Boolean = pipeline.isCurrent(stamp)

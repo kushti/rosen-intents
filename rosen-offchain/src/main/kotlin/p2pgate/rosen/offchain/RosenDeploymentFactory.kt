@@ -25,7 +25,7 @@ object RosenDeploymentFactory {
             registers = mapOf(
                 4 to BytesListValue(List(8) { ByteArray(0) }),
                 5 to TreeValue(manifest.emptyTree),
-                6 to LongsValue(listOf(0, 5, RosenContractTiming.VOTING_PERIOD, manifest.operatorRsnStake, manifest.operatorErgStake)),
+                6 to LongsValue(listOf(0, 5, manifest.timing.votingPeriod, manifest.operatorRsnStake, manifest.operatorErgStake)),
                 7 to BytesValue(pool.feeRecipientHash.hexToBytes()),
                 8 to BytesValue(manifest.rsnTokenId.hexToBytes()),
                 9 to BytesListValue(listOf(pool.operatorTokenId.hexToBytes(), pool.disputeTokenId.hexToBytes())),

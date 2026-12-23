@@ -71,6 +71,26 @@ class BaseEvidenceConnectorTest {
         assertEquals("reorged", (current.attest(evidenceRequest(third, LOCATOR)) as AttestOutcome.Rejected).reason)
     }
 
+    @Test
+    fun `read only collection persists evidence without calling signer`() = runTest {
+        val terms = terms()
+        val store = InMemoryEvidenceWatchStore()
+        val connector = TestConnector(terms, store, rejectSigning = true)
+        connector.evaluation = Evaluation.Accepted(100, "block", ByteArray(32) { 7 })
+        assertTrue(connector.register(watchRequest(terms, ADDRESS)) is RegisterResult.Registered)
+        val collected = connector.collect(evidenceRequest(terms, LOCATOR))
+        assertTrue(collected is Evaluation.Accepted)
+        val watch = store.find("test", terms.dealId.toHex(), 0)
+        assertEquals(EvidenceWatchStatus.SIGNED, watch?.status)
+        val stamp = p2pgate.rosen.offchain.nostr.PaymentStamp(
+            "04".repeat(32), "03".repeat(32), terms.dealId.toHex(), 0, "07".repeat(32), "100", 0, "00".repeat(65),
+        )
+        assertTrue(connector.isCurrent(stamp))
+        connector.blocks[100] = ChainBlockRef(100, "reorged")
+        connector.checkReorgs()
+        assertTrue(!connector.isCurrent(stamp))
+    }
+
     private fun terms() = conformanceTerms(1, ChainRecipient.commitment("test", 1, 1, ByteArray(32) { 1 }, 0, ADDRESS_BYTES, 100_000))
 
     private class TestConnector(
@@ -87,7 +107,7 @@ class BaseEvidenceConnectorTest {
             ChainRecipient.commitment(chainKey, wireChainId, fieldTag, vaultId, nonce, ADDRESS_BYTES, amount)
         override suspend fun evaluate(request: EvidenceRequest, watch: EvidenceWatch): Evaluation = evaluation
         override suspend fun currentBlock(height: Long): ChainBlockRef? = blocks[height]
-        override suspend fun headHeight(): Long = 100
+        override suspend fun headHeight(): Long = 101
     }
 
     private object RejectingSigner : RosenPaymentSigner {

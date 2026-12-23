@@ -2,6 +2,8 @@ package p2pgate.rosen.operator
 
 import java.util.concurrent.ConcurrentHashMap
 import p2pgate.rosen.offchain.ChainTransaction
+import p2pgate.rosen.offchain.ChainBlock
+import p2pgate.rosen.offchain.ChainStore
 import p2pgate.rosen.offchain.RosenIndexerSnapshot
 
 enum class OperatorActionType { OPEN_DISPUTE, VOTE, FINALIZE_DISPUTE, DISSOLVE_POOL }
@@ -45,15 +47,7 @@ data class ControlApproval(
     val createdAt: Long,
 )
 
-interface OperatorStore : AutoCloseable {
-    fun cursorHeight(): Int
-    fun cursorHeaderId(): String?
-    fun blockIdAt(height: Int): String?
-    fun recordBlock(block: ChainBlock, snapshot: RosenIndexerSnapshot?)
-    fun latestSnapshot(): RosenIndexerSnapshot?
-    fun snapshotAtOrBefore(height: Int): RosenIndexerSnapshot?
-    fun journalAfter(height: Int): List<ChainTransaction>
-    fun rollbackTo(height: Int, snapshot: RosenIndexerSnapshot)
+interface OperatorStore : ChainStore, AutoCloseable {
     fun nostrOutcome(eventId: String): String?
     fun recordNostrOutcome(eventId: String, outcome: String): Boolean
     fun isAutomationPaused(): Boolean

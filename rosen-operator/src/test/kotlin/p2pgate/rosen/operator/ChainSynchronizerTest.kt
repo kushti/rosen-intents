@@ -7,6 +7,10 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import p2pgate.rosen.offchain.ChainTransaction
 import p2pgate.rosen.offchain.RosenIndexer
+import p2pgate.rosen.offchain.ChainBlock
+import p2pgate.rosen.offchain.ChainStore
+import p2pgate.rosen.offchain.ChainSynchronizer
+import p2pgate.rosen.offchain.ErgoChainGateway
 
 class ChainSynchronizerTest {
     @Test

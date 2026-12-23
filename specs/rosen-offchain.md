@@ -3,11 +3,12 @@
 Status: implementation draft for the contracts in `contracts/src/main/ergoscript`.
 The contract bytes and prover/interpreter vectors are authoritative.
 The production per-pool/per-operator runtime is `rosen-operator`; its configuration, recovery, monitoring, and MCP control plane are documented in `rosen-operator.md`.
+The production vault-side bot/agent runtime is `rosen-service`; its HTTPS/MCP APIs, payment-bot flow, persistence, and recovery are documented in `rosen-service.md`.
 Monero addresses, proof verification, event encoding, watch state, and live checks are documented in `monero-implementation.md`.
 
 ## 1. Actors and transports
 
-- User/UI and aggregator/service communicate over authenticated HTTPS.
+- User/UI, bots, and aggregator/service communicate over authenticated HTTPS or the equivalent scoped MCP service API.
 - Aggregator/service and vault service communicate over authenticated HTTPS.
 - Every interaction with an attestation, source, or destination pool operator uses Nostr.
 - Pool operators do not expose HTTP, onion, or custom P2P APIs and do not need to communicate with one another.
@@ -129,7 +130,7 @@ Public events never contain clear Monero addresses, txids, proofs, view keys, pr
 6. Payment starts only after Commit confirms. Watch registrations and Monero openings/proofs are sent in per-deal encrypted gift wraps.
 7. A vault/relayer requests one `(eventDigest, reportKind, reportHeight)` payment payload. Operators independently verify and publish payment stamps. Collector sorts five matching stamps and submits the report within the contract report-age limit of 30 Ergo blocks.
 
-Protocol block delays are hardcoded in the contracts and mirrored by `RosenContractTiming`. Transaction construction, pool genesis, and indexers use those same constants. `manifest.timing` validates the fixed values and only parameterizes withdrawal commit grace; it cannot shorten protocol timeouts or the 180-block voting period.
+Default protocol block delays are mirrored by `RosenContractTiming`. `manifest.timing` validates positive values and can intentionally select another profile, changing the affected script hashes. `FIVE_BLOCK_CANARY` changes only withdrawal grace for legacy deployments; `FIVE_BLOCK_PROTOCOL_CANARY` sets every delay to five blocks. Transaction construction, pool genesis, indexers, and service planners use the selected timing.
 
 The vault owner may announce withdrawal once with action 6, recreating the vault with only `R7` changed. Commit remains available through the configured grace height. Action 7 allows an owner-signed withdrawal strictly after `R7 + 5040`; the indexer then retires the vault and restores it if an earlier snapshot is restored. Deals normally settle well before this delay. Withdrawing with open deals is an abandonment exit: their boxes and reserved collateral become permanently unspendable because settlement requires the vault input.
 8. If direct reporting fails, a relayer opens the existing dispute and operators vote using the same independently verified digest.

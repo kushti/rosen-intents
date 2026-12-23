@@ -11,10 +11,11 @@ The ErgoScript sources and real interpreter/prover tests are authoritative for p
 - `contracts`: ErgoScript sources, compiler bridges, sigma helpers, and contract tests.
 - `oracle-monero`: Monero address, hash, proof-message, and event encoding primitives.
 - `monero-verifier`: Monero RPC, payment-proof verification, watch state, and persistence.
-- `rosen-offchain`: canonical terms, protocol messages, transaction factories, indexers, deployment factories, Nostr, and end-to-end harnesses.
-- `rosen-evidence`: connector API, shared evidence state, event encoding, and conformance utilities.
+- `rosen-offchain`: canonical terms, protocol messages, transaction factories, indexers, deployment factories, chain synchronization, runtime contracts, AVL replay, Nostr, and end-to-end harnesses.
+- `rosen-evidence`: connector API, shared evidence state, event encoding, read-only evidence collection, and conformance utilities.
 - `rosen-connector-{monero,bitcoin,ergo,tron,ethereum}`: chain-specific receipt/evidence adapters and tests.
 - `rosen-operator`: production operator daemon, live deployment drivers, monitoring, and MCP.
+- `rosen-service`: production vault-side swap orchestrator for bots and agents, with authenticated HTTPS/MCP APIs, durable deal/nonce/outbox state, Nostr quorum collection, evidence rechecks, and direct/dispute settlement.
 - `rosen-trace`: trace collection, persistence, export, and visualization.
 
 ## Build and verification
@@ -65,7 +66,7 @@ Focused tests are useful during development, but a final change requires the ful
 - Pool formation is irreversible and uses eight operators with a five-signature quorum. Voting period is 180 blocks.
 - Pool tracker actions are AdmitOperator (0), CreateDispute (1), CloseDispute (2), and DissolvePool (3); the retired TopUp action code (4) must remain rejected.
 - DissolvePool requires exactly 11 inputs: tracker, non-permit fee input, dissolve action, and all eight current permits in index order. Five sorted distinct operator signatures must cover `RPD1 || poolNftId || trackerBoxId`. It returns exact permit ERG/RSN stakes to registered owner P2PK outputs, returns tracker ERG to R7, spends the dissolve action without requiring recreation, and forbids pool/operator/dispute tokens in every output.
-- Source dispute windows (`120..360`), no-deal timeout (`360`), service timeout (`180`), report age (`30`), voting period (`180`), and dispute burn delay (`788400`) are hardcoded in the contracts. Off-chain timing constants must match them; `manifest.timing` only parameterizes withdrawal commit grace and rejects overrides of the fixed protocol values.
+- Default source dispute windows (`120..360`), no-deal timeout (`360`), service timeout (`180`), report age (`30`), voting period (`180`), and dispute burn delay (`788400`) are mirrored by `RosenContractTiming`. `manifest.timing` may intentionally select different values and changes the corresponding script hashes; transaction factories, indexers, and planners must use the selected manifest values. `FIVE_BLOCK_CANARY` changes only withdrawal grace for legacy deployments, while `FIVE_BLOCK_PROTOCOL_CANARY` sets every protocol delay to five blocks.
 - Do not weaken disabled actions, quorum checks, timeout checks, duplicate-output prevention, or NFT validation to make a test pass.
 
 ## Off-chain and connector rules
@@ -76,6 +77,16 @@ Focused tests are useful during development, but a final change requires the ful
 - Transaction factories, deployment factories, indexers, and contracts must use the same timing and deployment manifest.
 - Preserve idempotent watch, nonce, txid, and signature behavior. Recovery must not create a second payment, settlement, or dissolution transaction.
 - Dissolution signatures are explicit manual approvals bound to the current tracker. Persist terminal dissolved-pool markers in indexer snapshots, disable further automation after dissolution, and restore the active pool if the dissolution block reorgs.
+
+### Bot/agent swap service
+
+- `rosen-service` serves one deployment and a configured set of vaults. Each eligible vault offers quotes, and acceptance selects one vault by `quoteId`. Foreign-chain payments are broadcast by user/market-maker bots; the service coordinates terms, quorums, evidence, and Ergo actions without invoking wallet transfer methods.
+- Payment instructions are released only after confirmed Commit. Quotes do not sign terms or reserve nonces. `(vaultId, nonce) -> dealId` is permanently persisted before Nostr fan-out independently for each vault, and the selected vault's next nonce is allocated only after its Commit confirms.
+- HTTPS and MCP write operations share the same application, idempotency, and action-planning paths. Use separate read/write credentials, stable request ids, redacted errors, and the canonical envelope encodings.
+- The backup recipient ErgoTree must accompany its committed hash and be available when constructing user payout.
+- Independently recheck evidence before using quorums and before dependent settlement. Read-only collection must not invoke operator signing. Terminal deals must not re-enter Commit.
+- Persist exact signed transactions and active input locks. Reconcile before retrying, replay pool/vault AVL state after restart/reorg, and keep direct and dispute transitions on the canonical factories and real interpreter/prover checks.
+- Service configuration, API/MCP schemas, deal certificates, and recovery rules are documented in `specs/rosen-service.md`.
 
 ## Live deployment and mainnet work
 

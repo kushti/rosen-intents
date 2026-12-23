@@ -6,6 +6,7 @@ import java.sql.PreparedStatement
 import java.sql.ResultSet
 import java.util.Properties
 import p2pgate.rosen.offchain.ChainTransaction
+import p2pgate.rosen.offchain.ChainBlock
 import p2pgate.rosen.offchain.RosenIndexerSnapshot
 
 class PostgresOperatorStore(jdbcUrl: String, properties: Properties = Properties()) : OperatorStore {

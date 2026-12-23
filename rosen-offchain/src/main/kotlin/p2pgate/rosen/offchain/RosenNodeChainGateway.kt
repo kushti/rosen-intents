@@ -1,4 +1,4 @@
-package p2pgate.rosen.operator
+package p2pgate.rosen.offchain
 
 import java.nio.ByteBuffer
 import p2pgate.contracts.SigmaBridge

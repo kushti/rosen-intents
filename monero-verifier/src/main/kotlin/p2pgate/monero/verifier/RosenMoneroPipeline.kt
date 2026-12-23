@@ -34,6 +34,12 @@ class RosenMoneroPipeline(
         data class Rejected(val reason: String) : AttestOutcome
     }
 
+    sealed interface CollectOutcome {
+        data class Accepted(val eventDigest: String, val inclusionHeight: Long, val inclusionBlockHash: String) : CollectOutcome
+        data class Pending(val confirmations: Long, val required: Int) : CollectOutcome
+        data class Rejected(val reason: String) : CollectOutcome
+    }
+
     fun register(
         encodedTerms: ByteArray,
         address: String,
@@ -68,8 +74,8 @@ class RosenMoneroPipeline(
         }
     }
 
-    suspend fun attest(dealId: String, txid: String, proof: String, reportHeight: Long, currentHeight: Long, now: Long): AttestOutcome {
-        val entry = store.find(dealId) ?: return AttestOutcome.Rejected("unknown_deal")
+    suspend fun attest(dealId: String, txid: String, proof: String, reportHeight: Long, currentHeight: Long, now: Long, reportKind: Int? = null): AttestOutcome {
+        val entry = (if (reportKind == null) store.find(dealId) else store.find(dealId, reportKind)) ?: return AttestOutcome.Rejected("unknown_deal")
         if (entry.status == RosenWatchStatus.EXPIRED || now >= entry.expiresAt) {
             store.update(entry.copy(status = RosenWatchStatus.EXPIRED))
             return AttestOutcome.Rejected("expired")
@@ -134,8 +140,62 @@ class RosenMoneroPipeline(
         }
     }
 
+    suspend fun collect(dealId: String, txid: String, proof: String, now: Long, reportKind: Int? = null): CollectOutcome {
+        val entry = (if (reportKind == null) store.find(dealId) else store.find(dealId, reportKind)) ?: return CollectOutcome.Rejected("unknown_deal")
+        if (entry.status == RosenWatchStatus.EXPIRED || now >= entry.expiresAt) {
+            store.update(entry.copy(status = RosenWatchStatus.EXPIRED))
+            return CollectOutcome.Rejected("expired")
+        }
+        if (entry.status == RosenWatchStatus.REORGED) return CollectOutcome.Rejected("reorged")
+        if (entry.status == RosenWatchStatus.REJECTED) return CollectOutcome.Rejected(entry.rejectReason ?: "bad_proof")
+        if (txid.length != 64 || runCatching { hexToBytes(txid) }.isFailure) return CollectOutcome.Rejected("bad_txid")
+        val attachedDeal = store.dealForTxid(txid)
+        if (attachedDeal != null && attachedDeal != dealId) return CollectOutcome.Rejected("replay")
+        val message = ProofMessage.proofMessage(hexToBytes(dealId))
+        val proofResult = wallet.checkTxProof(txid, entry.address, message, proof)
+        if (!proofResult.good || proofResult.inPool) return CollectOutcome.Rejected("bad_proof")
+        if (proofResult.received < entry.amountPiconero) {
+            store.update(entry.copy(status = RosenWatchStatus.REJECTED, rejectReason = "wrong_amount"))
+            return CollectOutcome.Rejected("wrong_amount")
+        }
+        val daemonTx = daemon.getTransactions(listOf(txid)).firstOrNull() ?: return CollectOutcome.Rejected("tx_not_found")
+        if (!daemonTx.txHash.equals(txid, ignoreCase = true)) return CollectOutcome.Rejected("height_mismatch")
+        val inclusionHeight = daemonTx.blockHeight
+        val currentMoneroHeight = daemon.getInfo().height
+        if (inclusionHeight == null || daemonTx.inPool) {
+            store.update(entry.copy(status = RosenWatchStatus.CONFIRMING, txid = txid, proof = proof))
+            return CollectOutcome.Pending(0, entry.minConfirmations)
+        }
+        val blockHash = daemon.getBlockHeaderByHeight(inclusionHeight).hash
+        val confirmations = currentMoneroHeight - inclusionHeight
+        val pending = entry.copy(
+            status = RosenWatchStatus.CONFIRMING,
+            txid = txid,
+            proof = proof,
+            inclusionHeight = inclusionHeight,
+            inclusionBlockHash = blockHash,
+        )
+        if (confirmations < entry.minConfirmations) {
+            store.update(pending)
+            return CollectOutcome.Pending(confirmations, entry.minConfirmations)
+        }
+        val address = MoneroAddress.decodeAddress(entry.address)
+        val eventBytes = Event.eventBytes(
+            address = address,
+            version = 1,
+            eventType = 1,
+            invoiceId = hexToBytes(dealId),
+            txid = hexToBytes(txid),
+            amountPiconero = entry.amountPiconero,
+            blockHeight = inclusionHeight.toULong(),
+        )
+        val eventDigest = Event.eventId(eventBytes)
+        store.update(pending.copy(status = RosenWatchStatus.SIGNED, eventDigest = eventDigest.toHex()))
+        return CollectOutcome.Accepted(eventDigest.toHex(), inclusionHeight, blockHash)
+    }
+
     suspend fun isCurrent(stamp: PaymentStamp): Boolean {
-        val entry = store.find(stamp.dealId) ?: return false
+        val entry = store.find(stamp.dealId, stamp.reportKind) ?: return false
         if (entry.status != RosenWatchStatus.SIGNED || entry.reportKind != stamp.reportKind || entry.eventDigest != stamp.eventDigest) return false
         val inclusionHeight = entry.inclusionHeight ?: return false
         val inclusionHash = entry.inclusionBlockHash ?: return false

@@ -8,6 +8,7 @@ import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import p2pgate.contracts.ConstValue
 
 class RosenTimingSpec {
     @Test
@@ -29,16 +30,25 @@ class RosenTimingSpec {
         assertEquals(RosenContractTiming.VOTING_PERIOD, RosenTiming.FIVE_BLOCK_CANARY.votingPeriod)
         assertEquals(RosenContractTiming.REPORT_MAX_AGE, RosenTiming.FIVE_BLOCK_CANARY.reportMaxAge)
         assertEquals(RosenContractTiming.DISPUTE_BURN_DELAY, RosenTiming.FIVE_BLOCK_CANARY.disputeBurnDelay)
-        assertEquals(setOf("WITHDRAWAL_COMMIT_GRACE"), RosenTiming.FIVE_BLOCK_CANARY.compilerConstants().keys)
+        assertEquals(
+            setOf(
+                "SOURCE_DISPUTE_OPEN_DELAY", "SOURCE_TIMEOUT", "SERVICE_TIMEOUT", "VOTING_PERIOD",
+                "REPORT_MAX_AGE", "DISPUTE_BURN_DELAY", "WITHDRAWAL_DELAY", "WITHDRAWAL_COMMIT_GRACE",
+            ),
+            RosenTiming.FIVE_BLOCK_CANARY.compilerConstants().keys,
+        )
+        assertEquals(RosenTiming.FIVE_BLOCK_PROTOCOL_CANARY, RosenTiming.named("five-block-protocol"))
+        assertTrue(RosenTiming.FIVE_BLOCK_PROTOCOL_CANARY.compilerConstants().values.all { (it as ConstValue.LongNum).value == 5L })
 
         val invalidProfiles = listOf<() -> RosenTiming>(
-            { RosenTiming(sourceDisputeOpenDelay = 5) },
-            { RosenTiming(sourceTimeout = 5) },
-            { RosenTiming(serviceTimeout = 5) },
-            { RosenTiming(votingPeriod = 5) },
-            { RosenTiming(reportMaxAge = 5) },
-            { RosenTiming(disputeBurnDelay = 5) },
-            { RosenTiming(withdrawalDelay = 5) },
+            { RosenTiming(sourceDisputeOpenDelay = 0) },
+            { RosenTiming(sourceTimeout = 0) },
+            { RosenTiming(sourceDisputeOpenDelay = 10, sourceTimeout = 5) },
+            { RosenTiming(serviceTimeout = 0) },
+            { RosenTiming(votingPeriod = 0) },
+            { RosenTiming(reportMaxAge = 0) },
+            { RosenTiming(disputeBurnDelay = 0) },
+            { RosenTiming(withdrawalDelay = 0) },
         )
         invalidProfiles.forEach { create -> assertFailsWith<IllegalArgumentException> { create() } }
     }
@@ -82,6 +92,32 @@ class RosenTimingSpec {
         val indexedRefund = RosenTransactionFactory.noDealMerge(refundEnv.indexer, refundDeal, refundEnv.feeInput(), "indexedRefund", 1161)
         assertTrue(refundEnv.indexer.apply(indexedRefund))
         assertFalse(noDealEnv.indexer.apply(premature))
+    }
+
+    @Test
+    fun `five block protocol profile changes hashes and enforces short windows`() {
+        val timing = RosenTiming.FIVE_BLOCK_PROTOCOL_CANARY
+        val env = RosenFactoryContractSpec().FactoryEnvironment(timing)
+        val deal = env.deal(status = 0)
+        env.indexer.deals[deal.id] = TrackedDeal(deal)
+        val (tree, proof) = env.disputeTreeUpdate(deal)
+        fun open(height: Int) = RosenTransactionFactory.openDispute(env.indexer, deal, env.feeInput(), 0, tree, proof, 0, "open$height", height)
+
+        assertFalse(env.verifyOpenDispute(open(804)))
+        assertTrue(env.verifyOpenDispute(open(805)))
+        assertFalse(env.verifyOpenDispute(open(806)))
+        val premature = RosenTransactionFactory.noDealMerge(env.indexer, deal, env.feeInput(), "premature", 805)
+        val refund = RosenTransactionFactory.noDealMerge(env.indexer, deal, env.feeInput(), "refund", 806)
+        assertFalse(env.verifyAction(env.noDealTree(), 2, premature, byteVars = setOf(0, 1)))
+        assertTrue(env.verifyAction(env.noDealTree(), 2, refund, byteVars = setOf(0, 1)))
+        assertTrue(env.indexer.apply(refund))
+
+        val defaultEnv = RosenFactoryContractSpec().FactoryEnvironment(RosenTiming.DEFAULT)
+        val defaultHash = p2pgate.contracts.SigmaBridge.blake2b256(defaultEnv.vaultTree().bytes()).toHex()
+        val profileHash = p2pgate.contracts.SigmaBridge.blake2b256(env.vaultTree().bytes()).toHex()
+        assertTrue(defaultHash != profileHash)
+        assertEquals(5L, env.indexer.manifest.timing.votingPeriod)
+        assertEquals(5L, env.indexer.pools.getValue(env.sourceIdHex).box.longs(6)[2])
     }
 
     @Test

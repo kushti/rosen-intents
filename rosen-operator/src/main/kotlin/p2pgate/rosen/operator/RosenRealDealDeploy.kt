@@ -27,7 +27,7 @@ internal const val REAL_DEAL_TESTUSD_RAW = 12_000L
 internal const val REAL_DEAL_VAULT_TESTUSD_RAW = 900_000L
 internal const val REAL_DEAL_SERVICE_TESTUSD_RAW = 100_000L
 
-internal class RealDealJournal(private val file: File) {
+class RealDealJournal(private val file: File) {
     private fun values(): MutableMap<String, JsonElement> = if (file.exists()) {
         Json.parseToJsonElement(file.readText()).jsonObject.toMutableMap()
     } else {

@@ -98,6 +98,43 @@ abstract class BaseEvidenceConnector(
         }
     }
 
+    override suspend fun collect(request: EvidenceRequest): Evaluation {
+        val watch = watches.find(chainKey, request.dealId, request.reportKind) ?: return Evaluation.Rejected("unknown_deal")
+        if (watch.status == EvidenceWatchStatus.EXPIRED || request.now >= watch.expiresAt) {
+            watches.update(watch.copy(status = EvidenceWatchStatus.EXPIRED))
+            return Evaluation.Rejected("expired")
+        }
+        if (watch.status == EvidenceWatchStatus.REORGED) return Evaluation.Rejected("reorged")
+        if (watch.status == EvidenceWatchStatus.REJECTED) return Evaluation.Rejected(watch.rejectReason ?: "bad_evidence")
+        if (watch.locator != null && watch.locator != request.locator) return Evaluation.Rejected("locator_conflict")
+        if (request.locator.transactionId.length != 64 || request.locator.eventIndex < 0 ||
+            runCatching { request.locator.transactionId.hexToBytes() }.isFailure
+        ) return Evaluation.Rejected("bad_locator")
+        val attached = watches.dealForLocator(chainKey, request.locator)
+        if (attached != null && attached != request.dealId) return Evaluation.Rejected("replay")
+        return when (val result = evaluate(request, watch)) {
+            is Evaluation.Pending -> {
+                watches.update(watch.copy(
+                    status = EvidenceWatchStatus.CONFIRMING, locator = request.locator, proof = request.proof,
+                    inclusionHeight = result.inclusionHeight, inclusionBlockHash = result.inclusionBlockHash,
+                ))
+                result
+            }
+            is Evaluation.Rejected -> {
+                if (result.terminal) watches.update(watch.copy(status = EvidenceWatchStatus.REJECTED, rejectReason = result.reason))
+                result
+            }
+            is Evaluation.Accepted -> {
+                watches.update(watch.copy(
+                    status = EvidenceWatchStatus.SIGNED, locator = request.locator, proof = request.proof,
+                    inclusionHeight = result.inclusionHeight, inclusionBlockHash = result.inclusionBlockHash,
+                    eventDigest = result.eventDigest.toHex(),
+                ))
+                result
+            }
+        }
+    }
+
     override suspend fun isCurrent(stamp: PaymentStamp): Boolean {
         val watch = watches.findByDigest(stamp.dealId, stamp.reportKind, stamp.eventDigest) ?: return false
         if (watch.status != EvidenceWatchStatus.SIGNED) return false

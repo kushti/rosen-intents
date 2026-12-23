@@ -357,7 +357,7 @@ class RosenFactoryContractSpec {
                 "DISSOLVE_ACTION_NFT" to ConstValue.Bytes(dissolveNft),
                 "TRACKER_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(poolTree.bytes())),
                 "PERMIT_SCRIPT_HASH" to ConstValue.Bytes(SigmaBridge.blake2b256(permitTree.bytes())),
-            ))
+            ) + timing.compilerConstants())
         }
         private val operatorP2pkTrees by lazy {
             operators.indices.associate { operatorP2pkHash(it) to operatorP2pkTree(it) }
@@ -603,7 +603,7 @@ class RosenFactoryContractSpec {
             listOf(RosenToken(id.toHex(), 1), RosenToken("ab".repeat(32), 100_000_000), RosenToken("cd".repeat(32), 0)),
             mapOf(
                 4 to BytesListValue(operators.map(RosenSchnorr::publicKey)), 5 to TreeValue(treeKey(avl)),
-                6 to LongsValue(listOf(8, 5, RosenContractTiming.VOTING_PERIOD, 50_000, 500_000_000)), 7 to BytesValue(treeHash), 8 to BytesValue("ee".repeat(32).hexToBytes()),
+                6 to LongsValue(listOf(8, 5, timing.votingPeriod, 50_000, 500_000_000)), 7 to BytesValue(treeHash), 8 to BytesValue("ee".repeat(32).hexToBytes()),
                 9 to BytesListValue(listOf("cd".repeat(32).hexToBytes(), "ab".repeat(32).hexToBytes())),
             ),
         )
@@ -640,7 +640,7 @@ class RosenFactoryContractSpec {
             "USER_PAYOUT_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 24 }),
             "ADMIT_OPERATOR_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 25 }),
             "DISSOLVE_ACTION_NFT" to ConstValue.Bytes(dissolveNft),
-        )
+        ) + timing.compilerConstants()
 
         private fun actionNftConstants() = mapOf(
             "SOURCE_REPORT_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 20 }),
@@ -648,7 +648,7 @@ class RosenFactoryContractSpec {
             "NO_DEAL_MERGE_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 22 }),
             "SERVICE_MERGE_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 23 }),
             "USER_PAYOUT_ACTION_NFT" to ConstValue.Bytes(ByteArray(32) { 24 }),
-        )
+        ) + timing.compilerConstants()
 
         private fun actionConstants() = actionNftConstants() + mapOf(
             "DEAL_SCRIPT_HASH" to ConstValue.Bytes(treeHash),

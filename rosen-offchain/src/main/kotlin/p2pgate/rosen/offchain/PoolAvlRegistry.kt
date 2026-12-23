@@ -1,18 +1,18 @@
-package p2pgate.rosen.operator
+package p2pgate.rosen.offchain
 
 import java.nio.ByteBuffer
 import p2pgate.contracts.SigmaBridge
 import p2pgate.rosen.offchain.*
 
-class PoolAvlRegistry(private val manifest: DeploymentManifest) {
+class PoolAvlRegistry(private val manifest: DeploymentManifest) : ChainAvlRegistry {
     private val provers = mutableMapOf<String, SigmaBridge.AvlInsertHelper>()
 
-    fun rebuild(transactions: List<ChainTransaction>) {
+    override fun rebuild(transactions: List<ChainTransaction>) {
         provers.clear()
         transactions.forEach(::apply)
     }
 
-    fun apply(transaction: ChainTransaction) {
+    override fun apply(transaction: ChainTransaction) {
         transaction.outputs.forEach { output ->
             if (output.scriptHash == manifest.poolScriptHash && output.tokens.size == 3 && output.token(2).amount == manifest.initialOperatorTokens &&
                 output.longs(6)[0] == 0L && output.byteLists(4).all(ByteArray::isEmpty)
@@ -31,9 +31,15 @@ class PoolAvlRegistry(private val manifest: DeploymentManifest) {
         val key = deal.byteLists(6)[0] + ByteBuffer.allocate(8).putLong(deal.longs(7)[0]).array()
         val origin = deal.originId()
         val treeMode = transaction.context[0]?.get(4)?.firstOrNull()?.toInt() ?: error("missing AVL tree mode")
+        val existing = helper.lookupValue(key)
         when (treeMode) {
-            0 -> helper.insert(key, origin)
-            1 -> helper.lookup(key)
+            0 -> {
+                if (existing == null) helper.insert(key, origin) else require(existing.contentEquals(origin)) { "pool AVL dispute origin conflict" }
+            }
+            1 -> {
+                require(existing?.contentEquals(origin) == true) { "pool AVL dispute origin mismatch" }
+                helper.lookup(key)
+            }
             else -> error("invalid AVL tree mode")
         }
         val output = transaction.outputs.firstOrNull { it.tokens.firstOrNull()?.id == poolId && it.scriptHash == manifest.poolScriptHash }

@@ -134,7 +134,7 @@ class OperatorQueryService(
     }
 
     fun dealState(dealId: String): DealStateResponse? {
-        val deal = indexer.deals[dealId]?.box ?: return null
+        val deal = indexer.trackedDeal(dealId)?.box ?: return null
         val dispute = indexer.disputes.values.firstOrNull { it.box.byteLists(7)[1].toHex() == dealId }
         return DealStateResponse(dealId, deal.longs(7)[3], deal.longs(7)[4], deal.longs(7)[6], dispute?.box?.longs(6)?.let { "result=${it[3]},kind=${it[2]},deadline=${it[1]}" })
     }

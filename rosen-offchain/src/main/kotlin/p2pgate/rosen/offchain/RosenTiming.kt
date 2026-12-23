@@ -16,9 +16,8 @@ object RosenContractTiming {
 }
 
 /**
- * Deployment timing. Protocol delays are hardcoded in the contracts and must
- * match [RosenContractTiming]; only [withdrawalCommitGrace] remains a script
- * compiler parameter.
+ * Deployment timing. Defaults preserve the canonical Rosen contracts. Explicit
+ * profiles may select different values, which intentionally changes script hashes.
  */
 @Serializable
 data class RosenTiming(
@@ -32,32 +31,19 @@ data class RosenTiming(
     val withdrawalCommitGrace: Long = RosenContractTiming.WITHDRAWAL_COMMIT_GRACE,
 ) {
     init {
-        require(sourceDisputeOpenDelay == RosenContractTiming.SOURCE_DISPUTE_OPEN_DELAY) {
-            "sourceDisputeOpenDelay is hardcoded in the Rosen contracts at ${RosenContractTiming.SOURCE_DISPUTE_OPEN_DELAY}"
-        }
-        require(sourceTimeout == RosenContractTiming.SOURCE_TIMEOUT) {
-            "sourceTimeout is hardcoded in the Rosen contracts at ${RosenContractTiming.SOURCE_TIMEOUT}"
-        }
-        require(serviceTimeout == RosenContractTiming.SERVICE_TIMEOUT) {
-            "serviceTimeout is hardcoded in the Rosen contracts at ${RosenContractTiming.SERVICE_TIMEOUT}"
-        }
-        require(votingPeriod == RosenContractTiming.VOTING_PERIOD) {
-            "votingPeriod is hardcoded in the Rosen contracts at ${RosenContractTiming.VOTING_PERIOD}"
-        }
-        require(reportMaxAge == RosenContractTiming.REPORT_MAX_AGE) {
-            "reportMaxAge is hardcoded in the Rosen contracts at ${RosenContractTiming.REPORT_MAX_AGE}"
-        }
-        require(disputeBurnDelay == RosenContractTiming.DISPUTE_BURN_DELAY) {
-            "disputeBurnDelay is hardcoded in the Rosen contracts at ${RosenContractTiming.DISPUTE_BURN_DELAY}"
-        }
-        require(withdrawalDelay == RosenContractTiming.WITHDRAWAL_DELAY) {
-            "withdrawalDelay is fixed at ${RosenContractTiming.WITHDRAWAL_DELAY} and cannot be overridden by the manifest"
-        }
-        require(withdrawalCommitGrace > 0) { "withdrawalCommitGrace must be positive" }
+        require(sourceDisputeOpenDelay > 0 && sourceTimeout >= sourceDisputeOpenDelay) { "invalid source dispute timing" }
+        require(serviceTimeout > 0 && votingPeriod > 0 && reportMaxAge > 0) { "protocol timeouts must be positive" }
+        require(disputeBurnDelay > 0 && withdrawalDelay > 0 && withdrawalCommitGrace > 0) { "withdrawal and dispute delays must be positive" }
     }
 
-    /** Only constants still present as contract placeholders are emitted. */
     fun compilerConstants(): Map<String, ConstValue> = mapOf(
+        "SOURCE_DISPUTE_OPEN_DELAY" to ConstValue.LongNum(sourceDisputeOpenDelay),
+        "SOURCE_TIMEOUT" to ConstValue.LongNum(sourceTimeout),
+        "SERVICE_TIMEOUT" to ConstValue.LongNum(serviceTimeout),
+        "VOTING_PERIOD" to ConstValue.LongNum(votingPeriod),
+        "REPORT_MAX_AGE" to ConstValue.LongNum(reportMaxAge),
+        "DISPUTE_BURN_DELAY" to ConstValue.LongNum(disputeBurnDelay),
+        "WITHDRAWAL_DELAY" to ConstValue.LongNum(withdrawalDelay),
         "WITHDRAWAL_COMMIT_GRACE" to ConstValue.LongNum(withdrawalCommitGrace),
     )
 
@@ -66,10 +52,21 @@ data class RosenTiming(
         val FIVE_BLOCK_CANARY = RosenTiming(
             withdrawalCommitGrace = 5,
         )
+        val FIVE_BLOCK_PROTOCOL_CANARY = RosenTiming(
+            sourceDisputeOpenDelay = 5,
+            sourceTimeout = 5,
+            serviceTimeout = 5,
+            votingPeriod = 5,
+            reportMaxAge = 5,
+            disputeBurnDelay = 5,
+            withdrawalDelay = 5,
+            withdrawalCommitGrace = 5,
+        )
 
         fun named(name: String?): RosenTiming = when (name?.trim()?.lowercase()) {
             null, "", "default", "production" -> DEFAULT
             "five-block", "five-block-canary", "test" -> FIVE_BLOCK_CANARY
+            "five-block-protocol", "five-block-all", "test-five-block" -> FIVE_BLOCK_PROTOCOL_CANARY
             else -> throw IllegalArgumentException("unsupported Rosen timing profile $name")
         }
     }

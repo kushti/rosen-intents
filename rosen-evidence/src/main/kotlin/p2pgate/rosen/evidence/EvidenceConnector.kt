@@ -44,6 +44,7 @@ interface EvidenceConnector {
     val wireChainId: Int
     suspend fun register(request: WatchRequest): RegisterResult
     suspend fun attest(request: EvidenceRequest): AttestOutcome
+    suspend fun collect(request: EvidenceRequest): Evaluation
     suspend fun isCurrent(stamp: PaymentStamp): Boolean
     suspend fun checkReorgs()
     suspend fun health(): ConnectorHealth
@@ -74,6 +75,8 @@ class EvidenceCoordinator(
     suspend fun register(request: WatchRequest): RegisterResult = connector(request.encodedTerms, request.reportKind).register(request)
 
     suspend fun attest(request: EvidenceRequest): AttestOutcome = connector(request.encodedTerms, request.reportKind).attest(request)
+
+    suspend fun collect(request: EvidenceRequest): Evaluation = connector(request.encodedTerms, request.reportKind).collect(request)
 
     suspend fun isCurrent(stamp: PaymentStamp): Boolean {
         val watch = watches.findByDigest(stamp.dealId, stamp.reportKind, stamp.eventDigest) ?: return false
