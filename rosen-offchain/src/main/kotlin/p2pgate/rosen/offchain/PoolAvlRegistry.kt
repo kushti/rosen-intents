@@ -1,9 +1,8 @@
 package p2pgate.rosen.offchain
 
-import java.nio.ByteBuffer
 import p2pgate.contracts.SigmaBridge
-import p2pgate.rosen.offchain.*
 
+/** Replays pool AVL updates and verifies dispute tracker transitions against confirmed outputs. */
 class PoolAvlRegistry(private val manifest: DeploymentManifest) : ChainAvlRegistry {
     private val provers = mutableMapOf<String, SigmaBridge.AvlInsertHelper>()
 
@@ -28,7 +27,7 @@ class PoolAvlRegistry(private val manifest: DeploymentManifest) : ChainAvlRegist
         val poolId = tracker.token(0).id
         val helper = provers[poolId] ?: error("pool AVL prover is not tracked")
         val deal = transaction.inputs[0]
-        val key = deal.byteLists(6)[0] + ByteBuffer.allocate(8).putLong(deal.longs(7)[0]).array()
+        val key = deal.disputeKey()
         val origin = deal.originId()
         val treeMode = transaction.context[0]?.get(4)?.firstOrNull()?.toInt() ?: error("missing AVL tree mode")
         val existing = helper.lookupValue(key)

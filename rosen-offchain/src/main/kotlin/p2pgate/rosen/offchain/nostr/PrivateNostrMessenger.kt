@@ -3,6 +3,7 @@ package p2pgate.rosen.offchain.nostr
 import java.math.BigInteger
 import p2pgate.rosen.offchain.ProtocolEnvelope
 
+/** Sends and receives protocol envelopes inside NIP-59 private Nostr messages. */
 class PrivateNostrMessenger(
     private val gateway: NostrGateway,
     private val senderSecret: BigInteger,

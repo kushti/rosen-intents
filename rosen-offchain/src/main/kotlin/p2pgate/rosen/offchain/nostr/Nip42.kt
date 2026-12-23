@@ -2,6 +2,7 @@ package p2pgate.rosen.offchain.nostr
 
 import java.math.BigInteger
 
+/** Creates NIP-42 relay authentication events. */
 object Nip42 {
     const val AUTH_KIND = 22242
 

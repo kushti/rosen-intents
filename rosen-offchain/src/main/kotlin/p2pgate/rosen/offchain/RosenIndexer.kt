@@ -1,104 +1,8 @@
 package p2pgate.rosen.offchain
 
 import p2pgate.contracts.SigmaBridge
-import p2pgate.dealprotocol.Blake2b256
 
-sealed interface RegisterValue
-data class BytesValue(val bytes: ByteArray) : RegisterValue
-data class LongValue(val value: Long) : RegisterValue
-data class LongsValue(val values: List<Long>) : RegisterValue
-data class BytesListValue(val values: List<ByteArray>) : RegisterValue
-data class TreeValue(val encoded: ByteArray) : RegisterValue
-data class GroupValue(val compressed: ByteArray) : RegisterValue
-
-data class RosenToken(val id: String, val amount: Long)
-data class RosenBox(
-    val id: String,
-    val scriptHash: String,
-    val value: Long,
-    val creationHeight: Int,
-    val tokens: List<RosenToken>,
-    val registers: Map<Int, RegisterValue>,
-    val transactionId: String = id,
-    val outputIndex: Int? = null,
-) {
-    fun bytes(r: Int): ByteArray = (registers[r] as? BytesValue)?.bytes ?: error("R$r is not bytes")
-    fun long(r: Int): Long = (registers[r] as? LongValue)?.value ?: error("R$r is not a long")
-    fun longs(r: Int): List<Long> = (registers[r] as? LongsValue)?.values ?: error("R$r is not a long list")
-    fun byteLists(r: Int): List<ByteArray> = (registers[r] as? BytesListValue)?.values ?: error("R$r is not a byte list")
-    fun tree(r: Int): ByteArray = (registers[r] as? TreeValue)?.encoded ?: error("R$r is not a tree")
-    fun group(r: Int): ByteArray = (registers[r] as? GroupValue)?.compressed ?: error("R$r is not a group element")
-    fun token(index: Int): RosenToken = tokens.getOrElse(index) { error("missing token $index") }
-}
-
-data class DeploymentManifest(
-    val deploymentId: ByteArray,
-    val poolScriptHash: String,
-    val vaultScriptHash: String,
-    val dealScriptHash: String,
-    val disputeScriptHash: String,
-    val permitScriptHash: String,
-    val actionScripts: Map<String, String>,
-    val admitOperatorActionNft: String,
-    val sourceReportActionNft: String,
-    val openDisputeActionNft: String = "",
-    val serviceMergeActionNft: String = "",
-    val noDealMergeActionNft: String = "",
-    val userPayoutActionNft: String = "",
-    val dissolveActionNft: String = "",
-    val initialDisputeTokens: Long = 100_000_000,
-    val initialOperatorTokens: Long = 8,
-    val operatorRsnStake: Long,
-    val operatorErgStake: Long,
-    val rsnTokenId: String,
-    val emptyTree: ByteArray,
-    val dealMinNanoErg: Long,
-    val disputeMinNanoErg: Long,
-    val settlementReserve: Long,
-    val vaultMinNanoErg: Long,
-    val trackerMinNanoErg: Long,
-    val permitMinNanoErg: Long,
-    val uiRecipientHash: ByteArray,
-    val feeOutputNanoErg: Long = 1_000_000L,
-    val uiFeeBps: Long = 5L,
-    val minimumPayoutAmount: Long = 10_000L,
-    val vaultEmptyTree: ByteArray = SigmaBridge.avlDigest(SigmaBridge.avlEmptyInsertOnly().tree()),
-    val timing: RosenTiming = RosenTiming.DEFAULT,
-) {
-    init {
-        deploymentId.requireSize(32, "deploymentId")
-        emptyTree.requireSize(33, "emptyTree")
-        vaultEmptyTree.requireSize(33, "vaultEmptyTree")
-        uiRecipientHash.requireSize(32, "uiRecipientHash")
-    }
-}
-
-data class ChainTransaction(
-    val id: String,
-    val height: Int,
-    val inputs: List<RosenBox>,
-    val dataInputs: List<RosenBox>,
-    val outputs: List<RosenBox>,
-    val context: Map<Int, Map<Int, ByteArray>> = emptyMap(),
-    val signatureLists: Map<Int, Map<Int, List<ByteArray>>> = emptyMap(),
-)
-
-data class TrackedPool(var box: RosenBox, val permits: MutableMap<Int, RosenBox> = mutableMapOf()) {
-    val formed: Boolean get() = box.longs(6)[0] == 8L
-}
-data class TrackedVault(var box: RosenBox)
-data class TrackedDeal(var box: RosenBox)
-data class TrackedDispute(var box: RosenBox)
-data class RosenIndexerSnapshot(
-    val pools: Map<String, TrackedPool>,
-    val vaults: Map<String, TrackedVault>,
-    val deals: Map<String, TrackedDeal>,
-    val disputes: Map<String, TrackedDispute>,
-    val actions: Map<String, RosenBox>,
-    val lastHeight: Int,
-    val dissolvedPools: Set<String> = emptySet(),
-)
-
+/** Tracks confirmed Rosen pools, vaults, deals, disputes, and actions by validating and applying chain transactions. */
 class RosenIndexer(val manifest: DeploymentManifest) {
     val pools = mutableMapOf<String, TrackedPool>()
     val vaults = mutableMapOf<String, TrackedVault>()
@@ -189,9 +93,12 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         actions[box.id] = box
     }
 
+    internal fun action(nftId: String, label: String): RosenBox =
+        actions.values.firstOrNull { it.token(0).id == nftId } ?: error("untracked $label action")
+
     private fun applyAdmit(tx: ChainTransaction, action: RosenBox): Boolean {
-        val input = tx.inputs.firstOrNull { input -> pools.values.any { it.box.id == input.id } } ?: return false
-        val pool = pools.values.first { it.box.id == input.id }
+        val pool = trackedPoolInput(tx) ?: return false
+        val input = pool.box
         if (pool.formed) return false
         val index = tx.context[0]?.get(1)?.firstOrNull()?.toInt()?.and(0xff) ?: return false
         val newKey = tx.context[0]?.get(2) ?: return false
@@ -203,9 +110,7 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         } ?: return false
         val keys = pool.box.byteLists(4).mapIndexed { i, key -> if (i == index) newKey else key }
         val count = pool.box.longs(6)[0] + 1
-        val remainingOperatorTokens = input.tokens[2].amount - 1
-        val expectedTokens = input.tokens.take(2) +
-            if (remainingOperatorTokens > 0) listOf(input.tokens[2].copy(amount = remainingOperatorTokens)) else emptyList()
+        val expectedTokens = input.tokens.withTokenDelta(2, -1, dropZero = true)
         val validPool = output.scriptHash == input.scriptHash && output.tokens == expectedTokens &&
             output.byteLists(4) sameBytes keys && output.longs(6) == pool.box.longs(6).toMutableList().also { it[0] = count } &&
             output.tree(5).contentEquals(pool.box.tree(5)) && output.bytes(7).contentEquals(pool.box.bytes(7)) &&
@@ -243,8 +148,8 @@ class RosenIndexer(val manifest: DeploymentManifest) {
     }.getOrDefault(false)
 
     private fun applyCommit(tx: ChainTransaction): Boolean {
-        val input = tx.inputs.firstOrNull { input -> vaults.values.any { it.box.id == input.id } } ?: return false
-        val vault = vaults.values.first { it.box.id == input.id }
+        val vault = trackedVaultInput(tx) ?: return false
+        val input = vault.box
         val termsBytes = tx.context[0]?.get(1) ?: return false
         val terms = runCatching { RosenDealTerms.decode(termsBytes, manifest.disputeMinNanoErg, manifest.minimumPayoutAmount) }.getOrElse { return false }
         if (!terms.vaultId.contentEquals(input.token(0).id.hexToBytes()) || terms.nonce != input.long(6) + 1) return false
@@ -287,7 +192,7 @@ class RosenIndexer(val manifest: DeploymentManifest) {
     }
 
     private fun applySourceReport(tx: ChainTransaction, action: RosenBox): Boolean {
-        val input = tx.inputs.firstOrNull { deals.containsKey(it.id) } ?: return false
+        val input = trackedDealInput(tx) ?: return false
         val output = tx.outputs.firstOrNull { it.bytes(4).contentEquals(input.bytes(4)) && it.scriptHash == manifest.dealScriptHash } ?: return false
         if (tx.context[0]?.get(1)?.contentEquals(byteArrayOf(1)) == true) return applySourceDisputeReport(tx, action)
         if (tx.context[0]?.get(1)?.contentEquals(byteArrayOf(0)) != true || input.longs(7)[3] != 0L) return false
@@ -312,12 +217,12 @@ class RosenIndexer(val manifest: DeploymentManifest) {
     }
 
     private fun applySourceDisputeReport(tx: ChainTransaction, action: RosenBox): Boolean {
-        val deal = tx.inputs.firstOrNull { deals.containsKey(it.id) } ?: return false
-        val pool = tx.inputs.getOrNull(3)?.let { candidate -> pools.values.firstOrNull { it.box.id == candidate.id } } ?: return false
+        val deal = trackedDealInput(tx) ?: return false
+        val pool = trackedPoolInputAt(tx, 3) ?: return false
         val dispute = tx.inputs.getOrNull(4)?.let { disputes[it.id]?.box } ?: return false
         if (deal.longs(7)[3] != 0L || dispute.longs(6)[2] != 0L || dispute.longs(6)[3] != 1L) return false
         val origin = deal.originId()
-        val dealKey = deal.byteLists(6)[0] + java.nio.ByteBuffer.allocate(8).putLong(deal.longs(7)[0]).array()
+        val dealKey = deal.disputeKey()
         if (!dispute.bytes(4).contentEquals(origin) || !dispute.bytes(5).contentEquals(dealKey) ||
             !dispute.byteLists(7)[0].contentEquals(pool.box.token(0).id.hexToBytes()) || !dispute.byteLists(7)[1].contentEquals(deal.bytes(4)) ||
             dispute.bytes(9).size != 32
@@ -326,7 +231,7 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         val trackerOut = tx.outputs.firstOrNull { it.token(0).id == pool.box.token(0).id } ?: return false
         val height = dispute.longs(6)[4]
         val expected = deal.longs(7).toMutableList().also { it[3] = 1; it[4] = height + manifest.timing.serviceTimeout }
-        val expectedTokens = listOf(pool.box.tokens[0], pool.box.tokens[1].copy(amount = pool.box.tokens[1].amount + 1)) + pool.box.tokens.drop(2)
+        val expectedTokens = pool.box.tokens.withTokenDelta(1, 1)
         if (output.value != deal.value || output.tokens != deal.tokens || !output.bytes(5).contentEquals(deal.bytes(5)) ||
             !(output.byteLists(6) sameBytes deal.byteLists(6)) || output.longs(7) != expected ||
             trackerOut.value != pool.box.value + dispute.value || trackerOut.tokens != expectedTokens ||
@@ -341,24 +246,16 @@ class RosenIndexer(val manifest: DeploymentManifest) {
     }
 
     private fun applyServiceMerge(tx: ChainTransaction, action: RosenBox): Boolean {
-        val vault: TrackedVault = tx.inputs.firstOrNull { input -> vaults.values.any { it.box.id == input.id } }?.let { input -> vaults.values.first { it.box.id == input.id } } ?: return false
-        val deal: RosenBox = tx.inputs.firstOrNull { deals.containsKey(it.id) } ?: return false
+        val vault = trackedVaultInput(tx) ?: return false
+        val deal = trackedDealInput(tx) ?: return false
         if (deal.longs(7)[3] != 1L || vault.box.longs(8)[0] < deal.longs(7)[1]) return false
         val form = tx.context[0]?.get(1)?.firstOrNull()?.toInt() ?: return false
         val digest = tx.context[0]?.get(2) ?: return false
         val height = tx.context[0]?.get(3).toLongValue() ?: return false
-        val source: TrackedPool = tx.dataInputs.firstOrNull { pools[it.token(0).id]?.formed == true && it.token(0).id == deal.byteLists(6)[1].toHex() }?.let { pools[it.token(0).id] } ?: return false
-        val destination: TrackedPool = (if (form == 1) {
-            tx.inputs.getOrNull(3)?.let { candidate -> pools.values.firstOrNull { it.box.id == candidate.id } }
-        } else if (deal.byteLists(6)[2].contentEquals(deal.byteLists(6)[1])) source else {
-            tx.dataInputs.firstOrNull { pools[it.token(0).id]?.formed == true && it.token(0).id == deal.byteLists(6)[2].toHex() }?.let { pools[it.token(0).id] }
-        }) ?: return false
-        val attestationId = deal.byteLists(6)[3].toHex()
-        val attestation: TrackedPool = when (attestationId) {
-            source.box.token(0).id -> source
-            destination.box.token(0).id -> destination
-            else -> tx.dataInputs.firstOrNull { pools[it.token(0).id]?.formed == true && it.token(0).id == attestationId }?.let { pools[it.token(0).id] } ?: return false
-        }
+        val resolved = resolveDealPools(tx, deal, form == 1) ?: return false
+        val source = resolved.source
+        val destination = resolved.destination
+        val attestation = resolved.attestation
         if (form == 0) {
             val indices = tx.context[0]?.get(4) ?: return false
             val signatures = tx.signatureLists[0]?.get(5) ?: return false
@@ -370,19 +267,13 @@ class RosenIndexer(val manifest: DeploymentManifest) {
             if (dispute.longs(6)[2] != 1L || dispute.longs(6)[3] != 1L || dispute.longs(6)[4] != height || !dispute.bytes(9).contentEquals(digest)) return false
         } else return false
         val payout = deal.longs(7)[1]
-        val poolFee = payout * 5 / 10000
-        val uiFee = payout * manifest.uiFeeBps / 10000
-        val totalFee = 3 * poolFee + uiFee
+        val distribution = serviceMergeDistribution(manifest, deal, source.box, destination.box, attestation.box)
+        val totalFee = distribution.totalAmount
         val vaultOutIndex = tx.context[0]?.get(6)?.firstOrNull()?.toInt() ?: return false
         val vaultOut = tx.outputs.getOrNull(vaultOutIndex) ?: return false
         val feeIndexes = (7..10).map { tx.context[0]?.get(it)?.firstOrNull()?.toInt() ?: return false }
         val fees = feeIndexes.map { tx.outputs.getOrNull(it) ?: return false }
-        val recipients = listOf(source.box.bytes(7), destination.box.bytes(7), attestation.box.bytes(7), deal.byteLists(6)[4])
-        val amounts = listOf(poolFee, poolFee, poolFee, uiFee)
-        if (fees.indices.any { i ->
-                fees[i].value != manifest.feeOutputNanoErg || fees[i].scriptHash != recipients[i].toHex() || fees[i].tokens != listOf(RosenToken(deal.token(1).id, amounts[i]))
-            }
-        ) return false
+        if (!distribution.matches(fees, deal.token(1).id, manifest.feeOutputNanoErg)) return false
         val expectedNumbers = vault.box.longs(8).toMutableList().also { it[0] -= payout }
         if (vaultOut.scriptHash != vault.box.scriptHash || vaultOut.value != vault.box.value + deal.value - 4 * manifest.feeOutputNanoErg ||
             vaultOut.token(0) != vault.box.token(0) || vaultOut.token(1).id != vault.box.token(1).id ||
@@ -392,7 +283,7 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         if (form == 1) {
             val dispute = tx.inputs[4]
             val trackerOut = tx.outputs.firstOrNull { it.token(0).id == destination.box.token(0).id } ?: return false
-            val expectedTokens = listOf(destination.box.tokens[0], destination.box.tokens[1].copy(amount = destination.box.tokens[1].amount + 1)) + destination.box.tokens.drop(2)
+            val expectedTokens = destination.box.tokens.withTokenDelta(1, 1)
             if (trackerOut.value != destination.box.value + dispute.value || trackerOut.tokens != expectedTokens || !registerValuesEqual(trackerOut.registers, destination.box.registers)) return false
             destination.box = trackerOut
             disputes.remove(dispute.id)
@@ -404,15 +295,14 @@ class RosenIndexer(val manifest: DeploymentManifest) {
     }
 
     private fun applyNoDealMerge(tx: ChainTransaction, action: RosenBox): Boolean {
-        val vault = tx.inputs.firstOrNull { input -> vaults.values.any { it.box.id == input.id } }
-            ?.let { input -> vaults.values.first { it.box.id == input.id } } ?: return false
-        val deal = tx.inputs.firstOrNull { deals.containsKey(it.id) } ?: return false
+        val vault = trackedVaultInput(tx) ?: return false
+        val deal = trackedDealInput(tx) ?: return false
         val numbers = deal.longs(7)
         val payout = numbers[1]
         if (numbers[3] != 0L || tx.height.toLong() <= numbers[2] + manifest.timing.sourceTimeout || vault.box.longs(8)[0] < payout) return false
         val sourceForm = numbers[6] % 2 == 1L
         val source = if (sourceForm) {
-            tx.inputs.getOrNull(3)?.let { candidate -> pools.values.firstOrNull { it.box.id == candidate.id } }
+            trackedPoolInputAt(tx, 3)
         } else null
         val dispute = if (sourceForm) tx.inputs.getOrNull(4)?.let { disputes[it.id]?.box } else null
         if (sourceForm && (source == null || dispute == null)) return false
@@ -420,10 +310,7 @@ class RosenIndexer(val manifest: DeploymentManifest) {
 
         val vaultOutIndex = tx.context[0]?.get(1)?.firstOrNull()?.toInt()?.and(0xff) ?: return false
         val vaultOut = tx.outputs.getOrNull(vaultOutIndex) ?: return false
-        val expectedTokens = listOf(
-            vault.box.tokens[0], vault.box.tokens[1].copy(amount = vault.box.tokens[1].amount + payout),
-            vault.box.tokens[2].copy(amount = vault.box.tokens[2].amount + 1),
-        )
+        val expectedTokens = vault.box.tokens.withTokenDelta(1, payout).withTokenDelta(2, 1)
         val expectedNumbers = vault.box.longs(8).toMutableList().also { it[0] -= payout }
         if (vaultOut.scriptHash != vault.box.scriptHash || vaultOut.value != vault.box.value + deal.value ||
             vaultOut.tokens != expectedTokens || vaultOut.longs(8) != expectedNumbers ||
@@ -442,52 +329,27 @@ class RosenIndexer(val manifest: DeploymentManifest) {
     }
 
     private fun applyUserPayout(tx: ChainTransaction, action: RosenBox): Boolean {
-        val vault = tx.inputs.firstOrNull { input -> vaults.values.any { it.box.id == input.id } }
-            ?.let { input -> vaults.values.first { it.box.id == input.id } } ?: return false
-        val deal = tx.inputs.firstOrNull { deals.containsKey(it.id) } ?: return false
+        val vault = trackedVaultInput(tx) ?: return false
+        val deal = trackedDealInput(tx) ?: return false
         val numbers = deal.longs(7)
         val payout = numbers[1]
         if (numbers[3] != 1L || tx.height <= numbers[4] || vault.box.longs(8)[0] < payout) return false
-        val source = tx.dataInputs.firstOrNull {
-            pools[it.token(0).id]?.formed == true && it.token(0).id == deal.byteLists(6)[1].toHex()
-        }?.let { pools[it.token(0).id] } ?: return false
-        val disputeForm = numbers[6] >= 2
-        val destination = (if (disputeForm) {
-            tx.inputs.getOrNull(3)?.let { candidate -> pools.values.firstOrNull { it.box.id == candidate.id } }
-        } else if (deal.byteLists(6)[2].contentEquals(deal.byteLists(6)[1])) source else {
-            tx.dataInputs.firstOrNull {
-                pools[it.token(0).id]?.formed == true && it.token(0).id == deal.byteLists(6)[2].toHex()
-            }?.let { pools[it.token(0).id] }
-        }) ?: return false
+        val resolved = resolveDealPools(tx, deal, numbers[6] >= 2) ?: return false
+        val source = resolved.source
+        val destination = resolved.destination
+        val attestation = resolved.attestation
         if (!destination.formed) return false
-        val attestationId = deal.byteLists(6)[3].toHex()
-        val attestation = when (attestationId) {
-            source.box.token(0).id -> source
-            destination.box.token(0).id -> destination
-            else -> tx.dataInputs.firstOrNull {
-                pools[it.token(0).id]?.formed == true && it.token(0).id == attestationId
-            }?.let { pools[it.token(0).id] } ?: return false
-        }
+        val disputeForm = numbers[6] >= 2
         val dispute = if (disputeForm) tx.inputs.getOrNull(4)?.let { disputes[it.id]?.box } else null
         if (disputeForm && dispute == null) return false
 
-        val poolFee = payout * 20 / 10000
-        val attestationFee = payout * 5 / 10000
-        val uiFee = payout * (2 * manifest.uiFeeBps) / 10000
-        val amounts = listOf(poolFee, poolFee, attestationFee, uiFee, payout - 2 * poolFee - attestationFee - uiFee)
-        val recipients = listOf(source.box.bytes(7), destination.box.bytes(7), attestation.box.bytes(7), deal.byteLists(6)[4], deal.bytes(5))
+        val distribution = userPayoutDistribution(manifest, deal, source.box, destination.box, attestation.box)
         val feeIndexes = (2..6).map { tx.context[0]?.get(it)?.firstOrNull()?.toInt()?.and(0xff) ?: return false }
         val fees = feeIndexes.map { tx.outputs.getOrNull(it) ?: return false }
-        if (fees.indices.any { index ->
-                fees[index].value != manifest.feeOutputNanoErg || fees[index].scriptHash != recipients[index].toHex() ||
-                    fees[index].tokens != listOf(RosenToken(deal.token(1).id, amounts[index]))
-            }
-        ) return false
+        if (!distribution.matches(fees, deal.token(1).id, manifest.feeOutputNanoErg)) return false
         val vaultOutIndex = tx.context[0]?.get(1)?.firstOrNull()?.toInt()?.and(0xff) ?: return false
         val vaultOut = tx.outputs.getOrNull(vaultOutIndex) ?: return false
-        val expectedTokens = listOf(
-            vault.box.tokens[0], vault.box.tokens[1], vault.box.tokens[2].copy(amount = vault.box.tokens[2].amount + 1),
-        )
+        val expectedTokens = vault.box.tokens.withTokenDelta(2, 1)
         val expectedNumbers = vault.box.longs(8).toMutableList().also { it[0] -= payout }
         if (vaultOut.scriptHash != vault.box.scriptHash || vaultOut.value != vault.box.value + deal.value - 5 * manifest.feeOutputNanoErg ||
             vaultOut.tokens != expectedTokens || vaultOut.longs(8) != expectedNumbers ||
@@ -515,7 +377,7 @@ class RosenIndexer(val manifest: DeploymentManifest) {
     ): RosenBox? {
         if (tx.context[4]?.get(0)?.firstOrNull()?.toInt()?.and(0xff)?.div(10) != 3) return null
         val numbers = dispute.longs(6)
-        val dealKey = deal.byteLists(6)[0] + java.nio.ByteBuffer.allocate(8).putLong(deal.longs(7)[0]).array()
+        val dealKey = deal.disputeKey()
         if (numbers[2] != expectedKind || numbers[3] != expectedResult ||
             !dispute.bytes(4).contentEquals(deal.originId()) || !dispute.bytes(5).contentEquals(dealKey) ||
             !(dispute.byteLists(7) sameBytes listOf(pool.token(0).id.hexToBytes(), deal.bytes(4))) ||
@@ -523,7 +385,7 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         ) return null
         val outputIndex = tx.context[4]?.get(1)?.firstOrNull()?.toInt()?.and(0xff) ?: return null
         val output = tx.outputs.getOrNull(outputIndex) ?: return null
-        val expectedTokens = listOf(pool.tokens[0], pool.tokens[1].copy(amount = pool.tokens[1].amount + 1)) + pool.tokens.drop(2)
+        val expectedTokens = pool.tokens.withTokenDelta(1, 1)
         if (output.scriptHash != pool.scriptHash || output.value != pool.value + dispute.value ||
             output.tokens != expectedTokens || !registerValuesEqual(output.registers, pool.registers)
         ) return null
@@ -531,8 +393,8 @@ class RosenIndexer(val manifest: DeploymentManifest) {
     }
 
     private fun applyOpenDispute(tx: ChainTransaction, action: RosenBox): Boolean {
-        val deal = tx.inputs.firstOrNull { deals.containsKey(it.id) } ?: return false
-        val tracker = tx.inputs.getOrNull(3)?.let { candidate -> pools.values.firstOrNull { it.box.id == candidate.id } } ?: return false
+        val deal = trackedDealInput(tx) ?: return false
+        val tracker = trackedPoolInputAt(tx, 3) ?: return false
         val kind = tx.context[0]?.get(1)?.firstOrNull()?.toInt() ?: return false
         if (kind != 0 && kind != 1) return false
         val numbers = deal.longs(7)
@@ -549,7 +411,7 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         val trackerOut = tx.outputs.firstOrNull { it.token(0).id == tracker.box.token(0).id } ?: return false
         val dispute = tx.outputs.firstOrNull { it.scriptHash == manifest.disputeScriptHash && it.bytes(4).contentEquals(origin) } ?: return false
         val expectedNumbers = numbers.toMutableList().also { it[6] += flag }
-        val dealKey = deal.byteLists(6)[0] + java.nio.ByteBuffer.allocate(8).putLong(numbers[0]).array()
+        val dealKey = deal.disputeKey()
         val validDeal = dealOut.value == deal.value - manifest.disputeMinNanoErg && dealOut.tokens == deal.tokens &&
             dealOut.longs(7) == expectedNumbers && dealOut.bytes(8).contentEquals(origin) && dealOut.bytes(5).contentEquals(deal.bytes(5)) &&
             dealOut.byteLists(6) sameBytes deal.byteLists(6)
@@ -557,7 +419,7 @@ class RosenIndexer(val manifest: DeploymentManifest) {
             dispute.bytes(5).contentEquals(dealKey) && dispute.longs(6) == listOf(height.toLong(), height + manifest.timing.votingPeriod, kind.toLong(), 0, 0) &&
             dispute.byteLists(7) sameBytes listOf(selectedPool.hexToBytes(), deal.bytes(4)) &&
             dispute.byteLists(8).let { it.size == 8 && it.all(ByteArray::isEmpty) } && dispute.bytes(9).isEmpty()
-        val expectedTrackerTokens = listOf(tracker.box.tokens[0], tracker.box.tokens[1].copy(amount = tracker.box.tokens[1].amount - 1)) + tracker.box.tokens.drop(2)
+        val expectedTrackerTokens = tracker.box.tokens.withTokenDelta(1, -1)
         val validTracker = trackerOut.value == tracker.box.value && trackerOut.tokens == expectedTrackerTokens &&
             registerValuesEqual(trackerOut.registers - 5, tracker.box.registers - 5) &&
             (tx.context[0]?.get(4)?.firstOrNull()?.toInt() == 1 || !trackerOut.tree(5).contentEquals(tracker.box.tree(5)))
@@ -707,13 +569,8 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         true
     }.getOrDefault(false)
 
-    private fun validQuorum(indices: ByteArray, signatures: List<ByteArray>, keys: List<ByteArray>, message: ByteArray): Boolean {
-        if (indices.size != 5 || signatures.size != 5 || (0 until 4).any { indices[it] >= indices[it + 1] }) return false
-        return indices.indices.all { i ->
-            val index = indices[i].toInt()
-            index in keys.indices && RosenSchnorr.verify(keys[index], message, signatures[i])
-        }
-    }
+    private fun validQuorum(indices: ByteArray, signatures: List<ByteArray>, keys: List<ByteArray>, message: ByteArray): Boolean =
+        RosenSchnorr.verifyQuorum(indices, signatures, keys, message)
 
     private fun preserveAction(tx: ChainTransaction, action: RosenBox, outputIndex: Int): Boolean = tx.outputs.getOrNull(outputIndex)?.let {
         it.scriptHash == action.scriptHash && it.value >= action.value && it.tokens == action.tokens
@@ -741,34 +598,4 @@ class RosenIndexer(val manifest: DeploymentManifest) {
             }
         }
     }
-}
-
-private fun ByteArray?.toLongValue(): Long? = this?.let { java.nio.ByteBuffer.wrap(it).long }
-
-private infix fun List<ByteArray>.sameBytes(other: List<ByteArray>): Boolean =
-    size == other.size && indices.all { this[it].contentEquals(other[it]) }
-
-private fun registerValuesEqual(left: Map<Int, RegisterValue>, right: Map<Int, RegisterValue>): Boolean {
-    if (left.keys != right.keys) return false
-    return left.keys.all { key ->
-        val a = left[key]
-        val b = right[key]
-        when {
-            a is BytesValue && b is BytesValue -> a.bytes.contentEquals(b.bytes)
-            a is LongValue && b is LongValue -> a.value == b.value
-            a is LongsValue && b is LongsValue -> a.values == b.values
-            a is BytesListValue && b is BytesListValue -> a.values sameBytes b.values
-            a is TreeValue && b is TreeValue -> a.encoded.contentEquals(b.encoded)
-            a is GroupValue && b is GroupValue -> a.compressed.contentEquals(b.compressed)
-            else -> false
-        }
-    }
-}
-
-fun RosenBox.originId(): ByteArray = if (bytes(8).isNotEmpty()) {
-    bytes(8)
-} else if (id.length == 64 && runCatching { id.hexToBytes() }.isSuccess) {
-    id.hexToBytes()
-} else {
-    Blake2b256.digest(id.encodeToByteArray())
 }

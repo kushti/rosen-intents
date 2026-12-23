@@ -10,6 +10,7 @@ import kotlinx.serialization.json.buildJsonArray
 import p2pgate.rosen.offchain.hexToBytes
 import p2pgate.rosen.offchain.toHex
 
+/** Nostr event model with canonical id computation, signing, parsing, and signature verification. */
 @Serializable
 data class NostrEvent(
     val id: String,
@@ -34,6 +35,8 @@ data class NostrEvent(
     }
 
     fun isUnsignedRumor(): Boolean = sig.isEmpty()
+
+    fun tag(name: String): String? = tags.firstOrNull { it.firstOrNull() == name }?.getOrNull(1)
 
     fun verify(): Boolean {
         if (id != computeId() || sig.length != 128) return false

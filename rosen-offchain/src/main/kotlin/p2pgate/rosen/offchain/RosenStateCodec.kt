@@ -41,6 +41,7 @@ private data class SnapshotDto(
     val dissolvedPools: Set<String> = emptySet(),
 )
 
+/** Serializes transactions and versioned indexer snapshots with stable hex encodings. */
 object RosenStateCodec {
     private val json = Json
 

@@ -22,6 +22,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
+/** Asynchronous Ergo node client for chain queries, mempool inspection, and transaction submission. */
 class RosenErgoNode(
     private val baseUrl: String,
     apiKey: String? = null,
@@ -54,68 +55,40 @@ class RosenErgoNode(
         error("timed out waiting for ${boxIds.size} confirmed output boxes")
     }
 
-    suspend fun info(): JsonObject {
-        val response = client.get("${baseUrl.trimEnd('/')}/info")
-        require(response.status == HttpStatusCode.OK) { "node /info returned ${response.status}" }
-        return Json.parseToJsonElement(response.bodyAsText()).jsonObject
-    }
+    suspend fun info(): JsonObject = getJson("/info", "/info")!!.jsonObject
 
     suspend fun checkBoxIndexes(tokenId: String, address: String): Pair<Int, Int> {
-        val byToken = client.get("${baseUrl.trimEnd('/')}/blockchain/box/unspent/byTokenId/$tokenId")
-        require(byToken.status == HttpStatusCode.OK) { "token box index returned ${byToken.status}" }
-        val byAddress = client.get("${baseUrl.trimEnd('/')}/blockchain/box/unspent/byAddress/$address")
-        require(byAddress.status == HttpStatusCode.OK) { "address box index returned ${byAddress.status}" }
-        val tokenBoxes = Json.parseToJsonElement(byToken.bodyAsText()).jsonArray.size
-        val addressBoxes = Json.parseToJsonElement(byAddress.bodyAsText()).jsonArray.size
+        val tokenBoxes = getJson("/blockchain/box/unspent/byTokenId/$tokenId", "token box index")!!.jsonArray.size
+        val addressBoxes = getJson("/blockchain/box/unspent/byAddress/$address", "address box index")!!.jsonArray.size
         return tokenBoxes to addressBoxes
     }
 
     suspend fun fullHeight(): Int = info().getValue("fullHeight").jsonPrimitive.content.toInt()
 
-    suspend fun headerIdAtHeight(height: Int): String {
-        val response = client.get("${baseUrl.trimEnd('/')}/blocks/at/$height")
-        require(response.status == HttpStatusCode.OK) { "node block lookup returned ${response.status}" }
-        return Json.parseToJsonElement(response.bodyAsText()).jsonArray.first().jsonPrimitive.content
-    }
+    suspend fun headerIdAtHeight(height: Int): String =
+        getJson("/blocks/at/$height", "block lookup")!!.jsonArray.first().jsonPrimitive.content
 
-    suspend fun blockTransactions(headerId: String): JsonObject {
-        val response = client.get("${baseUrl.trimEnd('/')}/blocks/$headerId/transactions")
-        require(response.status == HttpStatusCode.OK) { "node block transactions returned ${response.status}" }
-        return Json.parseToJsonElement(response.bodyAsText()).jsonObject
-    }
+    suspend fun blockTransactions(headerId: String): JsonObject =
+        getJson("/blocks/$headerId/transactions", "block transactions")!!.jsonObject
 
     suspend fun boxById(boxId: String): JsonObject {
-        val response = client.get("${baseUrl.trimEnd('/')}/blockchain/box/byId/$boxId")
-        if (response.status == HttpStatusCode.NotFound) {
-            val unconfirmed = client.get("${baseUrl.trimEnd('/')}/transactions/unconfirmed/outputs/byBoxId/$boxId")
-            require(unconfirmed.status == HttpStatusCode.OK) { "node box lookup returned ${unconfirmed.status}" }
-            return Json.parseToJsonElement(unconfirmed.bodyAsText()).jsonObject
+        val confirmed = getJson("/blockchain/box/byId/$boxId", "box lookup", allowNotFound = true)
+        if (confirmed == null) {
+            return getJson("/transactions/unconfirmed/outputs/byBoxId/$boxId", "box lookup")!!.jsonObject
         }
-        require(response.status == HttpStatusCode.OK) { "node box lookup returned ${response.status}" }
-        return Json.parseToJsonElement(response.bodyAsText()).jsonObject
+        return confirmed.jsonObject
     }
 
     suspend fun utxoBoxById(boxId: String): JsonObject = getJson("/utxo/withPool/byId/$boxId").jsonObject
 
-    suspend fun transactionById(transactionId: String): JsonObject? {
-        val response = client.get("${baseUrl.trimEnd('/')}/blockchain/transaction/byId/$transactionId")
-        if (response.status == HttpStatusCode.NotFound) return null
-        require(response.status == HttpStatusCode.OK) { "node transaction lookup returned ${response.status}" }
-        return Json.parseToJsonElement(response.bodyAsText()).jsonObject
-    }
+    suspend fun transactionById(transactionId: String): JsonObject? =
+        getJson("/blockchain/transaction/byId/$transactionId", "transaction lookup", allowNotFound = true)?.jsonObject
 
-    suspend fun unspentByAddress(address: String): kotlinx.serialization.json.JsonArray {
-        val response = client.get("${baseUrl.trimEnd('/')}/blockchain/box/unspent/byAddress/$address")
-        require(response.status == HttpStatusCode.OK) { "node address box lookup returned ${response.status}" }
-        return Json.parseToJsonElement(response.bodyAsText()).jsonArray
-    }
+    suspend fun unspentByAddress(address: String): JsonArray =
+        getJson("/blockchain/box/unspent/byAddress/$address", "address box lookup")!!.jsonArray
 
-    suspend fun unconfirmedInputByBoxId(boxId: String): JsonObject? {
-        val response = client.get("${baseUrl.trimEnd('/')}/transactions/unconfirmed/inputs/byBoxId/$boxId")
-        if (response.status == HttpStatusCode.NotFound) return null
-        require(response.status == HttpStatusCode.OK) { "node unconfirmed input lookup returned ${response.status}" }
-        return Json.parseToJsonElement(response.bodyAsText()).jsonObject
-    }
+    suspend fun unconfirmedInputByBoxId(boxId: String): JsonObject? =
+        getJson("/transactions/unconfirmed/inputs/byBoxId/$boxId", "unconfirmed input lookup", allowNotFound = true)?.jsonObject
 
     suspend fun submitTransaction(transactionJson: String): String {
         val response = client.post("${baseUrl.trimEnd('/')}/transactions") {
@@ -126,9 +99,20 @@ class RosenErgoNode(
         return response.bodyAsText().trim().trim('"')
     }
 
-    suspend fun getJson(path: String): JsonElement {
+    suspend fun getJson(path: String): JsonElement = getJson(path, path, includeErrorBody = true)!!
+
+    private suspend fun getJson(
+        path: String,
+        description: String,
+        allowNotFound: Boolean = false,
+        includeErrorBody: Boolean = false,
+    ): JsonElement? {
         val response = client.get("${baseUrl.trimEnd('/')}$path")
-        require(response.status == HttpStatusCode.OK) { "node $path returned ${response.status}: ${response.bodyAsText()}" }
+        if (allowNotFound && response.status == HttpStatusCode.NotFound) return null
+        require(response.status == HttpStatusCode.OK) {
+            val details = if (includeErrorBody) ": ${response.bodyAsText()}" else ""
+            "node $description returned ${response.status}$details"
+        }
         return Json.parseToJsonElement(response.bodyAsText())
     }
 
@@ -149,11 +133,8 @@ class RosenErgoNode(
         return postJson("/transactions/unconfirmed/outputs/byErgoTree", JsonPrimitive(ergoTreeHex)).jsonArray
     }
 
-    suspend fun unconfirmedOutputsByTokenId(tokenId: String): kotlinx.serialization.json.JsonArray {
-        val response = client.get("${baseUrl.trimEnd('/')}/transactions/unconfirmed/outputs/byTokenId/$tokenId")
-        require(response.status == HttpStatusCode.OK) { "node unconfirmed token outputs returned ${response.status}" }
-        return Json.parseToJsonElement(response.bodyAsText()).jsonArray
-    }
+    suspend fun unconfirmedOutputsByTokenId(tokenId: String): JsonArray =
+        getJson("/transactions/unconfirmed/outputs/byTokenId/$tokenId", "unconfirmed token outputs")!!.jsonArray
 
     private suspend fun unspent(boxId: String): JsonObject? {
         val response = client.get("${baseUrl.trimEnd('/')}/utxo/withPool/byId/$boxId")

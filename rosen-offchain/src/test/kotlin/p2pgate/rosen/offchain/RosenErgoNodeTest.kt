@@ -33,4 +33,31 @@ class RosenErgoNodeTest {
             client.close()
         }
     }
+
+    @Test
+    fun `nullable lookups and unconfirmed box fallback preserve endpoint behavior`() = runBlocking {
+        val paths = mutableListOf<String>()
+        val client = HttpClient(MockEngine { request ->
+            paths += request.url.encodedPath
+            when (request.url.encodedPath) {
+                "/transactions/unconfirmed/outputs/byBoxId/box" -> respond(
+                    """{"boxId":"box","value":2000000}""",
+                    headers = headersOf("Content-Type", ContentType.Application.Json.toString()),
+                )
+                else -> respond("not found", HttpStatusCode.NotFound)
+            }
+        })
+        try {
+            val node = RosenErgoNode("http://node", client)
+            assertEquals(null, node.transactionById("missing"))
+            assertEquals(2_000_000, node.boxById("box").getValue("value").jsonPrimitive.content.toInt())
+            assertEquals(listOf(
+                "/blockchain/transaction/byId/missing",
+                "/blockchain/box/byId/box",
+                "/transactions/unconfirmed/outputs/byBoxId/box",
+            ), paths)
+        } finally {
+            client.close()
+        }
+    }
 }

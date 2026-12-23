@@ -37,6 +37,7 @@ object RosenEventKinds {
     const val SEAL = 13
 }
 
+/** Canonical, expiring envelope for Rosen protocol messages and optional signatures. */
 @Serializable
 data class ProtocolEnvelope(
     val version: Int = 1,
@@ -113,6 +114,7 @@ data class ProtocolEnvelope(
     }
 }
 
+/** Produces deterministic JSON with recursively sorted object keys for hashing and signing. */
 object CanonicalJson {
     private val json = Json
 

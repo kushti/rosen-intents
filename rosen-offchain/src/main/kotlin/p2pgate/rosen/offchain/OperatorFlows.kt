@@ -27,6 +27,7 @@ sealed interface OperatorResult<out T> {
     data class Rejected(val reason: String) : OperatorResult<Nothing>
 }
 
+/** Validates pre-deal requests, reserves nonces, and signs attestation stamps for one operator. */
 class AttestationOperator(
     private val indexer: RosenIndexer,
     private val safetyStore: SafetyStore,
@@ -75,10 +76,12 @@ class AttestationOperator(
     }
 }
 
+/** Signing boundary used by evidence pipelines to request operator payment attestations. */
 fun interface RosenPaymentSigner {
     fun attest(request: PaymentRequest): OperatorResult<PaymentStamp>
 }
 
+/** Validates payment requests, reserves txids, and signs payment stamps for one operator. */
 class PaymentOperator(
     private val indexer: RosenIndexer,
     private val safetyStore: SafetyStore,

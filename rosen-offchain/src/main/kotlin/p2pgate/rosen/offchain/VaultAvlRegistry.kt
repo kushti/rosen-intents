@@ -1,13 +1,14 @@
 package p2pgate.rosen.offchain
 
-import java.nio.ByteBuffer
 import p2pgate.contracts.SigmaBridge
 
+/** Replays and applies protocol AVL state transitions during chain synchronization. */
 interface ChainAvlRegistry {
     fun rebuild(transactions: List<ChainTransaction>)
     fun apply(transaction: ChainTransaction)
 }
 
+/** Delegates AVL replay and updates to an ordered collection of registries. */
 class CompositeAvlRegistry(private val registries: List<ChainAvlRegistry>) : ChainAvlRegistry {
     constructor(vararg registries: ChainAvlRegistry) : this(registries.toList())
     override fun rebuild(transactions: List<ChainTransaction>) = registries.forEach { it.rebuild(transactions) }
@@ -16,6 +17,7 @@ class CompositeAvlRegistry(private val registries: List<ChainAvlRegistry>) : Cha
 
 data class VaultAvlUpdate(val digest: ByteArray, val proof: ByteArray)
 
+/** Maintains vault nonce AVL provers and prepares verified Commit updates. */
 class VaultAvlRegistry(private val manifest: DeploymentManifest) : ChainAvlRegistry {
     private val provers = mutableMapOf<String, SigmaBridge.AvlInsertHelper>()
 
@@ -68,5 +70,5 @@ class VaultAvlRegistry(private val manifest: DeploymentManifest) : ChainAvlRegis
     private fun currentDigest(helper: SigmaBridge.AvlInsertHelper): ByteArray =
         SigmaBridge.avlDigest(helper.tree().updateDigest(SigmaBridge.collFrom(helper.digest())))
 
-    private fun nonceKey(nonce: Long): ByteArray = ByteBuffer.allocate(8).putLong(nonce + 1).array()
+    private fun nonceKey(nonce: Long): ByteArray = longBytes(nonce + 1)
 }

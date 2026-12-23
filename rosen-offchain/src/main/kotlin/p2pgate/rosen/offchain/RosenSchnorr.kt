@@ -5,6 +5,7 @@ import java.security.SecureRandom
 import org.bouncycastle.asn1.sec.SECNamedCurves
 import p2pgate.dealprotocol.Blake2b256
 
+/** Implements Rosen's secp256k1 Schnorr signing, verification, and five-operator quorum checks. */
 object RosenSchnorr {
     private val curve = SECNamedCurves.getByName("secp256k1")
     private val order = curve.n
@@ -46,6 +47,14 @@ object RosenSchnorr {
             val e = BigInteger(1, Blake2b256.digest(signature.copyOfRange(0, 33), message, publicKey)).mod(order)
             curve.g.multiply(z).normalize() == r.add(p.multiply(e)).normalize()
         }.getOrDefault(false)
+    }
+
+    internal fun verifyQuorum(indices: ByteArray, signatures: List<ByteArray>, keys: List<ByteArray>, message: ByteArray): Boolean {
+        if (indices.size != 5 || signatures.size != 5 || (0 until 4).any { indices[it] >= indices[it + 1] }) return false
+        return indices.indices.all { i ->
+            val index = indices[i].toInt()
+            index in keys.indices && verify(keys[index], message, signatures[i])
+        }
     }
 
     private fun requireSecret(secret: BigInteger) {

@@ -58,4 +58,33 @@ class StampEventsTest {
         val mutated = listOf(StampEvents.dissolve(BigInteger.valueOf(11), 100, invalid)) + events.drop(1)
         assertNull(StampEvents.collectDissolve(mutated.take(5), deployment, pool, tracker, keys))
     }
+
+    @Test
+    fun `payment quorum applies evidence currency and rejects malformed operator indices`() {
+        val keys = List(8) { RosenSchnorr.publicKey(BigInteger.valueOf(it + 1L)) }
+        val pool = ByteArray(32) { 2 }
+        val deal = ByteArray(32) { 3 }
+        val deployment = ByteArray(32) { 4 }
+        val digest = ByteArray(32) { 9 }
+        val message = RosenProtocol.paymentMessage(pool, deal, 1, digest, 1000)
+        val events = (0 until 8).map { index ->
+            val stamp = PaymentStamp(
+                deployment.toHex(), pool.toHex(), deal.toHex(), 1, digest.toHex(), "1000", index,
+                RosenSchnorr.sign(BigInteger.valueOf(index + 1L), message).toHex(),
+            )
+            StampEvents.payment(BigInteger.valueOf(index + 11L), 100, stamp)
+        }
+
+        val quorum = StampEvents.collectPayment(events.shuffled(), deployment, pool, deal, 1, digest, 1000, keys)!!
+        assertContentEquals(byteArrayOf(0, 1, 2, 3, 4), quorum.indices)
+        val withoutFirst = StampEvents.collectPayment(events, deployment, pool, deal, 1, digest, 1000, keys) { it.operatorIndex != 0 }!!
+        assertContentEquals(byteArrayOf(1, 2, 3, 4, 5), withoutFirst.indices)
+
+        val malformed = PaymentStamp(
+            deployment.toHex(), pool.toHex(), deal.toHex(), 1, digest.toHex(), "1000", 8,
+            RosenSchnorr.sign(BigInteger.ONE, message).toHex(),
+        )
+        val mutated = listOf(StampEvents.payment(BigInteger.valueOf(11), 100, malformed)) + events.drop(1)
+        assertNull(StampEvents.collectPayment(mutated.take(5), deployment, pool, deal, 1, digest, 1000, keys))
+    }
 }

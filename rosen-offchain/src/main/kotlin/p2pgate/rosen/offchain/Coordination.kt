@@ -1,5 +1,6 @@
 package p2pgate.rosen.offchain
 
+/** Defines acceptable evidence report heights for collection and contract verification. */
 object ReportHeightPolicy {
     const val CONTRACT_MAX_AGE = RosenContractTiming.REPORT_MAX_AGE
     const val DEFAULT_COLLECTION_AGE = 2L
@@ -13,6 +14,7 @@ object ReportHeightPolicy {
 
 data class ConflictRecord(val key: String, val firstId: String, val conflictingId: String)
 
+/** Detects conflicting pre-deal terms and payment evidence sharing the same coordination key. */
 class BoardConflictIndex {
     private val preDeals = mutableMapOf<String, String>()
     private val payments = mutableMapOf<String, String>()

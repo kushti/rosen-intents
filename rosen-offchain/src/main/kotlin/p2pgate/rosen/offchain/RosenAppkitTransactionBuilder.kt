@@ -21,6 +21,7 @@ import sigma.Header
 import sigma.PreHeader
 import sigmastate.crypto.DLogProtocol
 
+/** Builds unsigned AppKit transactions with offline blockchain context and explicit token burns. */
 class RosenAppkitTransactionBuilder(
     private val adapter: RosenAppkitAdapter,
     private val networkType: NetworkType,

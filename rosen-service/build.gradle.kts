@@ -45,6 +45,7 @@ dependencies {
     runtimeOnly("org.slf4j:slf4j-simple:2.0.16")
 
     testImplementation(project(":rosen-operator"))
+    testImplementation(testFixtures(project(":rosen-offchain")))
     testImplementation("org.junit.jupiter:junit-jupiter:5.10.2")
     testImplementation(kotlin("test"))
     testImplementation("io.ktor:ktor-server-test-host:$ktorVersion")

@@ -18,6 +18,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
+/** Minimal in-memory Nostr relay for local integration and reconnect testing. */
 class LocalNostrRelay : AutoCloseable {
     private class Session(val sendFrame: suspend (Frame) -> Unit, val closeSession: suspend () -> Unit) {
         val subscriptions = ConcurrentHashMap<String, Set<Int>>()

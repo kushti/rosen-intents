@@ -18,12 +18,14 @@ data class ChainSyncStatus(
     val appliedBlocks: Int,
 )
 
+/** Minimal chain reader required by the synchronizer. */
 interface ErgoChainGateway {
     suspend fun fullHeight(): Int
     suspend fun headerIdAt(height: Int): String
     suspend fun blockAt(height: Int): ChainBlock
 }
 
+/** Restores indexed and AVL state, applies confirmed blocks, and rolls back reorgs to a common ancestor. */
 class ChainSynchronizer(
     private val indexer: RosenIndexer,
     private val store: ChainStore,

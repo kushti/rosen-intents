@@ -1,5 +1,7 @@
 package p2pgate.rosen.offchain
 
+import java.nio.ByteBuffer
+
 fun ByteArray.toHex(): String {
     val digits = "0123456789abcdef"
     val out = CharArray(size * 2)
@@ -32,3 +34,8 @@ internal fun ByteArray.unsigned32(): ByteArray {
     require(payload.size <= 32) { "integer does not fit in 32 bytes" }
     return ByteArray(32 - payload.size) + payload
 }
+
+
+internal fun longBytes(value: Long): ByteArray = ByteBuffer.allocate(8).putLong(value).array()
+
+internal fun ByteArray?.toLongValue(): Long? = this?.let { ByteBuffer.wrap(it).long }

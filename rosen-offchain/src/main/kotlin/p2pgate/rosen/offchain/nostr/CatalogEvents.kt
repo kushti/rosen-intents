@@ -38,6 +38,7 @@ data class EquivocationEvidence(
     val stamps: List<PreDealStamp>,
 )
 
+/** Stores the newest valid, unexpired catalog records with deterministic replacement ordering. */
 class CatalogBook {
     private data class Entry(val createdAt: Long, val eventId: String, val catalog: RosenCatalog)
     private val catalogs = mutableMapOf<String, Entry>()
@@ -55,7 +56,7 @@ class CatalogBook {
         val catalog = runCatching { Json.decodeFromString(RosenCatalog.serializer(), event.content) }.getOrElse { return false }
         val expiry = catalog.expiresAt.toLongOrNull() ?: return false
         if (catalog.deploymentId != deploymentId.toHex() || catalog.objectId != objectId.toHex() || expiry <= now || catalog.relays.distinct().size < 2 || catalog.relays.any { !it.startsWith("wss://") }) return false
-        if (event.pubkey != catalog.nostrPubkey || event.tags.firstOrNull { it.firstOrNull() == "d" }?.getOrNull(1) != catalog.objectId) return false
+        if (event.pubkey != catalog.nostrPubkey || event.tag("d") != catalog.objectId) return false
         val message = IdentityCertificates.nostrMessage(deploymentId, catalog.nostrPubkey.hexToBytes(), expiry)
         if (!RosenSchnorr.verify(protocolKey, message, catalog.certificate.hexToBytes())) return false
         val key = "${event.kind}:${event.pubkey}:${catalog.objectId}"
@@ -72,6 +73,7 @@ class CatalogBook {
         }?.value?.catalog
 }
 
+/** Publishes and validates service-equivocation evidence and its attestation quorum. */
 object EvidenceEvents {
     fun publish(secret: BigInteger, createdAt: Long, evidence: EquivocationEvidence): NostrEvent =
         NostrEvent.sign(secret, createdAt, RosenEventKinds.EVIDENCE, listOf(listOf("d", evidence.vaultId)), Json.encodeToString(EquivocationEvidence.serializer(), evidence))
@@ -89,7 +91,7 @@ object EvidenceEvents {
         val message = RosenProtocol.preDealMessage(attestationPoolId, first.dealId)
         val valid = evidence.stamps.filter { it.dealId == first.dealId.toHex() && it.poolId == attestationPoolId.toHex() }
             .distinctBy { it.operatorIndex }.count { stamp ->
-                runCatching { RosenSchnorr.verify(operatorKeys[stamp.operatorIndex], message, stamp.signature.hexToBytes()) }.getOrDefault(false)
+                verifyOperatorStamp(operatorKeys, message, stamp.operatorIndex, stamp.signature)
             }
         return valid >= 5
     }

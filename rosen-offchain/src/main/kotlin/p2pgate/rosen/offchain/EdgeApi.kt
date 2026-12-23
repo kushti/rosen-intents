@@ -14,12 +14,14 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 
+/** Handles one validated protocol envelope for an edge operation. */
 fun interface EdgeMessageHandler {
     suspend fun handle(operation: String, envelope: ProtocolEnvelope): ProtocolEnvelope
 }
 
 class RequestConflict(message: String) : IllegalStateException(message)
 
+/** Provides serialized, idempotent handling of edge requests keyed by sender and request id. */
 class EdgeRequestStore {
     private data class Entry(val bodyHash: String, val response: ProtocolEnvelope)
     private val entries = mutableMapOf<String, Entry>()

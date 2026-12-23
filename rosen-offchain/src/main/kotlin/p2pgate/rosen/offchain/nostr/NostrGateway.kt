@@ -35,6 +35,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
+/** Transport abstraction for publishing events and subscribing to Nostr event kinds. */
 interface RelayTransport {
     val url: String
     suspend fun publish(event: NostrEvent)
@@ -45,6 +46,7 @@ fun interface GatewayWorker {
     suspend fun onEvent(relayUrl: String, event: NostrEvent)
 }
 
+/** Publishes verified events across relays and deduplicates, rate-limits, and traces inbound delivery. */
 class NostrGateway(
     private val relays: List<RelayTransport>,
     private val maxEventsPerSecond: Int = 100,
@@ -102,10 +104,9 @@ class NostrGateway(
         val private = event.kind == 1059 || event.kind == 21059
         return TraceMessage(
             messageId = event.id,
-            traceId = event.tags.firstOrNull { it.firstOrNull() == "trace" }?.getOrNull(1)
-                ?: Blake2b256.digest(event.id.hexToBytes()).toHex(),
-            deploymentId = event.tags.firstOrNull { it.firstOrNull() == "deployment" }?.getOrNull(1) ?: "00".repeat(32),
-            dealId = event.tags.firstOrNull { it.firstOrNull() == "d" }?.getOrNull(1),
+            traceId = event.tag("trace") ?: Blake2b256.digest(event.id.hexToBytes()).toHex(),
+            deploymentId = event.tag("deployment") ?: "00".repeat(32),
+            dealId = event.tag("d"),
             requestId = event.id,
             messageType = "NostrEvent:${event.kind}",
             sourceActor = source,
@@ -117,7 +118,7 @@ class NostrGateway(
             payload = if (traceMode == TraceMode.FULL || !private) event.content else null,
             encrypted = private,
             sentAt = event.createdAt,
-            expiresAt = event.tags.firstOrNull { it.firstOrNull() == "expiration" }?.getOrNull(1)?.toLongOrNull(),
+            expiresAt = event.tag("expiration")?.toLongOrNull(),
         )
     }
 
@@ -139,6 +140,7 @@ class NostrGateway(
     }
 }
 
+/** WebSocket relay transport with publish acknowledgement, authentication, and reconnecting subscriptions. */
 class KtorRelayTransport(
     override val url: String,
     private val authSecret: BigInteger? = null,

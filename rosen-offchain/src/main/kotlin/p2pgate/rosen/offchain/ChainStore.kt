@@ -1,5 +1,6 @@
 package p2pgate.rosen.offchain
 
+/** Durable block journal and snapshot storage used for chain recovery and reorg rollback. */
 interface ChainStore {
     fun cursorHeight(): Int
     fun cursorHeaderId(): String?

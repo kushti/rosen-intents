@@ -1,6 +1,5 @@
 package p2pgate.rosen.offchain
 
-import java.nio.ByteBuffer
 import p2pgate.contracts.SigmaBridge
 import p2pgate.dealprotocol.Blake2b256
 import p2pgate.rosen.offchain.*
@@ -11,6 +10,7 @@ import sigma.ast.SType
 import sigma.serialization.ConstantSerializer
 import sigma.serialization.SigmaSerializer
 
+/** Ergo node gateway that converts blocks, boxes, and extensions into off-chain models. */
 class RosenNodeChainGateway(val node: RosenErgoNode) : ErgoChainGateway {
     override suspend fun fullHeight(): Int = node.fullHeight()
     override suspend fun headerIdAt(height: Int): String = node.headerIdAtHeight(height)
@@ -82,6 +82,7 @@ class RosenNodeChainGateway(val node: RosenErgoNode) : ErgoChainGateway {
     }
 }
 
+/** Decodes serialized sigma constants into register values and context-extension bytes. */
 object SigmaNodeParsing {
     fun register(encoded: String): RegisterValue {
         val constant = constant(encoded)
@@ -98,7 +99,7 @@ object SigmaNodeParsing {
     fun scalar(encoded: String): ByteArray =
         when (val value = constant(encoded).value()) {
             is Byte -> byteArrayOf(value)
-            is Long -> ByteBuffer.allocate(8).putLong(value).array()
+            is Long -> longBytes(value)
             is Coll<*> -> bytes(value)
             else -> encoded.hexToBytes()
         }

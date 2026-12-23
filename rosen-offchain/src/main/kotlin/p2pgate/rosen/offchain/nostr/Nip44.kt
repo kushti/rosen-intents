@@ -10,6 +10,7 @@ import javax.crypto.spec.ChaCha20ParameterSpec
 import javax.crypto.spec.SecretKeySpec
 import p2pgate.rosen.offchain.unsigned32
 
+/** Implements NIP-44 version 2 authenticated encryption and decryption. */
 object Nip44 {
     private const val VERSION = 2
     private const val MAX_PLAINTEXT = 128 * 1024

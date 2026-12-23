@@ -1,10 +1,10 @@
 package p2pgate.rosen.offchain
 
-import java.nio.ByteBuffer
 import p2pgate.contracts.SigmaBridge
 import p2pgate.dealprotocol.Blake2b256
 import p2pgate.rosen.offchain.nostr.QuorumStamp
 
+/** Builds protocol transactions from current indexed state and canonical deal terms. */
 object RosenTransactionFactory {
     fun announceWithdrawal(
         indexer: RosenIndexer,
@@ -75,10 +75,7 @@ object RosenTransactionFactory {
             id = "$transactionId:0",
             value = vault.value - dealErg,
             creationHeight = height,
-            tokens = listOf(
-                vault.tokens[0], vault.tokens[1].copy(amount = vault.tokens[1].amount - terms.payoutAmount),
-                vault.tokens[2].copy(amount = vault.tokens[2].amount - 1),
-            ),
+            tokens = vault.tokens.withTokenDelta(1, -terms.payoutAmount).withTokenDelta(2, -1),
             registers = vault.registers + (5 to TreeValue(updatedTree)) + (6 to LongValue(terms.nonce)) +
                 (8 to LongsValue(listOf(vault.longs(8)[0] + terms.payoutAmount, vault.longs(8)[1]))),
         )
@@ -118,7 +115,7 @@ object RosenTransactionFactory {
         traceSink: TraceSink = NoOpTraceSink,
         traceActor: String = "vault-service",
     ): ChainTransaction {
-        val action = indexer.actions.values.firstOrNull { it.token(0).id == indexer.manifest.sourceReportActionNft } ?: error("untracked report action")
+        val action = indexer.action(indexer.manifest.sourceReportActionNft, "report")
         val numbers = deal.longs(7).toMutableList().also { it[3] = 1; it[4] = reportHeight + indexer.manifest.timing.serviceTimeout }
         val dealOut = deal.copy(id = "$transactionId:0", creationHeight = height, registers = deal.registers + (7 to LongsValue(numbers)))
         val actionOut = action.copy(id = "$transactionId:1", creationHeight = height)
@@ -127,7 +124,7 @@ object RosenTransactionFactory {
             listOf(dealOut, actionOut),
             context = mapOf(0 to mapOf(
                 0 to byteArrayOf(1), 1 to byteArrayOf(0), 2 to eventDigest,
-                3 to ByteBuffer.allocate(8).putLong(reportHeight).array(), 4 to quorum.indices, 6 to byteArrayOf(0),
+                3 to longBytes(reportHeight), 4 to quorum.indices, 6 to byteArrayOf(0),
             )),
             signatureLists = mapOf(0 to mapOf(5 to quorum.signatures)),
         )
@@ -149,7 +146,7 @@ object RosenTransactionFactory {
         traceActor: String = "relayer",
     ): ChainTransaction {
         require(reportKind == 0 || reportKind == 1)
-        val action = indexer.actions.values.firstOrNull { it.token(0).id == indexer.manifest.openDisputeActionNft } ?: error("untracked dispute action")
+        val action = indexer.action(indexer.manifest.openDisputeActionNft, "dispute")
         val vault = indexer.vaults[deal.byteLists(6)[0].toHex()]?.box ?: error("untracked vault")
         val pool = indexer.pools[deal.byteLists(6)[if (reportKind == 0) 1 else 2].toHex()] ?: error("untracked pool")
         val origin = deal.originId()
@@ -160,14 +157,14 @@ object RosenTransactionFactory {
         )
         val trackerOut = pool.box.copy(
             id = "$transactionId:1", creationHeight = height,
-            tokens = listOf(pool.box.tokens[0], pool.box.tokens[1].copy(amount = pool.box.tokens[1].amount - 1)) + pool.box.tokens.drop(2),
+            tokens = pool.box.tokens.withTokenDelta(1, -1),
             registers = pool.box.registers + (5 to TreeValue(updatedTrackerTree)),
         )
         val dispute = RosenBox(
             "$transactionId:2", indexer.manifest.disputeScriptHash, indexer.manifest.disputeMinNanoErg, height,
             listOf(RosenToken(pool.box.token(1).id, 1)),
             mapOf(
-                4 to BytesValue(origin), 5 to BytesValue(deal.byteLists(6)[0] + java.nio.ByteBuffer.allocate(8).putLong(deal.longs(7)[0]).array()),
+                4 to BytesValue(origin), 5 to BytesValue(deal.disputeKey()),
                 6 to LongsValue(listOf(height.toLong(), height + indexer.manifest.timing.votingPeriod, reportKind.toLong(), 0, 0)),
                 7 to BytesListValue(listOf(pool.box.token(0).id.hexToBytes(), deal.bytes(4))),
                 8 to BytesListValue(List(8) { ByteArray(0) }), 9 to BytesValue(ByteArray(0)),
@@ -243,7 +240,7 @@ object RosenTransactionFactory {
         traceSink: TraceSink = NoOpTraceSink,
         traceActor: String = "relayer",
     ): ChainTransaction {
-        val action = indexer.actions.values.firstOrNull { it.token(0).id == indexer.manifest.sourceReportActionNft } ?: error("untracked report action")
+        val action = indexer.action(indexer.manifest.sourceReportActionNft, "report")
         val pool = indexer.pools[deal.byteLists(6)[1].toHex()] ?: error("untracked pool")
         val finalHeight = dispute.longs(6)[4]
         val dealOut = deal.copy(
@@ -252,14 +249,14 @@ object RosenTransactionFactory {
         )
         val trackerOut = pool.box.copy(
             id = "$transactionId:2", value = pool.box.value + dispute.value, creationHeight = height,
-            tokens = listOf(pool.box.tokens[0], pool.box.tokens[1].copy(amount = pool.box.tokens[1].amount + 1)) + pool.box.tokens.drop(2),
+            tokens = pool.box.tokens.withTokenDelta(1, 1),
         )
         val actionOut = action.copy(id = "$transactionId:1", creationHeight = height)
         val transaction = ChainTransaction(
             transactionId, height, listOf(deal, feeInput, action, pool.box, dispute), emptyList(), listOf(dealOut, actionOut, trackerOut),
             context = mapOf(
                 0 to mapOf(0 to byteArrayOf(1), 1 to byteArrayOf(1), 2 to dispute.bytes(9),
-                    3 to java.nio.ByteBuffer.allocate(8).putLong(finalHeight).array(), 6 to byteArrayOf(0)),
+                    3 to longBytes(finalHeight), 6 to byteArrayOf(0)),
                 2 to mapOf(0 to byteArrayOf(1)), 3 to mapOf(0 to byteArrayOf(21), 1 to byteArrayOf(2)), 4 to mapOf(0 to byteArrayOf(30), 1 to byteArrayOf(2)),
             ),
         )
@@ -301,13 +298,13 @@ object RosenTransactionFactory {
         traceSink: TraceSink = NoOpTraceSink,
         traceActor: String = "relayer",
     ): ChainTransaction {
-        val action = indexer.actions.values.firstOrNull { it.token(0).id == indexer.manifest.noDealMergeActionNft } ?: error("untracked no-deal action")
+        val action = indexer.action(indexer.manifest.noDealMergeActionNft, "no-deal")
         val vault = indexer.vaults[deal.byteLists(6)[0].toHex()]?.box ?: error("untracked vault")
         val pool = indexer.pools[deal.byteLists(6)[1].toHex()]?.box
         val payout = deal.longs(7)[1]
         val vaultOut = vault.copy(
             id = "$transactionId:0", value = vault.value + deal.value, creationHeight = height,
-            tokens = listOf(vault.tokens[0], vault.tokens[1].copy(amount = vault.tokens[1].amount + payout), vault.tokens[2].copy(amount = vault.tokens[2].amount + 1)),
+            tokens = vault.tokens.withTokenDelta(1, payout).withTokenDelta(2, 1),
             registers = vault.registers + (8 to LongsValue(listOf(vault.longs(8)[0] - payout, vault.longs(8)[1]))),
         )
         val outputs = mutableListOf(vaultOut)
@@ -320,7 +317,7 @@ object RosenTransactionFactory {
             inputs += dispute
             outputs += sourcePool.copy(
                 id = "$transactionId:2", value = sourcePool.value + dispute.value, creationHeight = height,
-                tokens = listOf(sourcePool.tokens[0], sourcePool.tokens[1].copy(amount = sourcePool.tokens[1].amount + 1)) + sourcePool.tokens.drop(2),
+                tokens = sourcePool.tokens.withTokenDelta(1, 1),
             )
         }
         inputs += feeInput
@@ -344,27 +341,20 @@ object RosenTransactionFactory {
         traceSink: TraceSink = NoOpTraceSink,
         traceActor: String = "relayer",
     ): ChainTransaction {
-        val action = indexer.actions.values.firstOrNull { it.token(0).id == indexer.manifest.userPayoutActionNft } ?: error("untracked payout action")
+        val action = indexer.action(indexer.manifest.userPayoutActionNft, "payout")
         val vault = indexer.vaults[deal.byteLists(6)[0].toHex()]?.box ?: error("untracked vault")
         val source = indexer.pools[deal.byteLists(6)[1].toHex()]?.box ?: error("untracked source pool")
         val destination = indexer.pools[deal.byteLists(6)[2].toHex()]?.box ?: error("untracked destination pool")
         val attestation = indexer.pools[deal.byteLists(6)[3].toHex()]?.box ?: error("untracked attestation pool")
         val payout = deal.longs(7)[1]
-        val poolFee = payout * 20 / 10000
-        val attestationFee = payout * 5 / 10000
-        val uiFee = payout * (2 * indexer.manifest.uiFeeBps) / 10000
-        val backupAmount = payout - 2 * poolFee - attestationFee - uiFee
+        val distribution = userPayoutDistribution(indexer.manifest, deal, source, destination, attestation)
         val vaultOut = vault.copy(
             id = "$transactionId:0", value = vault.value + deal.value - 5 * indexer.manifest.feeOutputNanoErg, creationHeight = height,
-            tokens = listOf(vault.tokens[0], vault.tokens[1], vault.tokens[2].copy(amount = vault.tokens[2].amount + 1)),
+            tokens = vault.tokens.withTokenDelta(2, 1),
             registers = vault.registers + (8 to LongsValue(listOf(vault.longs(8)[0] - payout, vault.longs(8)[1]))),
         )
-        val recipients = listOf(source.bytes(7), destination.bytes(7), attestation.bytes(7), deal.byteLists(6)[4], deal.bytes(5))
-        val amounts = listOf(poolFee, poolFee, attestationFee, uiFee, backupAmount)
         val outputs = mutableListOf(vaultOut)
-        recipients.forEachIndexed { index, recipient ->
-            outputs += RosenBox("$transactionId:${index + 1}", recipient.toHex(), indexer.manifest.feeOutputNanoErg, height, listOf(RosenToken(deal.token(1).id, amounts[index])), emptyMap())
-        }
+        outputs += distribution.toOutputs(transactionId, height, deal.token(1).id, indexer.manifest.feeOutputNanoErg)
         val inputs = mutableListOf(vault, deal, action)
         val actionIndex = 6
         outputs += action.copy(id = "$transactionId:$actionIndex", creationHeight = height)
@@ -373,7 +363,7 @@ object RosenTransactionFactory {
             inputs += dispute
             outputs += destination.copy(
                 id = "$transactionId:7", value = destination.value + dispute.value, creationHeight = height,
-                tokens = listOf(destination.tokens[0], destination.tokens[1].copy(amount = destination.tokens[1].amount + 1)) + destination.tokens.drop(2),
+                tokens = destination.tokens.withTokenDelta(1, 1),
             )
         }
         inputs += feeInput
@@ -425,9 +415,7 @@ object RosenTransactionFactory {
         val tracker = pool.box
         val trackerIdBytes = runCatching { tracker.id.hexToBytes() }.getOrNull()
         require(trackerIdBytes != null && trackerIdBytes.size == 32) { "tracker box id must be a 32-byte hex id" }
-        val action = indexer.actions.values.firstOrNull {
-            it.tokens.firstOrNull()?.id == indexer.manifest.dissolveActionNft
-        } ?: error("untracked dissolve action")
+        val action = indexer.action(indexer.manifest.dissolveActionNft, "dissolve")
         val keys = tracker.byteLists(4)
         require(keys.size == 8 && keys.all { it.size == 33 }) { "pool must have eight operator keys" }
         val params = tracker.longs(6)
@@ -436,12 +424,7 @@ object RosenTransactionFactory {
         val feeRecipientHash = tracker.bytes(7).toHex()
         val permits = (0..7).map { index -> pool.permits[index] ?: error("untracked permit $index") }
         val message = RosenProtocol.dissolveMessage(poolNftId.hexToBytes(), trackerIdBytes)
-        val quorumValid = quorum.indices.size == 5 && quorum.signatures.size == 5 &&
-            (0 until 4).all { quorum.indices[it] < quorum.indices[it + 1] } &&
-            quorum.indices.indices.all { index ->
-                val operatorIndex = quorum.indices[index].toInt()
-                operatorIndex in keys.indices && RosenSchnorr.verify(keys[operatorIndex], message, quorum.signatures[index])
-            }
+        val quorumValid = RosenSchnorr.verifyQuorum(quorum.indices, quorum.signatures, keys, message)
         require(quorumValid) { "dissolution requires five sorted valid operator signatures" }
 
         val outputs = mutableListOf<RosenBox>()
@@ -486,34 +469,27 @@ object RosenTransactionFactory {
         traceSink: TraceSink,
         traceActor: String,
     ): ChainTransaction {
-        val action = indexer.actions.values.firstOrNull { it.token(0).id == indexer.manifest.serviceMergeActionNft } ?: error("untracked merge action")
+        val action = indexer.action(indexer.manifest.serviceMergeActionNft, "merge")
         val vault = indexer.vaults[deal.byteLists(6)[0].toHex()]?.box ?: error("untracked vault")
         val source = indexer.pools[deal.byteLists(6)[1].toHex()]?.box ?: error("untracked source pool")
         val destination = indexer.pools[deal.byteLists(6)[2].toHex()]?.box ?: error("untracked destination pool")
         val attestation = indexer.pools[deal.byteLists(6)[3].toHex()]?.box ?: error("untracked attestation pool")
         val payout = deal.longs(7)[1]
-        val poolFee = payout * 5 / 10000
-        val uiFee = payout * indexer.manifest.uiFeeBps / 10000
-        val totalFee = 3 * poolFee + uiFee
+        val distribution = serviceMergeDistribution(indexer.manifest, deal, source, destination, attestation)
+        val totalFee = distribution.totalAmount
         val vaultOut = vault.copy(
             id = "$transactionId:0", value = vault.value + deal.value - 4 * indexer.manifest.feeOutputNanoErg, creationHeight = height,
-            tokens = listOf(
-                vault.tokens[0], vault.tokens[1].copy(amount = vault.tokens[1].amount + payout - totalFee), vault.tokens[2].copy(amount = vault.tokens[2].amount + 1),
-            ),
+            tokens = vault.tokens.withTokenDelta(1, payout - totalFee).withTokenDelta(2, 1),
             registers = vault.registers + (8 to LongsValue(listOf(vault.longs(8)[0] - payout, vault.longs(8)[1]))),
         )
-        val recipients = listOf(source.bytes(7), destination.bytes(7), attestation.bytes(7), deal.byteLists(6)[4])
-        val amounts = listOf(poolFee, poolFee, poolFee, uiFee)
-        val fees = recipients.mapIndexed { index, recipient ->
-            RosenBox("$transactionId:${index + 1}", recipient.toHex(), indexer.manifest.feeOutputNanoErg, height, listOf(RosenToken(deal.token(1).id, amounts[index])), emptyMap())
-        }
+        val fees = distribution.toOutputs(transactionId, height, deal.token(1).id, indexer.manifest.feeOutputNanoErg)
         val actionOut = action.copy(id = "$transactionId:5", creationHeight = height)
         val outputs = mutableListOf(vaultOut).apply { addAll(fees); add(actionOut) }
         val disputeForm = dispute != null
         if (disputeForm) {
             outputs += destination.copy(
                 id = "$transactionId:6", value = destination.value + dispute!!.value, creationHeight = height,
-                tokens = listOf(destination.tokens[0], destination.tokens[1].copy(amount = destination.tokens[1].amount + 1)) + destination.tokens.drop(2),
+                tokens = destination.tokens.withTokenDelta(1, 1),
             )
         }
         val inputs = if (disputeForm) listOf(vault, deal, action, destination, dispute!!, feeInput) else listOf(vault, deal, action, feeInput)
@@ -524,7 +500,7 @@ object RosenTransactionFactory {
         }
         val context = mutableMapOf(
             0 to byteArrayOf(35), 1 to byteArrayOf(if (disputeForm) 1 else 0), 2 to eventDigest,
-            3 to java.nio.ByteBuffer.allocate(8).putLong(reportHeight).array(), 6 to byteArrayOf(0),
+            3 to longBytes(reportHeight), 6 to byteArrayOf(0),
             7 to byteArrayOf(1), 8 to byteArrayOf(2), 9 to byteArrayOf(3), 10 to byteArrayOf(4),
         )
         if (!disputeForm) context[4] = quorum!!.indices

@@ -8,6 +8,7 @@ import org.bouncycastle.math.ec.ECPoint
 import p2pgate.rosen.offchain.toHex
 import p2pgate.rosen.offchain.unsigned32
 
+/** Implements BIP-340 x-only secp256k1 public keys, signatures, and verification. */
 object Bip340 {
     private val params = SECNamedCurves.getByName("secp256k1")
     private val n = params.n

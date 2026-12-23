@@ -9,6 +9,7 @@ enum class RosenEvidenceMode {
     @SerialName("real") REAL,
 }
 
+/** Mainnet canary deployment parameters with validation and cost-cap reporting. */
 @Serializable
 data class RosenCanaryDescriptor(
     val network: String,

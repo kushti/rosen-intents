@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import p2pgate.dealprotocol.Blake2b256
 
+/** Canonical chain-binding terms for a Rosen swap, including its deterministic deal identifier. */
 class RosenDealTerms(
     val vaultId: ByteArray,
     val nonce: Long,
@@ -129,7 +130,6 @@ class RosenDealTerms(
             return terms
         }
 
-        private fun longBytes(value: Long): ByteArray = ByteBuffer.allocate(8).putLong(value).array()
         private fun intBytes(value: Int): ByteArray = ByteBuffer.allocate(4).putInt(value).array()
         private fun ByteArrayOutputStream.variable(value: ByteArray) {
             write(ByteBuffer.allocate(2).putShort(value.size.toShort()).array())
@@ -138,6 +138,7 @@ class RosenDealTerms(
     }
 }
 
+/** Defines domain-separated identifiers and signed messages used by the Rosen protocol. */
 object RosenProtocol {
     val DEAL_DOMAIN = "RID1".encodeToByteArray()
     val SERVICE_DOMAIN = "RIS1".encodeToByteArray()
@@ -162,6 +163,6 @@ object RosenProtocol {
         require(reportKind == 0 || reportKind == 1) { "reportKind must be 0 or 1" }
         return PAYMENT_DOMAIN + paymentPoolId.requireSize(32, "paymentPoolId") +
             dealId.requireSize(32, "dealId") + byteArrayOf(reportKind.toByte()) +
-            eventDigest.requireSize(32, "eventDigest") + ByteBuffer.allocate(8).putLong(reportHeight).array()
+            eventDigest.requireSize(32, "eventDigest") + longBytes(reportHeight)
     }
 }

@@ -367,7 +367,7 @@ class RosenFactoryContractSpec {
         private val backupHash = treeHash
         private val avlModels = mutableMapOf(treeKey(avl).toHex() to avl, treeKey(vaultAvl).toHex() to vaultAvl)
         private val adapter by lazy {
-            SigmaRosenAdapter(
+            RosenAppkitAdapter(
             mapOf("pool" to poolTree, "deal" to tree, "vault" to vaultTree, "dispute" to disputeTree, "permit" to permitTree, "report" to sourceTree, "merge" to serviceTree, "noDeal" to noDealTree, "payout" to payoutTree, "admit" to admitTree, "open" to openTree, "dissolve" to dissolveTree, "other" to tree, treeHash.toHex() to tree, ownerTreeHash.toHex() to ownerTree, backupHash.toHex() to tree) + operatorP2pkTrees,
             avlModels,
             mapOf(RosenSchnorr.publicKey(owner).toHex() to SigmaBridge.groupElement(SigmaBridge.ecp(dlog(owner)))),
@@ -411,8 +411,8 @@ class RosenFactoryContractSpec {
         }
 
         fun withRealBoxIds(transaction: ChainTransaction): ChainTransaction = transaction.copy(
-            outputs = transaction.outputs.map { output ->
-                val chained = output.copy(transactionId = transaction.id)
+            outputs = transaction.outputs.mapIndexed { index, output ->
+                val chained = output.copy(transactionId = transaction.id, outputIndex = index)
                 chained.copy(id = adapter.box(chained).id().toHex())
             },
         )
@@ -423,7 +423,7 @@ class RosenFactoryContractSpec {
 
         fun disputeTreeUpdate(deal: RosenBox): Pair<ByteArray, ByteArray> {
             val key = vaultId + ByteBuffer8(deal.longs(7)[0])
-            val origin = deal.id.modelBoxId().hexToBytes()
+            val origin = deal.id.ergoTransactionId().hexToBytes()
             avlHelper.insert(key, origin)
             val proof = avlHelper.proof()
             val updated = avl.updateDigest(SigmaBridge.collFrom(avlHelper.digest()))
@@ -536,11 +536,7 @@ class RosenFactoryContractSpec {
         fun ownerTreeHash(): String = ownerTreeHash.toHex()
         fun ownerAddress(network: org.ergoplatform.appkit.NetworkType): ErgoAddress =
             org.ergoplatform.appkit.Address.fromSigmaBoolean(dlog(owner).publicImage(), network).ergoAddress
-        fun appkitAdapter(): RosenAppkitAdapter = RosenAppkitAdapter(
-            mapOf("pool" to poolTree, "deal" to tree, "vault" to vaultTree, "dispute" to disputeTree, "permit" to permitTree, "report" to sourceTree, "merge" to serviceTree, "noDeal" to noDealTree, "payout" to payoutTree, "admit" to admitTree, "open" to openTree, "dissolve" to dissolveTree, "other" to tree, treeHash.toHex() to tree, ownerTreeHash.toHex() to ownerTree, backupHash.toHex() to tree) + operatorP2pkTrees,
-            avlModels,
-            mapOf(RosenSchnorr.publicKey(owner).toHex() to SigmaBridge.groupElement(SigmaBridge.ecp(dlog(owner)))),
-        )
+        fun appkitAdapter(): RosenAppkitAdapter = adapter
         fun operatorSecret(index: Int): SigmaProtocolPrivateInput<*> = dlog(operators[index])
         fun ownerSecret(): SigmaProtocolPrivateInput<*> = dlog(owner)
         fun operatorBigInteger(index: Int): BigInteger = operators[index]

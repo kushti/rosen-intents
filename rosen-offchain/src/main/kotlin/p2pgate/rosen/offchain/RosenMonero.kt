@@ -1,11 +1,11 @@
 package p2pgate.rosen.offchain
 
-import java.nio.ByteBuffer
 import p2pgate.dealprotocol.Blake2b256
 import p2pgate.monero.AddressKind
 import p2pgate.monero.MoneroAddress
 import p2pgate.monero.MoneroAddressInfo
 
+/** Creates Monero address commitments bound to deal fields, vault nonces, and amounts. */
 object RosenMonero {
     val ADDRESS_DOMAIN = "RosenXmrAddressV1".encodeToByteArray()
 
@@ -31,9 +31,9 @@ object RosenMonero {
             ADDRESS_DOMAIN,
             byteArrayOf(field.tag.toByte()),
             vaultId,
-            ByteBuffer.allocate(8).putLong(nonce).array(),
+            longBytes(nonce),
             address.bytes,
-            ByteBuffer.allocate(8).putLong(expectedAmount).array(),
+            longBytes(expectedAmount),
         )
     }
 }

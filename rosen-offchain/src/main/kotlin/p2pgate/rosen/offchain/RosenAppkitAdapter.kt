@@ -16,8 +16,10 @@ import sigma.ast.EvaluatedValue
 import sigma.ast.SType
 import sigma.interpreter.ProverResult
 
+/** Declares which context variables decode as Long or Byte instead of byte collections. */
 data class RosenContextTypes(val longVariables: Set<Int> = emptySet(), val byteVariables: Set<Int> = emptySet())
 
+/** Converts off-chain boxes and transactions into Ergo AppKit and sigma types. */
 class RosenAppkitAdapter(
     private val trees: Map<String, ErgoTree>,
     private val avlTrees: Map<String, AvlTree>,
@@ -28,8 +30,8 @@ class RosenAppkitAdapter(
     fun box(model: RosenBox): ErgoBox = SigmaBridge.box(
         model.value,
         tree(model),
-        SigmaBridge.tokens(model.tokens.map { Tuple2.apply(it.id.hexToBytes(), it.amount) }),
-        SigmaBridge.regs(model.registers.map { Tuple2.apply(SigmaBridge.regId(it.key), value(model.scriptHash, it.value)) }),
+        tokens(model),
+        registers(model),
         model.transactionId.ergoTransactionId(), (model.outputIndex ?: model.id.substringAfterLast(':').toIntOrNull() ?: 0).toShort(), model.creationHeight,
     )
 
@@ -37,9 +39,15 @@ class RosenAppkitAdapter(
         model.value,
         tree(model),
         model.creationHeight,
-        SigmaBridge.tokens(model.tokens.map { Tuple2.apply(it.id.hexToBytes(), it.amount) }),
-        SigmaBridge.regs(model.registers.map { Tuple2.apply(SigmaBridge.regId(it.key), value(model.scriptHash, it.value)) }),
+        tokens(model),
+        registers(model),
     )
+
+    private fun tokens(model: RosenBox) =
+        SigmaBridge.tokens(model.tokens.map { Tuple2.apply(it.id.hexToBytes(), it.amount) })
+
+    private fun registers(model: RosenBox) =
+        SigmaBridge.regs(model.registers.map { Tuple2.apply(SigmaBridge.regId(it.key), value(model.scriptHash, it.value)) })
 
     fun boxes(models: List<RosenBox>): List<ErgoBox> = models.map(::box)
     fun candidates(models: List<RosenBox>): List<ErgoBoxCandidate> = models.map(::candidate)
@@ -68,7 +76,7 @@ class RosenAppkitAdapter(
     private fun contextExtension(transaction: ChainTransaction, inputIndex: Int, types: Map<Int, RosenContextTypes>) =
         SigmaBridge.contextExtension(vars(transaction, inputIndex, types[inputIndex] ?: RosenContextTypes()))
 
-    private fun vars(
+    internal fun vars(
         transaction: ChainTransaction,
         inputIndex: Int,
         types: RosenContextTypes,
@@ -88,6 +96,9 @@ class RosenAppkitAdapter(
         return scalar + lists
     }
 
+    internal fun vars(transaction: ChainTransaction, inputIndex: Int, longVars: Set<Int>, byteVars: Set<Int>) =
+        vars(transaction, inputIndex, RosenContextTypes(longVars, byteVars))
+
     private fun value(scriptHash: String, register: RegisterValue): EvaluatedValue<out SType> = when (register) {
         is BytesValue -> SigmaBridge.bytesConst(register.bytes)
         is LongValue -> SigmaBridge.longConst(register.value)
@@ -98,5 +109,5 @@ class RosenAppkitAdapter(
     }
 }
 
-private fun String.ergoTransactionId(): String =
+internal fun String.ergoTransactionId(): String =
     if (length == 64 && runCatching { hexToBytes() }.isSuccess) this else Blake2b256.digest(encodeToByteArray()).toHex()

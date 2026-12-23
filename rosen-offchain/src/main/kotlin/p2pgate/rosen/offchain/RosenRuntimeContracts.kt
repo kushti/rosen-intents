@@ -4,8 +4,8 @@ import p2pgate.contracts.ConstValue
 import p2pgate.contracts.ContractCompiler
 import p2pgate.contracts.ContractParams
 import p2pgate.contracts.SigmaBridge
-import p2pgate.rosen.offchain.*
 
+/** Compiles a deployment's ErgoScript contract family and verifies its manifest script hashes. */
 class RosenRuntimeContracts(
     private val manifest: DeploymentManifest,
     network: String,

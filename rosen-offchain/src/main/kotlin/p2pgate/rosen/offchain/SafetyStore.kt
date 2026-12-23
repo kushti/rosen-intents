@@ -5,12 +5,14 @@ import java.util.Properties
 
 enum class ReservationResult { ACCEPTED, ALREADY_RESERVED, CONFLICT, EXPIRED }
 
+/** Reserves vault nonces and payment txids idempotently to prevent conflicting operator signatures. */
 interface SafetyStore {
     fun reserveNonce(vaultId: ByteArray, nonce: Long, dealId: ByteArray, expiresAt: Long, now: Long): ReservationResult
     fun confirmNonce(vaultId: ByteArray, nonce: Long, dealId: ByteArray)
     fun reserveTxid(txid: String, dealId: ByteArray, expiresAt: Long, now: Long): ReservationResult
 }
 
+/** Thread-safe in-memory reservation store for local and test use. */
 class InMemorySafetyStore : SafetyStore {
     private data class Entry(val dealId: String, val expiresAt: Long, val confirmed: Boolean = false)
     private val nonces = mutableMapOf<String, Entry>()
@@ -50,6 +52,7 @@ class InMemorySafetyStore : SafetyStore {
     }
 }
 
+/** PostgreSQL-backed reservation store with transactional confirmation and recovery semantics. */
 class PostgresSafetyStore(private val jdbcUrl: String, private val properties: Properties = Properties()) : SafetyStore, AutoCloseable {
     private val connection = DriverManager.getConnection(jdbcUrl, properties).apply { autoCommit = false }
 

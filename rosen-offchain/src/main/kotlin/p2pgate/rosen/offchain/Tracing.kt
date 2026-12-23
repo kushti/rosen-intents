@@ -55,10 +55,12 @@ data class TraceObservation(
 @Serializable
 data class TraceRecord(val message: TraceMessage, val observation: TraceObservation)
 
+/** Receives paired protocol message and observation records for tracing. */
 fun interface TraceSink {
     fun record(record: TraceRecord)
 }
 
+/** Trace sink that discards all records. */
 object NoOpTraceSink : TraceSink {
     override fun record(record: TraceRecord) = Unit
 }
