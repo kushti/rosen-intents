@@ -39,6 +39,12 @@ The review follows [Rosen Contribution Standard RCS-003](https://github.com/rose
 
 A full deployment in the separate Rosen Bridge TypeScript watcher, guard, UI, and token-contract repositories additionally requires its own scanner/observation packages, guard wallet and transaction builder, health parameters, lock-transaction UI, wallet connector, and Ergo configuration tokens. Those packages are outside this intents connector and must not be inferred from this document.
 
+## Live RPC verification
+
+`FiroLiveRpcTest` is skipped during normal builds and can be enabled with `ROSEN_LIVE_FIRO=true` or `-Drosen.liveFiro=true`. It requires `FIRO_RPC_URL`, `FIRO_TXID`, `FIRO_ADDRESS`, and `FIRO_VOUT`; `FIRO_RPC_USERNAME` and `FIRO_RPC_PASSWORD` are optional paired credentials.
+
+The test validates a real output through `FiroCoreRpc` and `FiroEvidenceConnector`, then checks a mismatched returned txid, an out-of-range output index, insufficient confirmations, canonical event digest generation, and currentness. It also passed against Firo Core v0.14.18.2 testnet using a confirmed 1 FIRO output included at height 1. JUnit recorded one executed test with no skips or failures. Public-peer synchronization did not provide headers in that run, so the node generated the test blocks itself.
+
 ## Operations and testing
 
 Use a synchronized Firo Core node with transaction indexing enabled. Keep RPC on a private interface and credentials out of URLs and logs. Each operator should verify evidence through its own chain view.

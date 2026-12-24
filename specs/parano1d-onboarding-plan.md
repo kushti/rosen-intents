@@ -64,6 +64,21 @@ Each operator should run an independent synchronized Parano1d Core node. Keep un
 
 ## Verification coverage
 
+An opt-in `Parano1dLiveRpcTest` verifies a real exported receipt through the actual connector, including wrong-txid, tampered-receipt, and premature-finality rejection. It is skipped during normal builds and requires an explicit flag and receipt environment:
+
+```bash
+PARANO1D_RPC_URL=http://127.0.0.1:9601 \
+PARANO1D_TXID=<transaction-id> \
+PARANO1D_ADDRESS=<recipient-address> \
+PARANO1D_RECEIPT_FILE=<receipt.hex> \
+ROSEN_LIVE_PARANO1D=true \
+./gradlew :rosen-connector-parano1d:test \
+  --tests 'p2pgate.rosen.connector.parano1d.Parano1dLiveRpcTest' \
+  -Drosen.liveParano1d=true
+```
+
+The live test also passed against a fresh local v1.1.0 chain synchronized to height 48, using a real payment receipt whose source block body had been pruned. JUnit recorded one executed test with no skips or failures.
+
 Connector and mocked-HTTP tests cover valid evidence and digest bytes, malformed/oversized receipts, invalid Merkle proofs, noncanonical and unconfirmed receipts, missing summaries, wrong txid/event index, invalid/noncanonical addresses, wrong/duplicate recipients, underpayment/overpayment, missing headers, finality boundaries, stronger thresholds, replay, reorgs, RPC errors and health failures, read-only collection without signing, bearer authorization, and fresh wallet addresses. Embedded-PostgreSQL tests verify exact recovery of a maximum-size receipt, signed-watch fields, replay identity, and reorg transitions after restart.
 
 Service tests cover terms commitments, fresh addresses across vaults, idempotent quote acceptance, endpoint validation, and read-only evidence behavior. Shared transport tests cover chunk limits, ordering, duplication, conflicts, digest failures, expiry, and maximum-size encrypted envelopes. The service/operator integration test additionally drops a worker after partial delivery, resubmits fresh encrypted chunks, and completes exactly one signed watch. `ServiceCommitExecutorTest` runs direct and paid-dispute settlement with Parano1d terms and canonical event digests through real AppKit transaction construction and interpreter/prover checks. A funded live-chain settlement requires separately authorized deployment and real payment vectors.
