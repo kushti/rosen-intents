@@ -1,5 +1,7 @@
 package p2pgate.monero.verifier
 
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import p2pgate.monero.Event
 import p2pgate.monero.MoneroAddress
 import p2pgate.monero.Network
@@ -12,6 +14,26 @@ import p2pgate.rosen.offchain.RosenMonero
 import p2pgate.rosen.offchain.RosenPaymentSigner
 import p2pgate.rosen.offchain.nostr.PaymentStamp
 
+/** One Monero payment of a request: the transaction and the tx proof bound to the deal. */
+data class MoneroPaymentProof(val txid: String, val proof: String) {
+    override fun toString(): String = "MoneroPaymentProof(redacted)"
+}
+
+/**
+ * Verifies Monero payments for a deal and asks the operator's signer for a
+ * payment stamp. A deal may be paid by 1 to [Event.MAX_SET_PAYMENTS]
+ * transactions, sent as one complete set in one request.
+ *
+ * One payment keeps the 142-byte event and its digest. Two or more use
+ * [Event.eventSetBytes]. Nothing is stored until a set passes every check;
+ * then the watch is bound to that set and digest, and only that set can be
+ * signed for the watch afterwards.
+ *
+ * That last rule is kept by the store: [RosenWatchStore.bind] judges the
+ * stored watch in one atomic step, a signed binding is never rewritten or
+ * released, and status changes go through [RosenWatchStore.transition]. On
+ * top of that, requests for one deal run one at a time in this process.
+ */
 class RosenMoneroPipeline(
     private val indexer: RosenIndexer,
     private val store: RosenWatchStore,
@@ -31,13 +53,31 @@ class RosenMoneroPipeline(
     sealed interface AttestOutcome {
         data class Accepted(val stamp: PaymentStamp) : AttestOutcome
         data class Pending(val confirmations: Long, val required: Int) : AttestOutcome
+
+        /** The proofs are good but add up to less than the deal amount. Nothing is stored; a complete set can follow. */
+        data class Short(val received: ULong, val required: ULong) : AttestOutcome
         data class Rejected(val reason: String) : AttestOutcome
     }
 
     sealed interface CollectOutcome {
         data class Accepted(val eventDigest: String, val inclusionHeight: Long, val inclusionBlockHash: String) : CollectOutcome
         data class Pending(val confirmations: Long, val required: Int) : CollectOutcome
+
+        /** The proofs are good but add up to less than the deal amount. Nothing is stored; a complete set can follow. */
+        data class Short(val received: ULong, val required: ULong) : CollectOutcome
         data class Rejected(val reason: String) : CollectOutcome
+    }
+
+    /** Requests for one deal take the same lock, so each one reads the watch the one before it left. */
+    private val dealLocks = Array(64) { Mutex() }
+
+    private fun lockOf(dealId: String): Mutex = dealLocks[Math.floorMod(dealId.hashCode(), dealLocks.size)]
+
+    private sealed interface SetEvaluation {
+        class Ready(val payments: List<RosenWatchPayment>, val eventDigest: ByteArray) : SetEvaluation
+        class Pending(val confirmations: Long, val required: Int) : SetEvaluation
+        class Short(val received: ULong, val required: ULong) : SetEvaluation
+        class Rejected(val reason: String) : SetEvaluation
     }
 
     fun register(
@@ -74,143 +114,261 @@ class RosenMoneroPipeline(
         }
     }
 
-    suspend fun attest(dealId: String, txid: String, proof: String, reportHeight: Long, currentHeight: Long, now: Long, reportKind: Int? = null): AttestOutcome {
+    suspend fun attest(dealId: String, txid: String, proof: String, reportHeight: Long, currentHeight: Long, now: Long, reportKind: Int? = null): AttestOutcome =
+        attest(dealId, listOf(MoneroPaymentProof(txid, proof)), reportHeight, currentHeight, now, reportKind)
+
+    /** Verifies the complete payment set of a deal and, if it holds, binds it to the watch and signs its digest. */
+    suspend fun attest(
+        dealId: String,
+        payments: List<MoneroPaymentProof>,
+        reportHeight: Long,
+        currentHeight: Long,
+        now: Long,
+        reportKind: Int? = null,
+    ): AttestOutcome = lockOf(dealId).withLock { attestLocked(dealId, payments, reportHeight, currentHeight, now, reportKind) }
+
+    private suspend fun attestLocked(
+        dealId: String,
+        payments: List<MoneroPaymentProof>,
+        reportHeight: Long,
+        currentHeight: Long,
+        now: Long,
+        reportKind: Int?,
+    ): AttestOutcome {
         val entry = (if (reportKind == null) store.find(dealId) else store.find(dealId, reportKind)) ?: return AttestOutcome.Rejected("unknown_deal")
-        if (entry.status == RosenWatchStatus.EXPIRED || now >= entry.expiresAt) {
-            store.update(entry.copy(status = RosenWatchStatus.EXPIRED))
-            return AttestOutcome.Rejected("expired")
+        refusal(entry, now)?.let { return AttestOutcome.Rejected(it) }
+        val ready = when (val evaluation = evaluate(entry, payments)) {
+            is SetEvaluation.Rejected -> return AttestOutcome.Rejected(evaluation.reason)
+            is SetEvaluation.Pending -> return AttestOutcome.Pending(evaluation.confirmations, evaluation.required)
+            is SetEvaluation.Short -> return AttestOutcome.Short(evaluation.received, evaluation.required)
+            is SetEvaluation.Ready -> evaluation
         }
-        if (entry.status == RosenWatchStatus.REORGED) return AttestOutcome.Rejected("reorged")
-        if (entry.status == RosenWatchStatus.REJECTED) return AttestOutcome.Rejected(entry.rejectReason ?: "bad_proof")
-        if (txid.length != 64 || runCatching { hexToBytes(txid) }.isFailure) return AttestOutcome.Rejected("bad_txid")
-        val attachedDeal = store.dealForTxid(txid)
-        if (attachedDeal != null && attachedDeal != dealId) return AttestOutcome.Rejected("replay")
-
-        val message = ProofMessage.proofMessage(hexToBytes(dealId))
-        val proofResult = wallet.checkTxProof(txid, entry.address, message, proof)
-        if (!proofResult.good || proofResult.inPool) return AttestOutcome.Rejected("bad_proof")
-        if (proofResult.received < entry.amountPiconero) {
-            store.update(entry.copy(status = RosenWatchStatus.REJECTED, rejectReason = "wrong_amount"))
-            return AttestOutcome.Rejected("wrong_amount")
-        }
-        val daemonTx = daemon.getTransactions(listOf(txid)).firstOrNull() ?: return AttestOutcome.Rejected("tx_not_found")
-        if (!daemonTx.txHash.equals(txid, ignoreCase = true)) return AttestOutcome.Rejected("height_mismatch")
-        val inclusionHeight = daemonTx.blockHeight
-        val currentMoneroHeight = daemon.getInfo().height
-        if (inclusionHeight == null || daemonTx.inPool) {
-            store.update(entry.copy(status = RosenWatchStatus.CONFIRMING, txid = txid, proof = proof))
-            return AttestOutcome.Pending(0, entry.minConfirmations)
-        }
-        val blockHash = daemon.getBlockHeaderByHeight(inclusionHeight).hash
-        val confirmations = currentMoneroHeight - inclusionHeight
-        val pending = entry.copy(
-            status = RosenWatchStatus.CONFIRMING,
-            txid = txid,
-            proof = proof,
-            inclusionHeight = inclusionHeight,
-            inclusionBlockHash = blockHash,
+        if (entry.bound) boundRefusal(entry, ready)?.let { return AttestOutcome.Rejected(it) }
+        // Bind before signing: from here on this watch can only ever sign this digest. The store
+        // decides on the watch as it is stored now; a watch that holds this digest already is left as it is.
+        val bound = bindingOf(entry, ready, RosenWatchStatus.CONFIRMING)
+        bindRefusal(store.bind(bound))?.let { return AttestOutcome.Rejected(it) }
+        val request = PaymentRequest(
+            hexToBytes(dealId), entry.reportKind, ready.eventDigest, reportHeight, currentHeight, now,
+            ready.payments.first().txid, entry.expiresAt, ready.payments.drop(1).map { it.txid },
         )
-        if (confirmations < entry.minConfirmations) {
-            store.update(pending)
-            return AttestOutcome.Pending(confirmations, entry.minConfirmations)
-        }
-
-        val address = MoneroAddress.decodeAddress(entry.address)
-        val eventBytes = Event.eventBytes(
-            address = address,
-            version = 1,
-            eventType = 1,
-            invoiceId = hexToBytes(dealId),
-            txid = hexToBytes(txid),
-            amountPiconero = entry.amountPiconero,
-            blockHeight = inclusionHeight.toULong(),
-        )
-        val eventDigest = Event.eventId(eventBytes)
-        val request = PaymentRequest(hexToBytes(dealId), entry.reportKind, eventDigest, reportHeight, currentHeight, now, txid, entry.expiresAt)
         return when (val result = signer.attest(request)) {
             is OperatorResult.Accepted -> {
-                store.update(pending.copy(status = RosenWatchStatus.SIGNED, eventDigest = eventDigest.toHex()))
-                log.info("Rosen payment signed dealId=$dealId")
+                // The stamp leaves this method only once the signed state is stored.
+                bindRefusal(store.bind(bound.copy(status = RosenWatchStatus.SIGNED)))?.let { return AttestOutcome.Rejected("binding_lost") }
+                log.info("Rosen payment signed dealId=$dealId payments=${ready.payments.size}")
                 AttestOutcome.Accepted(result.value)
             }
             is OperatorResult.Rejected -> {
-                store.update(pending)
+                // The signer gave a clear no. A binding that is still CONFIRMING has no signature and
+                // is released; the store leaves a SIGNED one alone. A signer that fails without an
+                // answer leaves the binding in place.
+                store.unbind(bound)
                 AttestOutcome.Rejected(result.reason)
             }
         }
     }
 
-    suspend fun collect(dealId: String, txid: String, proof: String, now: Long, reportKind: Int? = null): CollectOutcome {
+    suspend fun collect(dealId: String, txid: String, proof: String, now: Long, reportKind: Int? = null): CollectOutcome =
+        collect(dealId, listOf(MoneroPaymentProof(txid, proof)), now, reportKind)
+
+    /** Verifies the complete payment set of a deal and records its digest, without asking a signer. */
+    suspend fun collect(dealId: String, payments: List<MoneroPaymentProof>, now: Long, reportKind: Int? = null): CollectOutcome =
+        lockOf(dealId).withLock { collectLocked(dealId, payments, now, reportKind) }
+
+    private suspend fun collectLocked(dealId: String, payments: List<MoneroPaymentProof>, now: Long, reportKind: Int?): CollectOutcome {
         val entry = (if (reportKind == null) store.find(dealId) else store.find(dealId, reportKind)) ?: return CollectOutcome.Rejected("unknown_deal")
-        if (entry.status == RosenWatchStatus.EXPIRED || now >= entry.expiresAt) {
-            store.update(entry.copy(status = RosenWatchStatus.EXPIRED))
-            return CollectOutcome.Rejected("expired")
+        refusal(entry, now)?.let { return CollectOutcome.Rejected(it) }
+        val ready = when (val evaluation = evaluate(entry, payments)) {
+            is SetEvaluation.Rejected -> return CollectOutcome.Rejected(evaluation.reason)
+            is SetEvaluation.Pending -> return CollectOutcome.Pending(evaluation.confirmations, evaluation.required)
+            is SetEvaluation.Short -> return CollectOutcome.Short(evaluation.received, evaluation.required)
+            is SetEvaluation.Ready -> evaluation
         }
-        if (entry.status == RosenWatchStatus.REORGED) return CollectOutcome.Rejected("reorged")
-        if (entry.status == RosenWatchStatus.REJECTED) return CollectOutcome.Rejected(entry.rejectReason ?: "bad_proof")
-        if (txid.length != 64 || runCatching { hexToBytes(txid) }.isFailure) return CollectOutcome.Rejected("bad_txid")
-        val attachedDeal = store.dealForTxid(txid)
-        if (attachedDeal != null && attachedDeal != dealId) return CollectOutcome.Rejected("replay")
-        val message = ProofMessage.proofMessage(hexToBytes(dealId))
-        val proofResult = wallet.checkTxProof(txid, entry.address, message, proof)
-        if (!proofResult.good || proofResult.inPool) return CollectOutcome.Rejected("bad_proof")
-        if (proofResult.received < entry.amountPiconero) {
-            store.update(entry.copy(status = RosenWatchStatus.REJECTED, rejectReason = "wrong_amount"))
-            return CollectOutcome.Rejected("wrong_amount")
+        if (entry.bound) boundRefusal(entry, ready)?.let { return CollectOutcome.Rejected(it) }
+        bindRefusal(store.bind(bindingOf(entry, ready, RosenWatchStatus.SIGNED)))?.let { return CollectOutcome.Rejected(it) }
+        val first = ready.payments.first()
+        return CollectOutcome.Accepted(ready.eventDigest.toHex(), first.inclusionHeight, first.inclusionBlockHash)
+    }
+
+    /** Why this watch takes no request at all, or null. */
+    private fun refusal(entry: RosenWatchEntry, now: Long): String? {
+        if (entry.status == RosenWatchStatus.EXPIRED) return "expired"
+        if (now >= entry.expiresAt) {
+            store.transition(entry, RosenWatchStatus.EXPIRED)
+            return "expired"
         }
-        val daemonTx = daemon.getTransactions(listOf(txid)).firstOrNull() ?: return CollectOutcome.Rejected("tx_not_found")
-        if (!daemonTx.txHash.equals(txid, ignoreCase = true)) return CollectOutcome.Rejected("height_mismatch")
-        val inclusionHeight = daemonTx.blockHeight
+        if (entry.status == RosenWatchStatus.REORGED) return "reorged"
+        if (entry.status == RosenWatchStatus.REJECTED) return entry.rejectReason ?: "bad_proof"
+        return null
+    }
+
+    /** The txids a bound watch is tied to, lowercase. */
+    private fun boundTxids(entry: RosenWatchEntry): Set<String> = entry.boundPayments().map { it.txid.lowercase() }.toSet()
+
+    /**
+     * A bound watch signs its own set again (for a new report height) and nothing
+     * else. The same transactions in another block, at another height or at the
+     * same one, mean a reorg moved one of them; that is final for the watch, as
+     * a reorg is today.
+     */
+    private fun boundRefusal(entry: RosenWatchEntry, ready: SetEvaluation.Ready): String? {
+        val stored = entry.boundPayments().associateBy { it.txid.lowercase() }
+        if (stored.keys != ready.payments.map { it.txid }.toSet()) return "already_signed"
+        val sameBlocks = ready.payments.all { payment ->
+            val known = stored.getValue(payment.txid)
+            known.inclusionHeight == payment.inclusionHeight && known.inclusionBlockHash == payment.inclusionBlockHash
+        }
+        if (sameBlocks) return if (entry.eventDigest == ready.eventDigest.toHex()) null else "already_signed"
+        if (store.transition(entry, RosenWatchStatus.REORGED)) log.warn("Rosen payment reorged dealId=${entry.dealId}")
+        return "reorged"
+    }
+
+    private fun bindRefusal(result: RosenBindResult): String? = when (result) {
+        RosenBindResult.Bound -> null
+        RosenBindResult.AlreadyBound -> "already_signed"
+        RosenBindResult.TxidTaken -> "replay"
+        RosenBindResult.OutputKeyTaken -> "output_key_reused"
+        RosenBindResult.Unsupported -> "multi_payment_unsupported"
+    }
+
+    private fun bindingOf(entry: RosenWatchEntry, ready: SetEvaluation.Ready, status: RosenWatchStatus): RosenWatchEntry {
+        val first = ready.payments.first()
+        return entry.copy(
+            status = status,
+            txid = first.txid,
+            proof = first.proof,
+            inclusionHeight = first.inclusionHeight,
+            inclusionBlockHash = first.inclusionBlockHash,
+            eventDigest = ready.eventDigest.toHex(),
+            payments = ready.payments,
+        )
+    }
+
+    /**
+     * Checks a complete payment set and writes nothing. In order: count and txid
+     * form; on a bound watch, exactly the bound txids; no txid of another deal;
+     * every tx proof good, mined and paying something; every transaction found,
+     * once; none in the pool; `unlock_time` 0; all one-time output keys
+     * distinct; every transaction listed in the block at its height, whose
+     * hash is taken from that same answer; enough confirmations on every
+     * payment; the sum reaches the deal amount.
+     */
+    private suspend fun evaluate(entry: RosenWatchEntry, requested: List<MoneroPaymentProof>): SetEvaluation {
+        if (requested.isEmpty() || requested.size > Event.MAX_SET_PAYMENTS) return SetEvaluation.Rejected("bad_payment_count")
+        val proofs = requested.map { payment ->
+            if (payment.txid.length != 64) return SetEvaluation.Rejected("bad_txid")
+            val bytes = runCatching { hexToBytes(payment.txid) }.getOrElse { return SetEvaluation.Rejected("bad_txid") }
+            bytes to payment.proof
+        }.sortedWith { a, b -> Event.TXID_ORDER.compare(a.first, b.first) }
+        for (i in 1 until proofs.size) {
+            if (proofs[i - 1].first.contentEquals(proofs[i].first)) return SetEvaluation.Rejected("duplicate_txid")
+        }
+        val txids = proofs.map { it.first.toHex() }
+        // A bound watch answers for its own set only, whatever else is true of the request.
+        if (entry.bound && boundTxids(entry) != txids.toSet()) return SetEvaluation.Rejected("already_signed")
+        for (txid in txids) {
+            val attachedDeal = store.dealForTxid(txid)
+            if (attachedDeal != null && attachedDeal != entry.dealId) return SetEvaluation.Rejected("replay")
+        }
+
+        val message = ProofMessage.proofMessage(hexToBytes(entry.dealId))
+        var received = 0uL
+        for ((index, txid) in txids.withIndex()) {
+            val proofResult = wallet.checkTxProof(txid, entry.address, message, proofs[index].second)
+            if (!proofResult.good || proofResult.inPool) return SetEvaluation.Rejected("bad_proof")
+            if (proofResult.received == 0uL) return SetEvaluation.Rejected("no_payment")
+            val sum = received + proofResult.received
+            if (sum < received) return SetEvaluation.Rejected("amount_overflow")
+            received = sum
+        }
+
+        val records = daemon.getTransactions(txids)
+        val found = records.associateBy { it.txHash.lowercase() }
+        // Two records for one transaction: the daemon's answer cannot be read as evidence.
+        if (found.size != records.size) return SetEvaluation.Rejected("tx_details_unavailable")
+        val transactions = txids.map { found[it] ?: return SetEvaluation.Rejected("tx_not_found") }
         val currentMoneroHeight = daemon.getInfo().height
-        if (inclusionHeight == null || daemonTx.inPool) {
-            store.update(entry.copy(status = RosenWatchStatus.CONFIRMING, txid = txid, proof = proof))
-            return CollectOutcome.Pending(0, entry.minConfirmations)
+        if (transactions.any { it.blockHeight == null || it.inPool }) return SetEvaluation.Pending(0, entry.minConfirmations)
+        // A good tx proof says the outputs exist, not that they can be spent: a locked
+        // output cannot be spent yet, and of two outputs with one key only one ever can.
+        if (transactions.any { it.unlockTime != 0uL }) return SetEvaluation.Rejected("locked_output")
+        if (transactions.any { it.outputKeys.isEmpty() }) return SetEvaluation.Rejected("tx_details_unavailable")
+        val outputKeys = transactions.flatMap { tx -> tx.outputKeys.map { it.lowercase() } }
+        if (outputKeys.toSet().size != outputKeys.size) return SetEvaluation.Rejected("duplicate_output_key")
+
+        // The block hash is recorded only from an answer that also lists the transaction: if the
+        // chain changed since get_transactions, the block now at that height may not hold it.
+        val blocks = mutableMapOf<Long, DaemonBlock>()
+        val payments = txids.mapIndexed { index, txid ->
+            val inclusionHeight = transactions[index].blockHeight ?: return SetEvaluation.Pending(0, entry.minConfirmations)
+            val block = blocks.getOrPut(inclusionHeight) { daemon.getBlockByHeight(inclusionHeight) }
+            if (block.txHashes.none { it.equals(txid, ignoreCase = true) }) return SetEvaluation.Pending(0, entry.minConfirmations)
+            RosenWatchPayment(
+                txid = txid,
+                proof = proofs[index].second,
+                inclusionHeight = inclusionHeight,
+                inclusionBlockHash = block.hash,
+                outputKeys = transactions[index].outputKeys.map { it.lowercase() },
+            )
         }
-        val blockHash = daemon.getBlockHeaderByHeight(inclusionHeight).hash
-        val confirmations = currentMoneroHeight - inclusionHeight
-        val pending = entry.copy(
-            status = RosenWatchStatus.CONFIRMING,
-            txid = txid,
-            proof = proof,
-            inclusionHeight = inclusionHeight,
-            inclusionBlockHash = blockHash,
-        )
-        if (confirmations < entry.minConfirmations) {
-            store.update(pending)
-            return CollectOutcome.Pending(confirmations, entry.minConfirmations)
-        }
+        val confirmations = payments.minOf { currentMoneroHeight - it.inclusionHeight }
+        if (confirmations < entry.minConfirmations) return SetEvaluation.Pending(confirmations, entry.minConfirmations)
+        if (received < entry.amountPiconero) return SetEvaluation.Short(received, entry.amountPiconero)
+
         val address = MoneroAddress.decodeAddress(entry.address)
-        val eventBytes = Event.eventBytes(
-            address = address,
-            version = 1,
-            eventType = 1,
-            invoiceId = hexToBytes(dealId),
-            txid = hexToBytes(txid),
-            amountPiconero = entry.amountPiconero,
-            blockHeight = inclusionHeight.toULong(),
-        )
-        val eventDigest = Event.eventId(eventBytes)
-        store.update(pending.copy(status = RosenWatchStatus.SIGNED, eventDigest = eventDigest.toHex()))
-        return CollectOutcome.Accepted(eventDigest.toHex(), inclusionHeight, blockHash)
+        val deal = hexToBytes(entry.dealId)
+        val eventDigest = if (payments.size == 1) {
+            Event.eventId(
+                Event.eventBytes(
+                    address = address,
+                    version = 1,
+                    eventType = 1,
+                    invoiceId = deal,
+                    txid = hexToBytes(payments[0].txid),
+                    amountPiconero = entry.amountPiconero,
+                    blockHeight = payments[0].inclusionHeight.toULong(),
+                ),
+            )
+        } else {
+            Event.eventSetId(
+                Event.eventSetBytes(
+                    address = address,
+                    invoiceId = deal,
+                    amountPiconero = entry.amountPiconero,
+                    payments = payments.map { Event.SetPayment(hexToBytes(it.txid), it.inclusionHeight.toULong()) },
+                ),
+            )
+        }
+        return SetEvaluation.Ready(payments, eventDigest)
     }
 
     suspend fun isCurrent(stamp: PaymentStamp): Boolean {
         val entry = store.find(stamp.dealId, stamp.reportKind) ?: return false
         if (entry.status != RosenWatchStatus.SIGNED || entry.reportKind != stamp.reportKind || entry.eventDigest != stamp.eventDigest) return false
-        val inclusionHeight = entry.inclusionHeight ?: return false
-        val inclusionHash = entry.inclusionBlockHash ?: return false
-        val canonicalHash = runCatching { daemon.getBlockHeaderByHeight(inclusionHeight).hash }.getOrNull() ?: return false
-        if (canonicalHash != inclusionHash) return false
-        return daemon.getInfo().height - inclusionHeight >= entry.minConfirmations
+        val payments = entry.boundPayments()
+        if (payments.isEmpty()) return false
+        val height = daemon.getInfo().height
+        // Every payment of the set must still sit in the block it was signed for.
+        return payments.all { payment ->
+            val canonicalHash = runCatching { daemon.getBlockHeaderByHeight(payment.inclusionHeight).hash }.getOrNull()
+            canonicalHash == payment.inclusionBlockHash && height - payment.inclusionHeight >= entry.minConfirmations
+        }
     }
 
     suspend fun checkReorgs() {
         val height = daemon.getInfo().height
         store.byStatus(RosenWatchStatus.CONFIRMING, RosenWatchStatus.SIGNED).forEach { entry ->
-            val inclusion = entry.inclusionHeight ?: return@forEach
-            val reorged = height < inclusion || runCatching { daemon.getBlockHeaderByHeight(inclusion).hash }.getOrNull() != entry.inclusionBlockHash
-            if (reorged) {
-                store.update(entry.copy(status = RosenWatchStatus.REORGED))
+            val payments = entry.boundPayments()
+            if (payments.isEmpty()) return@forEach
+            // A reorg of any payment ends the whole watch. A header the daemon cannot serve right now is
+            // not a reorg: the watch is left as it is and looked at again on the next round.
+            val reorged = payments.any { payment ->
+                if (height < payment.inclusionHeight) return@any true
+                val canonicalHash = runCatching { daemon.getBlockHeaderByHeight(payment.inclusionHeight).hash }.getOrNull() ?: return@forEach
+                canonicalHash != payment.inclusionBlockHash
+            }
+            if (reorged && store.transition(entry, RosenWatchStatus.REORGED)) {
                 log.warn("Rosen payment reorged dealId=${entry.dealId}")
             }
         }

@@ -6,7 +6,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -121,27 +123,49 @@ class OperatorNostrWorker(
         val vault = indexer.vaults[terms.vaultId.toHex()] ?: return "untracked_vault"
         if (!envelope.verifySignature(vault.box.group(4))) return "invalid_request_signature"
         val reportKind = envelope.body.required("reportKind").toInt()
-        val txid = envelope.body.required("txid")
-        val eventIndex = envelope.body["eventIndex"]?.jsonPrimitive?.longOrNull ?: 0
         val reportHeight = envelope.body.required("reportHeight").toLong()
-        val chunkCount = envelope.body["proofChunkCount"]?.jsonPrimitive?.intOrNull ?: 1
-        val chunkIndex = envelope.body["proofChunkIndex"]?.jsonPrimitive?.intOrNull ?: 0
-        val chunkDigest = envelope.body["proofDigest"]?.jsonPrimitive?.contentOrNull
-        val proof = if (chunkCount == 1) {
-            if (chunkIndex != 0 || chunkDigest != null) return "rejected:proof_chunks"
-            envelope.body.required("proof")
+        // One payment: "txid" and "proof" (the proof may arrive in chunks), as before.
+        // Several: "payments", a list of 2 to 4 {txid, proof}, in one message. Never both.
+        val set = envelope.body["payments"]
+        val paymentSet = if (set == null) {
+            emptyList()
         } else {
-            val key = "${terms.dealId.toHex()}:$reportKind:$txid:$eventIndex:$reportHeight"
-            val assembly = try {
-                proofChunks.add(
-                    key,
-                    PaymentProofChunk(envelope.body.required("proof"), chunkIndex, chunkCount, chunkDigest),
-                    envelope.expiresAt.toLong(), envelope.sentAt.toLong(),
-                )
-            } catch (_: IllegalArgumentException) {
-                return "rejected:proof_chunks"
+            if (SINGLE_PAYMENT_FIELDS.any { it in envelope.body }) return "rejected:bad_payments"
+            val items = (set as? JsonArray)?.map { item ->
+                val fields = item as? JsonObject ?: return "rejected:bad_payments"
+                if (fields.keys != setOf("txid", "proof")) return "rejected:bad_payments"
+                val itemTxid = (fields["txid"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return "rejected:bad_payments"
+                val itemProof = (fields["proof"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return "rejected:bad_payments"
+                EvidenceProof(EventLocator(itemTxid), itemProof)
+            } ?: return "rejected:bad_payments"
+            if (items.size !in 2..MAX_SET_PAYMENTS) return "rejected:bad_payments"
+            items
+        }
+        val first = if (paymentSet.isNotEmpty()) {
+            paymentSet.first()
+        } else {
+            val txid = envelope.body.required("txid")
+            val eventIndex = envelope.body["eventIndex"]?.jsonPrimitive?.longOrNull ?: 0
+            val chunkCount = envelope.body["proofChunkCount"]?.jsonPrimitive?.intOrNull ?: 1
+            val chunkIndex = envelope.body["proofChunkIndex"]?.jsonPrimitive?.intOrNull ?: 0
+            val chunkDigest = envelope.body["proofDigest"]?.jsonPrimitive?.contentOrNull
+            val proof = if (chunkCount == 1) {
+                if (chunkIndex != 0 || chunkDigest != null) return "rejected:proof_chunks"
+                envelope.body.required("proof")
+            } else {
+                val key = "${terms.dealId.toHex()}:$reportKind:$txid:$eventIndex:$reportHeight"
+                val assembly = try {
+                    proofChunks.add(
+                        key,
+                        PaymentProofChunk(envelope.body.required("proof"), chunkIndex, chunkCount, chunkDigest),
+                        envelope.expiresAt.toLong(), envelope.sentAt.toLong(),
+                    )
+                } catch (_: IllegalArgumentException) {
+                    return "rejected:proof_chunks"
+                }
+                assembly.proof ?: return "pending:proof_chunks:${assembly.received}/${assembly.required}"
             }
-            assembly.proof ?: return "pending:proof_chunks:${assembly.received}/${assembly.required}"
+            EvidenceProof(EventLocator(txid, eventIndex), proof)
         }
         when (val registration = pipeline.register(
             WatchRequest(encoded, envelope.body.required("address"), reportKind, envelope.body.required("expiresAt").toLong(), null, envelope.sentAt.toLong()),
@@ -154,8 +178,8 @@ class OperatorNostrWorker(
             val outcome = pipeline.attest(
                 EvidenceRequest(
                     terms.dealId.toHex(), encoded, reportKind,
-                    EventLocator(txid, eventIndex), proof, reportHeight,
-                    envelope.body.required("currentHeight").toLong(), envelope.sentAt.toLong(),
+                    first.locator, first.proof, reportHeight,
+                    envelope.body.required("currentHeight").toLong(), envelope.sentAt.toLong(), paymentSet,
                 ),
             )
         ) {
@@ -171,6 +195,10 @@ class OperatorNostrWorker(
     private fun JsonObject.required(name: String) = this[name]?.jsonPrimitive?.contentOrNull ?: error("$name is required")
 
     private companion object {
+        // Fields of the one-payment form; none may accompany "payments".
+        // The most payments one request may carry; checked before a watch is registered for it.
+        const val MAX_SET_PAYMENTS = 4
+        val SINGLE_PAYMENT_FIELDS = listOf("txid", "proof", "eventIndex", "proofChunkCount", "proofChunkIndex", "proofDigest")
         val json = Json
     }
 }

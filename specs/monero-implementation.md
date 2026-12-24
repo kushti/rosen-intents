@@ -97,6 +97,24 @@ blake2b256("ergo-intent/monero-address/v1" || addressBytes69 || invoiceId)
 
 The event digest is `blake2b256(eventBytes)`. Confirmation count is deliberately excluded: inclusion height and canonical block hash establish chain position, while current daemon height determines whether the payment meets the confirmation policy.
 
+### 3.3 Payment set encoding and digest
+
+A deal paid by 2 to 4 transactions uses a separate encoding. A single payment keeps the 142-byte event of section 3.2.
+
+| Field | Bytes | Content |
+|---|---:|---|
+| domain | 31 | ASCII `ergo-intent/monero-event-set/v1` |
+| count | 1 | Number of payments, 2 to 4 |
+| network | 1 | As in section 3.2 |
+| addressHash | 32 | As in section 3.2 |
+| dealId | 32 | Deal id |
+| amount | 8 | Committed deal amount, u64 big-endian; not the sum paid |
+| per payment | 40 each | txid (32) then inclusion height u64 big-endian (8), sorted by txid as unsigned bytes |
+
+`eventDigest = blake2b256(bytes)`. The length is `105 + 40n`, so it never equals 142, and the domain differs from the single event's. Contracts treat `eventDigest` as an opaque 32-byte value, so no contract changes with this encoding.
+
+Test vector: network 2, addressHash 32 x `11`, dealId 32 x `22`, amount 500000000000, payments (`33` x 32, height 3000001) and (`aa` x 32, height 3000005): 185 bytes, digest `49835a8c09803bc8971bfb2f3a7f15cc3522e62532f1704ac913d39d00da9609`.
+
 ## 4. Current Rosen verification pipeline
 
 ### 4.1 Registration
@@ -114,19 +132,28 @@ An accepted watch contains the deal id, encoded terms, full address opening, rep
 
 ### 4.2 Attestation order
 
-`RosenMoneroPipeline.attest` performs these checks:
+A deal is paid by 1 to 4 Monero transactions. The requester sends the complete set in one request: `txid` and `proof` for one payment, or `payments`, a list of 2 to 4 `{txid, proof}`, never both. Every proof uses the deal-bound message of section 3.1. Operators do not add payments up across requests, because operators holding different subsets would sign different digests.
+
+`RosenMoneroPipeline.attest` performs these checks in this order, so a request that fails several of them gets the first reason, and stores nothing until step 11. Requests for one deal are handled one at a time within a process.
 
 1. Require an existing, unexpired watch. `REORGED` returns `reorged`; `REJECTED` returns its recorded reason.
-2. Require a 64-character hexadecimal txid, otherwise `bad_txid`.
-3. Reject a txid attached to another deal as `replay`.
-4. Recompute the deal-bound message and call wallet `check_tx_proof`.
-5. Require `good=true` and `inPool=false`, otherwise `bad_proof`.
-6. Require the proof's received amount to be at least the watch amount, otherwise `wrong_amount`. Exact payment and overpayment are accepted; underpayment is rejected.
-7. Fetch the transaction from the daemon. Missing transaction gives `tx_not_found`; a different returned hash gives `height_mismatch`.
-8. Read inclusion height and canonical block header from the daemon. A mempool transaction remains `Pending(0, required)`.
-9. Compute `confirmations = daemonHeight - inclusionHeight`. Below the watch requirement, store `CONFIRMING` and return `Pending(confirmations, required)`.
-10. Build the 142-byte event and its digest using the committed watch amount, so an overpayment does not change the canonical deal amount or digest.
-11. Ask the operator signer for a RIP1 payment stamp. On acceptance, store `SIGNED`, the digest, inclusion height/hash, locator, and proof.
+2. Require 1 to 4 payments (`bad_payment_count`), each with a 64-character hexadecimal txid (`bad_txid`). Txids are lowercased and sorted as unsigned bytes; a repeated txid is `duplicate_txid`.
+3. On a watch that is already bound, require exactly the bound txids, otherwise `already_signed`. This comes before every check below, so a part of the bound set or a set with an extra payment is `already_signed`, not `Short` or `Pending`.
+4. Reject a set with a txid attached to another deal as `replay`.
+5. Recompute the deal-bound message and call wallet `check_tx_proof` for every payment. Require `good=true` and `inPool=false`, otherwise `bad_proof`; a proof that receives nothing is `no_payment`. Amounts are added with an overflow check (`amount_overflow`).
+6. Fetch every transaction from the daemon, matched by hash. Two records for one transaction give `tx_details_unavailable`; a missing one gives `tx_not_found`. A transaction that is in the mempool or has no block height gives `Pending(0, required)`.
+7. Require `unlock_time == 0` on every transaction (`locked_output`), at least one readable output key per transaction (`tx_details_unavailable`) and distinct one-time output keys across the set (`duplicate_output_key`). A tx proof shows that outputs exist, not that they can be spent: a locked output cannot be spent yet, and of two outputs with the same key only one ever can.
+8. For every payment read the block at its inclusion height with `get_block` and require the block to list the transaction. The block hash is taken from that same answer, so the recorded hash always belongs to a block that holds the payment. If the block does not list it (the chain changed after step 6), return `Pending(0, required)`. `confirmations` is the lowest `daemonHeight - inclusionHeight` of the set; below the watch requirement, return `Pending(confirmations, required)`.
+9. Require the sum to be at least the watch amount, otherwise `Short(received, required)`. Exact payment and overpayment are accepted. `Short` is not final: the watch stays open and a complete set can follow. It is reported as `wrong_amount` at the connector boundary.
+10. Build the digest using the committed watch amount, so an overpayment does not change it: the 142-byte event for one payment, the set encoding of section 3.3 for two or more. On a watch that is already bound, every payment must still be at its recorded height and in its recorded block. If one is not, a reorg moved it: the watch becomes `REORGED` and the request is refused. The block hash is compared as well as the height because the digest covers heights only.
+11. Bind the watch to the set in one atomic store step: payments, digest, inclusion records and output keys, with every txid and output key claimed for the deal. A txid or output key held by another deal refuses the binding (`replay`, `output_key_reused`). From here on the watch can only sign this digest.
+12. Ask the operator signer for a RIP1 payment stamp; the signer reserves all txids of the set or none. On acceptance store `SIGNED` and only then return the stamp; if that write is refused, the stamp is withheld (`binding_lost`). If the signer answers with a refusal, a binding that is still `CONFIRMING` is released. If the signer fails without an answer, the binding stays; the same set is retried.
+
+A bound watch accepts its own set again and signs it for a new report height. Nothing else is accepted for it.
+
+The store decides the binding, not the request. `bind` judges the watch as it is stored at that moment: a watch without a digest takes the binding; a watch with the same digest keeps its stored payments and can only move from `CONFIRMING` to `SIGNED`; a `SIGNED` watch is never written again; any other digest is refused. `unbind` releases only a binding that is still `CONFIRMING` under the same digest. `REORGED` and `EXPIRED` are set through `transition`, which changes the status alone and applies only while the stored watch still holds the digest the decision was made on and is not already `REJECTED`, `REORGED` or `EXPIRED`. So `bind` never rewrites or downgrades a stored binding. These rules hold per store call. Requests for one deal are serialized only inside one pipeline instance; several signing pipelines on one database are not a supported setup.
+
+`RosenMoneroPipeline.collect` runs the same checks and binding without a signer, and stores the binding as `SIGNED` directly. `SIGNED` therefore also marks evidence that was collected, not only evidence this process signed.
 
 The signed payload is:
 
@@ -143,21 +170,31 @@ The signed payload is:
 | `unknown_deal` | No watch for the deal id |
 | `expired` | Watch expiry reached |
 | `reorged` | A prior reorg marked the watch |
+| `bad_payment_count` | No payment, or more than 4 |
 | `bad_txid` | Malformed txid |
-| `replay` | Txid already belongs to another deal |
+| `duplicate_txid` | The same txid twice in one set |
+| `replay` | A txid already belongs to another deal |
 | `bad_proof` | Wallet returns `good=false` or `inPool=true` |
-| `wrong_amount` | Proof-received amount is below the deal amount |
-| `tx_not_found` | Daemon does not know the transaction |
-| `height_mismatch` | Daemon returns a different transaction hash |
-| `Pending` | Mempool transaction or insufficient confirmations |
+| `no_payment` | A good proof that receives nothing |
+| `amount_overflow` | The received amounts of the set do not fit in 64 bits |
+| `tx_not_found` | Daemon does not know a transaction |
+| `tx_details_unavailable` | The daemon's answer has a transaction twice or no readable output keys |
+| `locked_output` | A transaction has a non-zero `unlock_time` |
+| `duplicate_output_key` | Two outputs of the set share a one-time key |
+| `output_key_reused` | An output key was already counted for another deal |
+| `already_signed` | The watch is bound to a different set, including a part of its own set |
+| `multi_payment_unsupported` | The store or connector holds one payment per deal |
+| `binding_lost` | The signer accepted but the store refused the `SIGNED` write; the stamp is withheld |
+| `Short` (`wrong_amount` at the connector boundary) | The set adds up to less than the deal amount; not final |
+| `Pending` | Mempool transaction, a transaction its block does not list, or insufficient confirmations on any payment |
 
-Rejection does not request an operator signature. Real RPC parse/validation failures are preserved as errors rather than being presented as successful verification.
+Pre-signing validation refusals do not call the signer. A `binding_lost` result withholds a stamp already produced. Real RPC parse/validation failures are preserved as errors rather than being presented as successful verification.
 
 ### 4.4 Replay, freshness, and reorg handling
 
-Watch state is `WATCHING`, `CONFIRMING`, `SIGNED`, `REJECTED`, `REORGED`, or `EXPIRED`. In-memory and PostgreSQL stores preserve registration identity and the txid-to-deal association. `MoneroWatchStoreAdapter` maps the same state into the generic evidence store.
+Watch state is `WATCHING`, `CONFIRMING`, `SIGNED`, `REJECTED`, `REORGED`, or `EXPIRED`. `CONFIRMING` now means bound to a set but not yet signed; a short or pending request, and a request refused before the binding step, holds no txid and writes nothing but an `EXPIRED` or `REORGED` mark where one applies. A watch left `CONFIRMING` by a stop between binding and signing answers for that set only; it is signed on the next request for the set, or released if the signer refuses that request. The pipeline no longer writes `REJECTED`. In-memory and PostgreSQL stores preserve registration identity and the association of every txid and output key of a bound set with its deal. `MoneroWatchStoreAdapter` maps the same state into the generic evidence store, which keeps the set in the `payments` column of `evidence_watches` and the claims in `evidence_claims`. The legacy `rosen_watches` store holds one payment per deal and no output keys. Rows written before this change have no output keys, so their outputs are not compared with later deals.
 
-`isCurrent` requires `SIGNED` state, the same report kind and digest, the canonical block hash at the original inclusion height, and sufficient confirmations. `checkReorgs` scans `CONFIRMING` and `SIGNED` watches and marks an entry `REORGED` if its block is above the current head or its hash no longer matches. Affected stamps stop being current, and dependent settlement must wait for fresh evidence.
+`isCurrent` requires `SIGNED` state, the same report kind and digest, and for every payment of the set the canonical block hash at its inclusion height and sufficient confirmations. `checkReorgs` scans `CONFIRMING` and `SIGNED` watches and marks an entry `REORGED` if the block of any payment is above the current head or its hash no longer matches. A header the daemon cannot serve at that moment is not treated as a reorg; the watch is checked again on the next round. `REORGED` is final for the watch: no replacement set is signed, and a later request or a late `unbind` does not reopen it. Affected stamps stop being current.
 
 ## 5. RPC and real-deal flow
 
@@ -165,9 +202,10 @@ Watch state is `WATCHING`, `CONFIRMING`, `SIGNED`, `REJECTED`, `REORGED`, or `EX
 
 Daemon RPC provides:
 
-- `get_transactions` for transaction hash, pool state, and inclusion height.
+- `get_transactions` with `decode_as_json` for transaction hash, pool state, inclusion height, `unlock_time`, and one-time output keys.
 - `get_info` for current/target height and synchronization status.
-- `get_block_header_by_height` for the canonical inclusion hash.
+- `get_block` by height for the inclusion block of a payment: its hash and its transaction list from one answer.
+- `get_block_header_by_height` for the canonical hash at a recorded height, in `isCurrent` and `checkReorgs`.
 
 Wallet RPC provides:
 

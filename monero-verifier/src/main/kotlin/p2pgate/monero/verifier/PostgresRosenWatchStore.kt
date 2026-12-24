@@ -67,6 +67,49 @@ class PostgresRosenWatchStore(jdbcUrl: String, properties: Properties = Properti
         }
     }
 
+    /**
+     * This legacy table holds one payment per watch and no output keys, so a
+     * set of two or more is refused here. Operators run on the evidence store.
+     */
+    @Synchronized
+    override fun bind(entry: RosenWatchEntry): RosenBindResult {
+        val payments = entry.boundPayments()
+        if (payments.size != 1) return RosenBindResult.Unsupported
+        val stored = find(entry.dealId) ?: return RosenBindResult.AlreadyBound
+        val digest = entry.eventDigest ?: return RosenBindResult.AlreadyBound
+        if (stored.status == RosenWatchStatus.REORGED || stored.status == RosenWatchStatus.EXPIRED || stored.status == RosenWatchStatus.REJECTED) {
+            return RosenBindResult.AlreadyBound
+        }
+        if (stored.eventDigest != null) {
+            if (stored.eventDigest != digest) return RosenBindResult.AlreadyBound
+            if (entry.status == RosenWatchStatus.SIGNED && stored.status == RosenWatchStatus.CONFIRMING) {
+                update(stored.copy(status = RosenWatchStatus.SIGNED))
+            }
+            return RosenBindResult.Bound
+        }
+        val owner = dealForTxid(payments.single().txid)
+        if (owner != null && owner != entry.dealId) return RosenBindResult.TxidTaken
+        update(entry.copy(payments = emptyList()))
+        return RosenBindResult.Bound
+    }
+
+    @Synchronized
+    override fun unbind(entry: RosenWatchEntry) {
+        val stored = find(entry.dealId) ?: return
+        if (stored.eventDigest == null || stored.eventDigest != entry.eventDigest || stored.status != RosenWatchStatus.CONFIRMING) return
+        update(stored.unboundCopy())
+    }
+
+    @Synchronized
+    override fun transition(entry: RosenWatchEntry, status: RosenWatchStatus): Boolean {
+        require(status == RosenWatchStatus.REORGED || status == RosenWatchStatus.EXPIRED) { "not a final status" }
+        val stored = find(entry.dealId) ?: return false
+        if (stored.reportKind != entry.reportKind || stored.eventDigest != entry.eventDigest) return false
+        if (stored.status == RosenWatchStatus.REORGED || stored.status == RosenWatchStatus.EXPIRED || stored.status == RosenWatchStatus.REJECTED) return false
+        update(stored.copy(status = status))
+        return true
+    }
+
     override fun dealForTxid(txid: String): String? = synchronized(this) {
         connection.prepareStatement("SELECT deal_id FROM rosen_watches WHERE txid=?").use {
             it.setString(1, txid)

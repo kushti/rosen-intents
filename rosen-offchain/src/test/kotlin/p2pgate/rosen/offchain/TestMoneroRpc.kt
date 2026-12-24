@@ -1,5 +1,6 @@
 package p2pgate.rosen.offchain
 
+import p2pgate.monero.verifier.DaemonBlock
 import p2pgate.monero.verifier.DaemonBlockHeader
 import p2pgate.monero.verifier.DaemonInfo
 import p2pgate.monero.verifier.DaemonTx
@@ -14,6 +15,11 @@ class FakeDaemonRpc(var height: Long = 2000) : MoneroDaemonRpc {
     override suspend fun getTransactions(txids: List<String>): List<DaemonTx> = txids.mapNotNull { txs[it] }
     override suspend fun getInfo(): DaemonInfo = DaemonInfo(height, height)
     override suspend fun getBlockHeaderByHeight(height: Long): DaemonBlockHeader = headers[height] ?: error("missing block header")
+    override suspend fun getBlockByHeight(height: Long): DaemonBlock = DaemonBlock(
+        height,
+        getBlockHeaderByHeight(height).hash,
+        txs.values.filter { it.blockHeight == height && !it.inPool }.map { it.txHash.lowercase() },
+    )
 }
 
 class FakeWalletRpc : MoneroWalletRpc {
