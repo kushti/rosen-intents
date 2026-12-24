@@ -3,18 +3,20 @@
 Status: implementation draft for the contracts in `contracts/src/main/ergoscript`.
 The contract bytes and prover/interpreter vectors are authoritative.
 The production per-pool/per-operator runtime is `rosen-operator`; its configuration, recovery, monitoring, and MCP control plane are documented in `rosen-operator.md`.
-The production vault-side bot/agent runtime is `rosen-service`; its HTTPS/MCP APIs, payment-bot flow, persistence, and recovery are documented in `rosen-service.md`.
+The production swap-service bot/agent runtime is `rosen-service`; its HTTPS/MCP APIs, payment-bot flow, persistence, and recovery are documented in `rosen-service.md`.
 Monero addresses, proof verification, event encoding, watch state, and live checks are documented in `monero-implementation.md`.
 
 ## 1. Actors and transports
 
+**Vault** means the on-chain Ergo contract and its current box/state. **Swap service** means the market-maker service operating one or more vaults and coordinating deals. **Control service** means an authenticated operator-facing backend for monitoring and control. **UI** means the frontend used by a person; it may call a control service or a swap service, depending on the flow.
+
 - User/UI, bots, and aggregator/service communicate over authenticated HTTPS or the equivalent scoped MCP service API.
-- Aggregator/service and vault service communicate over authenticated HTTPS.
+- Aggregator/service and swap service communicate over authenticated HTTPS.
 - Every interaction with an attestation, source, or destination pool operator uses Nostr.
 - Pool operators do not expose HTTP, onion, or custom P2P APIs and do not need to communicate with one another.
 - Ergo confirmed state is authoritative. Nostr relays and HTTPS services provide transport only.
 
-The vault service or an independent relayer collects stamps. A user may publish end-to-end encrypted Nostr messages directly to relays without connecting to pool infrastructure.
+The swap service or an independent relayer collects stamps. A user may publish end-to-end encrypted Nostr messages directly to relays without connecting to pool infrastructure.
 
 ## 2. Contract payloads
 
@@ -122,13 +124,13 @@ Public events never contain clear Monero addresses, txids, proofs, view keys, pr
 
 ## 6. Flow
 
-1. Aggregator queries vault services and returns execution options to the user.
-2. User creates a per-deal encryption identity. Vault and operators issue signed one-time keys for sensitive follow-ups.
-3. Vault returns canonical terms and its `RIS1` signature directly to the aggregator.
-4. Vault sends the same encrypted pre-deal request to all eight attestation operators. Each validates tracked state, service signature, next nonce, policy, and its durable nonce reservation.
+1. Aggregator queries swap services and returns execution options to the user.
+2. User creates a per-deal encryption identity. Swap service and operators issue signed one-time keys for sensitive follow-ups.
+3. Swap service returns canonical terms and its `RIS1` signature directly to the aggregator.
+4. Swap service sends the same encrypted pre-deal request to all eight attestation operators. Each validates tracked state, service signature, next nonce, policy, and its durable nonce reservation.
 5. Accepting operators publish public pre-deal stamps. Collector verifies and sorts five signatures and builds Commit.
 6. Payment starts only after Commit confirms. Watch registrations and Monero openings/proofs are sent in per-deal encrypted gift wraps.
-7. A vault/relayer requests one `(eventDigest, reportKind, reportHeight)` payment payload. Operators independently verify and publish payment stamps. Collector sorts five matching stamps and submits the report within the contract report-age limit of 30 Ergo blocks.
+7. A swap service or relayer requests one `(eventDigest, reportKind, reportHeight)` payment payload. Operators independently verify and publish payment stamps. Collector sorts five matching stamps and submits the report within the contract report-age limit of 30 Ergo blocks.
 
 Default protocol block delays are mirrored by `RosenContractTiming`. `manifest.timing` validates positive values and can intentionally select another profile, changing the affected script hashes. `FIVE_BLOCK_CANARY` changes only withdrawal grace for legacy deployments; `FIVE_BLOCK_PROTOCOL_CANARY` sets every delay to five blocks. Transaction construction, pool genesis, indexers, and service planners use the selected timing.
 

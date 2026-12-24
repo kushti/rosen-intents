@@ -6,6 +6,15 @@ Rosen Intents implements cross-chain swaps secured by Ergo collateral vaults and
 
 The ErgoScript sources and real interpreter/prover tests are authoritative for protocol behavior. Keep Kotlin transaction builders and indexers consistent with those contracts.
 
+## Terminology
+
+- **Vault**: the on-chain Ergo contract and its current box/state.
+- **Swap service**: the market-maker service operating one or more vaults and coordinating deals. Use **service** as shorthand only where this meaning is already clear.
+- **Control service**: the authenticated operator-facing backend for monitoring and control. A future general implementation is named `rosen-control-service`.
+- **UI**: the frontend used by a person. A future frontend is named `rosen-ui`; it may call a control service or a swap service, depending on the flow.
+
+The existing `rosen-operator` is an oracle-operator daemon. Its MCP interface is the operator monitoring/control API, not the general Control service.
+
 ## Modules
 
 - `contracts`: ErgoScript sources, compiler bridges, sigma helpers, and contract tests.
@@ -15,7 +24,7 @@ The ErgoScript sources and real interpreter/prover tests are authoritative for p
 - `rosen-evidence`: connector API, shared evidence state, event encoding, read-only evidence collection, and conformance utilities.
 - `rosen-connector-{monero,bitcoin,ergo,tron,ethereum,firo,parano1d}`: chain-specific receipt/evidence adapters and tests.
 - `rosen-operator`: production operator daemon, live deployment drivers, monitoring, and MCP.
-- `rosen-service`: production vault-side swap orchestrator for bots and agents, with authenticated HTTPS/MCP APIs, durable deal/nonce/outbox state, Nostr quorum collection, evidence rechecks, and direct/dispute settlement.
+- `rosen-service`: production swap service for bots and agents, with authenticated HTTPS/MCP APIs, durable deal/nonce/outbox state, Nostr quorum collection, evidence rechecks, and direct/dispute settlement.
 - `rosen-trace`: trace collection, persistence, export, and visualization.
 
 ## Build and verification
@@ -86,7 +95,7 @@ Focused tests are useful during development, but a final change requires the ful
 - The backup recipient ErgoTree must accompany its committed hash and be available when constructing user payout.
 - Independently recheck evidence before using quorums and before dependent settlement. Read-only collection must not invoke operator signing. Terminal deals must not re-enter Commit.
 - Persist exact signed transactions and active input locks. Reconcile before retrying, replay pool/vault AVL state after restart/reorg, and keep direct and dispute transitions on the canonical factories and real interpreter/prover checks.
-- Service configuration, API/MCP schemas, deal certificates, and recovery rules are documented in `specs/rosen-service.md`.
+- Service configuration, API/MCP schemas, deal certificates, and recovery rules for the swap service are documented in `specs/rosen-service.md`.
 
 ## Live deployment and mainnet work
 

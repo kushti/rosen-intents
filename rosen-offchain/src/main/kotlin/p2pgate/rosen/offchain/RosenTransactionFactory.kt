@@ -12,7 +12,7 @@ object RosenTransactionFactory {
         transactionId: String,
         height: Int,
         traceSink: TraceSink = NoOpTraceSink,
-        traceActor: String = "vault-service",
+        traceActor: String = "swap-service",
     ): ChainTransaction {
         val vault = indexer.vaults[vaultId]?.box ?: error("untracked vault")
         require(vault.long(7) == 0L) { "withdrawal is already announced" }
@@ -36,7 +36,7 @@ object RosenTransactionFactory {
         height: Int,
         additionalInputs: List<RosenBox> = emptyList(),
         traceSink: TraceSink = NoOpTraceSink,
-        traceActor: String = "vault-service",
+        traceActor: String = "swap-service",
     ): ChainTransaction {
         val vault = indexer.vaults[vaultId]?.box ?: error("untracked vault")
         val announcedHeight = vault.long(7)
@@ -61,7 +61,7 @@ object RosenTransactionFactory {
         transactionId: String,
         height: Int,
         traceSink: TraceSink = NoOpTraceSink,
-        traceActor: String = "vault-service",
+        traceActor: String = "swap-service",
     ): ChainTransaction {
         val vault = indexer.vaults[terms.vaultId.toHex()]?.box ?: error("untracked vault")
         val announcedHeight = vault.long(7)
@@ -113,7 +113,7 @@ object RosenTransactionFactory {
         transactionId: String,
         height: Int,
         traceSink: TraceSink = NoOpTraceSink,
-        traceActor: String = "vault-service",
+        traceActor: String = "swap-service",
     ): ChainTransaction {
         val action = indexer.action(indexer.manifest.sourceReportActionNft, "report")
         val numbers = deal.longs(7).toMutableList().also { it[3] = 1; it[4] = reportHeight + indexer.manifest.timing.serviceTimeout }

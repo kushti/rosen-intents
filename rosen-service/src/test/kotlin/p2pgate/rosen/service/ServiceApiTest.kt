@@ -101,6 +101,8 @@ class ServiceApiTest {
         val metrics = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
         val server = ServiceMcpServer(service, handler, readToken, writeToken, metrics, clockSeconds = { 100 })
         application { serviceMcpApi(server) }
+        val initialized = mcp("""{"jsonrpc":"2.0","id":0,"method":"initialize"}""")
+        assertEquals("rosen-swap-service", initialized["result"]?.jsonObject?.get("serverInfo")?.jsonObject?.get("name")?.jsonPrimitive?.content)
         val tools = mcp("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}""")
         val names = tools["result"]?.jsonObject?.get("tools")?.jsonArray?.map { it.jsonObject.getValue("name").jsonPrimitive.content }.orEmpty()
         assertTrue("request_quote" in names)

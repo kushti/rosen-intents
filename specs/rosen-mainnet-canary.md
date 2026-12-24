@@ -111,7 +111,7 @@ After Pool A is FORMED:
 
 Use `dealCount=1` and `evidenceMode=synthetic`. No one opens a dispute and no XMR payment is made.
 
-1. Obtain the vault service signature and five encrypted pre-deal stamps.
+1. Obtain the swap-service signature and five encrypted pre-deal stamps.
 2. Broadcast Commit and verify the vault AVL/nonce/outstanding state and new deal from the node.
 3. Script the Monero daemon transaction, inclusion header, confirmation count, and successful wallet proof result. Run the real `RosenMoneroPipeline` so Pool A produces genuine signatures over the synthetic event digest.
 4. Collect five Pool A stamps and broadcast SourceReport.

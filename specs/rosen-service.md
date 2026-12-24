@@ -1,6 +1,6 @@
 # Rosen swap service for bots and agents
 
-`rosen-service` is the deployable vault-side swap orchestrator for one deployment and a configured set of vaults. It exposes equivalent authenticated HTTPS and MCP interfaces. Every eligible configured vault can offer a quote, and the user selects one vault by accepting its unique `quoteId`. User and market-maker bots keep foreign-chain wallet keys and broadcast payments themselves; the service signs canonical terms, coordinates Nostr quorums, independently validates evidence, and submits Ergo protocol transactions.
+`rosen-service` is the deployable swap service for one deployment and a configured set of vaults. It exposes equivalent authenticated HTTPS and MCP interfaces. Every eligible configured vault can offer a quote, and the user selects one vault by accepting its unique `quoteId`. User and market-maker bots keep foreign-chain wallet keys and broadcast payments themselves; the swap service signs canonical terms, coordinates Nostr quorums, independently validates evidence, and submits Ergo protocol transactions.
 
 The service implements direct settlement, user non-payment refunds, service non-payment payout, and paid/unpaid source and destination disputes. Contract bytes, canonical terms, and real interpreter/prover behavior remain authoritative.
 

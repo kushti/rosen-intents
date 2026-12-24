@@ -121,7 +121,7 @@ class ServiceMcpServer(
         return JsonObject(mapOf(
             "protocolVersion" to JsonPrimitive(version),
             "capabilities" to JsonObject(mapOf("tools" to JsonObject(mapOf("listChanged" to JsonPrimitive(false))))),
-            "serverInfo" to JsonObject(mapOf("name" to JsonPrimitive("rosen-service"), "version" to JsonPrimitive("0.1.0"))),
+            "serverInfo" to JsonObject(mapOf("name" to JsonPrimitive("rosen-swap-service"), "version" to JsonPrimitive("0.1.0"))),
             "instructions" to JsonPrimitive("Rosen swap service for payment bots. Foreign-chain payments are broadcast by callers; payment starts only after confirmed Commit."),
         ))
     }
