@@ -30,23 +30,30 @@ class OperatorConfigTest {
     @Test
     fun `connector settings validate endpoints and expose chain policies`() {
         assertFailsWith<IllegalArgumentException> { EvidenceSettings(connectors = setOf("bitcoin")) }
+        assertFailsWith<IllegalArgumentException> { EvidenceSettings(connectors = setOf("firo")) }
+        assertFailsWith<IllegalArgumentException> { EvidenceSettings(connectors = setOf("parano1d")) }
         val settings = EvidenceSettings(
-            connectors = setOf("monero", "bitcoin", "ergo", "tron", "ethereum"),
+            connectors = setOf("monero", "bitcoin", "ergo", "tron", "ethereum", "firo", "parano1d"),
             moneroDaemonUrl = "http://monero:18081",
             moneroWalletRpcUrl = "http://monero:18083",
             bitcoinRpcUrl = "http://bitcoin:8332",
             tronRpcUrl = "http://tron:8090",
             ethereumRpcUrl = "http://ethereum:8545",
+            firoRpcUrl = "http://firo:8888",
+            parano1dRpcUrl = "http://parano1d:9601",
         )
         assertEquals(3, settings.wireChainId("bitcoin"))
         assertEquals("mainnet", settings.network("tron"))
         assertEquals(10, settings.confirmations("ethereum"))
+        assertEquals(7, settings.wireChainId("firo"))
+        assertEquals(8, settings.wireChainId("parano1d"))
+        assertEquals(18, settings.confirmations("parano1d"))
     }
 
     @Test
     fun `environment configures all connectors and attestation only needs no evidence endpoints`() {
         val attestation = OperatorConfig.fromEnv(requiredEnv() + mapOf("ROSEN_ROLES" to "attestation"))
-        assertEquals(setOf("monero", "bitcoin", "ergo", "tron", "ethereum"), attestation.evidence.connectors)
+        assertEquals(setOf("monero", "bitcoin", "ergo", "tron", "ethereum", "firo", "parano1d"), attestation.evidence.connectors)
         assertEquals(4, attestation.evidence.wireChainId("ergo"))
         assertEquals(null, attestation.evidence.ergoAssetId)
         val payment = OperatorConfig.fromEnv(requiredEnv() + mapOf(
@@ -56,6 +63,11 @@ class OperatorConfigTest {
             "BITCOIN_RPC_URL" to "http://bitcoin:8332",
             "TRON_RPC_URL" to "http://tron:8090",
             "ETHEREUM_RPC_URL" to "http://ethereum:8545",
+            "FIRO_RPC_URL" to "http://firo:8888",
+            "FIRO_RPC_USERNAME" to "firo",
+            "FIRO_RPC_PASSWORD" to "secret",
+            "PARANO1D_RPC_URL" to "http://parano1d:9601",
+            "PARANO1D_RPC_TOKEN" to "token",
             "TRON_TOKEN_CONTRACTS" to "${"09".repeat(32)}:TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t",
             "ETHEREUM_TOKEN_CONTRACTS" to "${"09".repeat(32)}:${"22".repeat(20)}",
             "ERGO_ASSET_ID" to "09".repeat(32),
@@ -65,6 +77,9 @@ class OperatorConfigTest {
         assertEquals(1, payment.evidence.ethereumTokenContracts.size)
         assertEquals("09".repeat(32), payment.evidence.ergoAssetId)
         assertFailsWith<IllegalArgumentException> { EvidenceSettings(ergoAssetId = "bad") }
+        assertFailsWith<IllegalArgumentException> {
+            EvidenceSettings(connectors = setOf("firo"), firoRpcUrl = "http://firo", firoRpcUsername = "user")
+        }
     }
 
     private fun requiredEnv() = mapOf(
@@ -82,7 +97,7 @@ class OperatorConfigTest {
         "NOSTR_KEYSTORE_PASS" to "secret",
         "NOSTR_RELAYS" to "ws://localhost:7000",
         "MCP_READ_TOKEN" to "r".repeat(32),
-        "EVIDENCE_CONNECTORS" to "monero,bitcoin,ergo,tron,ethereum",
+        "EVIDENCE_CONNECTORS" to "monero,bitcoin,ergo,tron,ethereum,firo,parano1d",
     )
 
     private fun config(

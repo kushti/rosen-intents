@@ -29,6 +29,7 @@ class OperatorNostrWorker(
 ) {
     private val paymentStamps = mutableMapOf<String, PaymentStamp>()
     private val preDealStamps = mutableMapOf<String, PreDealStamp>()
+    private val proofChunks = PaymentProofChunkAssembler()
     private val jobs = mutableListOf<Job>()
 
     fun start(scope: CoroutineScope) {
@@ -120,6 +121,28 @@ class OperatorNostrWorker(
         val vault = indexer.vaults[terms.vaultId.toHex()] ?: return "untracked_vault"
         if (!envelope.verifySignature(vault.box.group(4))) return "invalid_request_signature"
         val reportKind = envelope.body.required("reportKind").toInt()
+        val txid = envelope.body.required("txid")
+        val eventIndex = envelope.body["eventIndex"]?.jsonPrimitive?.longOrNull ?: 0
+        val reportHeight = envelope.body.required("reportHeight").toLong()
+        val chunkCount = envelope.body["proofChunkCount"]?.jsonPrimitive?.intOrNull ?: 1
+        val chunkIndex = envelope.body["proofChunkIndex"]?.jsonPrimitive?.intOrNull ?: 0
+        val chunkDigest = envelope.body["proofDigest"]?.jsonPrimitive?.contentOrNull
+        val proof = if (chunkCount == 1) {
+            if (chunkIndex != 0 || chunkDigest != null) return "rejected:proof_chunks"
+            envelope.body.required("proof")
+        } else {
+            val key = "${terms.dealId.toHex()}:$reportKind:$txid:$eventIndex:$reportHeight"
+            val assembly = try {
+                proofChunks.add(
+                    key,
+                    PaymentProofChunk(envelope.body.required("proof"), chunkIndex, chunkCount, chunkDigest),
+                    envelope.expiresAt.toLong(), envelope.sentAt.toLong(),
+                )
+            } catch (_: IllegalArgumentException) {
+                return "rejected:proof_chunks"
+            }
+            assembly.proof ?: return "pending:proof_chunks:${assembly.received}/${assembly.required}"
+        }
         when (val registration = pipeline.register(
             WatchRequest(encoded, envelope.body.required("address"), reportKind, envelope.body.required("expiresAt").toLong(), null, envelope.sentAt.toLong()),
         )) {
@@ -131,8 +154,7 @@ class OperatorNostrWorker(
             val outcome = pipeline.attest(
                 EvidenceRequest(
                     terms.dealId.toHex(), encoded, reportKind,
-                    EventLocator(envelope.body.required("txid"), envelope.body["eventIndex"]?.jsonPrimitive?.longOrNull ?: 0),
-                    envelope.body.required("proof"), envelope.body.required("reportHeight").toLong(),
+                    EventLocator(txid, eventIndex), proof, reportHeight,
                     envelope.body.required("currentHeight").toLong(), envelope.sentAt.toLong(),
                 ),
             )

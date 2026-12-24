@@ -11,7 +11,7 @@ enum class OperatorRole { ATTESTATION, SOURCE, DESTINATION }
 
 data class EvidenceSettings(
     val connectors: Set<String> = setOf("monero"),
-    val wireChainIds: Map<String, Int> = mapOf("monero" to 1, "bitcoin" to 3, "ergo" to 4, "tron" to 5, "ethereum" to 6),
+    val wireChainIds: Map<String, Int> = mapOf("monero" to 1, "bitcoin" to 3, "ergo" to 4, "tron" to 5, "ethereum" to 6, "firo" to 7, "parano1d" to 8),
     val networks: Map<String, String> = emptyMap(),
     val confirmations: Map<String, Int> = emptyMap(),
     val moneroDaemonUrl: String? = null,
@@ -19,6 +19,11 @@ data class EvidenceSettings(
     val bitcoinRpcUrl: String? = null,
     val tronRpcUrl: String? = null,
     val ethereumRpcUrl: String? = null,
+    val firoRpcUrl: String? = null,
+    val firoRpcUsername: String? = null,
+    val firoRpcPassword: String? = null,
+    val parano1dRpcUrl: String? = null,
+    val parano1dRpcToken: String? = null,
     val tronTokenContracts: Map<String, String> = emptyMap(),
     val ethereumTokenContracts: Map<String, String> = emptyMap(),
     val ergoAssetId: String? = null,
@@ -28,11 +33,14 @@ data class EvidenceSettings(
         require(ergoAssetId?.let { id -> id.length == 64 && runCatching { id.hexToBytes() }.isSuccess } != false) {
             "ERGO_ASSET_ID must be 32-byte lowercase hex"
         }
-        val known = setOf("monero", "bitcoin", "ergo", "tron", "ethereum")
+        require((firoRpcUsername == null) == (firoRpcPassword == null)) {
+            "FIRO_RPC_USERNAME and FIRO_RPC_PASSWORD must be configured together"
+        }
+        val known = setOf("monero", "bitcoin", "ergo", "tron", "ethereum", "firo", "parano1d")
         require(connectors.isNotEmpty() && connectors.all { it in known }) { "unsupported EVIDENCE_CONNECTORS" }
         if (requireEndpoints) connectors.forEach { chain ->
             require((wireChainIds[chain] ?: -1) >= 0) { "missing wire chain id for $chain" }
-            require((confirmations[chain] ?: 10) > 0) { "confirmations must be positive for $chain" }
+            require((confirmations[chain] ?: defaultConnectorConfirmations(chain)) > 0) { "confirmations must be positive for $chain" }
             when (chain) {
                 "monero" -> {
                     require(!moneroDaemonUrl.isNullOrBlank()) { "MONERO_DAEMON_URL is required for Monero connector" }
@@ -41,14 +49,18 @@ data class EvidenceSettings(
                 "bitcoin" -> require(!bitcoinRpcUrl.isNullOrBlank()) { "BITCOIN_RPC_URL is required for Bitcoin connector" }
                 "tron" -> require(!tronRpcUrl.isNullOrBlank()) { "TRON_RPC_URL is required for Tron connector" }
                 "ethereum" -> require(!ethereumRpcUrl.isNullOrBlank()) { "ETHEREUM_RPC_URL is required for Ethereum connector" }
+                "firo" -> require(!firoRpcUrl.isNullOrBlank()) { "FIRO_RPC_URL is required for Firo connector" }
+                "parano1d" -> require(!parano1dRpcUrl.isNullOrBlank()) { "PARANO1D_RPC_URL is required for Parano1d connector" }
             }
         }
     }
 
     fun wireChainId(chain: String): Int = wireChainIds.getValue(chain)
     fun network(chain: String): String = networks[chain] ?: "mainnet"
-    fun confirmations(chain: String): Int = confirmations[chain] ?: 10
+    fun confirmations(chain: String): Int = confirmations[chain] ?: defaultConnectorConfirmations(chain)
 }
+
+private fun defaultConnectorConfirmations(chain: String): Int = if (chain == "parano1d") 18 else 10
 
 class OperatorConfig(
     val descriptorFile: File,
@@ -161,10 +173,10 @@ class OperatorConfig(
 
 private fun evidenceSettings(env: Map<String, String>, requireEndpoints: Boolean): EvidenceSettings {
     val connectors = (env["EVIDENCE_CONNECTORS"] ?: "monero").split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
-    val defaultIds = mapOf("monero" to 1, "bitcoin" to 3, "ergo" to 4, "tron" to 5, "ethereum" to 6)
+    val defaultIds = mapOf("monero" to 1, "bitcoin" to 3, "ergo" to 4, "tron" to 5, "ethereum" to 6, "firo" to 7, "parano1d" to 8)
     val ids = defaultIds.mapValues { (chain, default) -> env["${chain.uppercase()}_WIRE_CHAIN_ID"]?.toIntOrNull() ?: default }
     val networks = connectors.associateWith { chain -> env["${chain.uppercase()}_NETWORK"] ?: "mainnet" }
-    val confirmations = connectors.associateWith { chain -> env["${chain.uppercase()}_CONFIRMATIONS"]?.toIntOrNull() ?: 10 }
+    val confirmations = connectors.associateWith { chain -> env["${chain.uppercase()}_CONFIRMATIONS"]?.toIntOrNull() ?: defaultConnectorConfirmations(chain) }
     fun contracts(name: String): Map<String, String> = env[name].orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.associate {
         val parts = it.split(':', limit = 2)
         require(parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) { "$name must contain assetId:contract entries" }
@@ -180,6 +192,11 @@ private fun evidenceSettings(env: Map<String, String>, requireEndpoints: Boolean
         bitcoinRpcUrl = env["BITCOIN_RPC_URL"]?.trimEnd('/'),
         tronRpcUrl = env["TRON_RPC_URL"]?.trimEnd('/'),
         ethereumRpcUrl = env["ETHEREUM_RPC_URL"]?.trimEnd('/'),
+        firoRpcUrl = env["FIRO_RPC_URL"]?.trimEnd('/'),
+        firoRpcUsername = env["FIRO_RPC_USERNAME"],
+        firoRpcPassword = env["FIRO_RPC_PASSWORD"],
+        parano1dRpcUrl = env["PARANO1D_RPC_URL"]?.trimEnd('/'),
+        parano1dRpcToken = env["PARANO1D_RPC_TOKEN"],
         tronTokenContracts = contracts("TRON_TOKEN_CONTRACTS"),
         ethereumTokenContracts = contracts("ETHEREUM_TOKEN_CONTRACTS"),
         ergoAssetId = env["ERGO_ASSET_ID"]?.takeIf { it.isNotBlank() },

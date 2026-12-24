@@ -13,7 +13,7 @@
 
 ## Configuration
 
-Configuration comes from the deployment descriptor and environment. Start with a synced Ergo node with block, transaction, token, and address indexes enabled, PostgreSQL, at least one Nostr relay, and— for source/destination roles—synchronized Monero daemon and wallet RPC endpoints.
+Configuration comes from the deployment descriptor and environment. Start with a synced Ergo node with block, transaction, token, and address indexes enabled, PostgreSQL, at least one Nostr relay, and— for source/destination roles—synchronized RPC endpoints for the selected evidence chains.
 
 Required settings:
 
@@ -31,11 +31,11 @@ Required settings:
 | `NOSTR_RELAYS` | Comma-separated `ws://` or `wss://` relay URLs |
 | `MCP_READ_TOKEN` | Monitoring/MCP read credential, at least 32 characters |
 
-Payment roles also require `MONERO_DAEMON_URL` and `MONERO_WALLET_RPC_URL`. `MONERO_CONFIRMATIONS` defaults to `10`.
+Payment roles require the endpoints for every selected connector. Monero uses `MONERO_DAEMON_URL` and `MONERO_WALLET_RPC_URL`, with `MONERO_CONFIRMATIONS` defaulting to `10`.
 
 ### Evidence connectors
 
-`EVIDENCE_CONNECTORS` selects the evidence adapters used by payment roles. The default is `monero`; supported values are `monero`, `bitcoin`, `ergo`, `tron`, and `ethereum`. One process can route different deals, and source/destination roles in one deal, to different connectors.
+`EVIDENCE_CONNECTORS` selects the evidence adapters used by payment roles. The default is `monero`; supported values are `monero`, `bitcoin`, `ergo`, `tron`, `ethereum`, `firo`, and `parano1d`. One process can route different deals, and source/destination roles in one deal, to different connectors.
 
 | Connector | RPC configuration | Default wire id | Evidence checked |
 |---|---|---:|---|
@@ -44,16 +44,18 @@ Payment roles also require `MONERO_DAEMON_URL` and `MONERO_WALLET_RPC_URL`. `MON
 | `ergo` | Existing `ERGO_NODE_URL` | 4 | Output index, proposition, ERG/token amount, block id |
 | `tron` | `TRON_RPC_URL` | 5 | Native TRX or TRC20 `Transfer`, receipt, log index, block hash |
 | `ethereum` | `ETHEREUM_RPC_URL` | 6 | Native ETH or ERC-20 `Transfer`, receipt, log index, block hash |
+| `firo` | `FIRO_RPC_URL`; optional `FIRO_RPC_USERNAME` / `FIRO_RPC_PASSWORD` | 7 | Exact transparent output `vout`, `scriptPubKey`, satoshis, block hash, ChainLock |
+| `parano1d` | `PARANO1D_RPC_URL`; optional `PARANO1D_RPC_TOKEN` | 8 | Canonical native-NOID receipt, exact single recipient output, μNOID, header, 18-block finality |
 
-Set `<CHAIN>_WIRE_CHAIN_ID`, `<CHAIN>_NETWORK`, and `<CHAIN>_CONFIRMATIONS` to override wire id, network, and finality policy. Existing Monero v1 `eventBytes`/`eventId` and wire ids remain compatible. New connectors use the versioned `ergo-intent/chain-event/v1` envelope committing to chain/network, recipient commitment, asset, exact amount, transaction id, event index, and inclusion height.
+Set `<CHAIN>_WIRE_CHAIN_ID`, `<CHAIN>_NETWORK`, and `<CHAIN>_CONFIRMATIONS` to override wire id, network, and finality policy. Existing Monero v1 `eventBytes`/`eventId` and wire ids remain compatible. Other connectors use the versioned `ergo-intent/chain-event/v1` envelope committing to chain/network, recipient commitment, asset, exact amount, transaction id, event index, and inclusion height. Firo accepts a canonical ChainLock immediately even below its numeric threshold. Parano1d counts blocks including the payment and enforces a minimum of 18 regardless of a lower request.
 
 `TRON_TOKEN_CONTRACTS` and `ETHEREUM_TOKEN_CONTRACTS` accept comma-separated `assetId:contract` entries for token transfers. Native assets need no token contract entry. Tron and ERC-20 log parsing also validates the standard `Transfer(address,address,uint256)` topic.
 
-Watch identity is `(chainId, dealId, reportKind)`. Replay identity is `(chainId, transactionId, eventIndex)`, where event index is Bitcoin `vout`, Ergo output index, Tron/EVM log index, or zero for Monero. This supports source and destination watches for one deal and multiple events in one transaction. A watch cannot switch to a different locator after its first evidence, and a second signature for the same watch is rejected.
+Watch identity is `(chainId, dealId, reportKind)`. Replay identity is `(chainId, transactionId, eventIndex)`, where event index is Bitcoin/Firo `vout`, Ergo output index, Tron/EVM log index, or zero for Monero and Parano1d. This supports source and destination watches for one deal and multiple events in one transaction. A watch cannot switch to a different locator after its first evidence, and a second signature for the same watch is rejected.
 
 Monero watches from the previous schema migrate with `chainId=monero` and `eventIndex=0`. MCP status and readiness expose per-connector health. Watch responses remain redacted and contain only chain, deal, role, status, inclusion height, and confirmation policy.
 
-ARRR/Noid/Zano/Firo connectors require explicit transparent/shielded evidence specifications. Transparent UTXO utilities may be reused where valid; public transaction data alone is not accepted as proof of a shielded payment.
+ARRR and Zano connectors require explicit shielded-evidence specifications. Transparent UTXO utilities may be reused where valid; public transaction data alone is not accepted as proof of a shielded payment. Firo is limited to transparent native FIRO as specified in `firo-integration.md`. Parano1d uses native-NOID receipts and fresh deposit addresses as specified in `parano1d-onboarding-plan.md`. Large Parano1d receipts are transported in bounded signed Nostr chunks and verified only after complete digest-checked reassembly.
 
 Operational defaults:
 

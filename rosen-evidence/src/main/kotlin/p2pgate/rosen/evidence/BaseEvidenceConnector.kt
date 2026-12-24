@@ -141,7 +141,12 @@ abstract class BaseEvidenceConnector(
         val height = watch.inclusionHeight ?: return false
         val expectedHash = watch.inclusionBlockHash ?: return false
         val current = runCatching { currentBlock(height) }.getOrNull() ?: return false
-        return current.hash == expectedHash && headHeight() - height >= watch.minConfirmations
+        return current.hash == expectedHash && currentEnough(watch)
+    }
+
+    protected open suspend fun currentEnough(watch: EvidenceWatch): Boolean {
+        val height = watch.inclusionHeight ?: return false
+        return headHeight() - height >= watch.minConfirmations
     }
 
     override suspend fun checkReorgs() {

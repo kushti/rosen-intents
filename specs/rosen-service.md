@@ -44,9 +44,9 @@ sourceChain:sourceAsset:destinationChain:destinationAsset:receiveNumerator:recei
 
 Amounts use the chains' canonical integer units. `minimumReceiveAmount = sourceAmount * receiveNumerator / receiveDenominator`, rounded down. The service checks pair support, source limits, tracked pools, current collateral, vault state, and withdrawal Commit grace before returning a quote. Quotes expire after five minutes and do not sign terms or reserve a nonce.
 
-`SERVICE_DEPOSIT_ADDRESSES` accepts comma-separated `chainId:address` entries. Monero uses a fresh wallet subaddress when `MONERO_WALLET_RPC_URL` is configured, falling back to a configured address. Other chains require their configured deposit address.
+`SERVICE_DEPOSIT_ADDRESSES` accepts comma-separated `chainId:address` entries. Monero uses a fresh wallet subaddress when `MONERO_WALLET_RPC_URL` is configured, falling back to a configured address. Parano1d requires `PARANO1D_WALLET_RPC_URL` for source quotes and calls `paranoid_walletNextAddress` once for each newly accepted deal; a configured static Parano1d deposit is not used. Firo and other chains require their configured deposit address.
 
-Evidence settings mirror the operator daemon: `EVIDENCE_CONNECTORS`, `<CHAIN>_WIRE_CHAIN_ID`, `<CHAIN>_NETWORK`, `<CHAIN>_CONFIRMATIONS`, `MONERO_DAEMON_URL`, `MONERO_WALLET_RPC_URL`, `BITCOIN_RPC_URL`, `TRON_RPC_URL`, `ETHEREUM_RPC_URL`, `TRON_TOKEN_CONTRACTS`, `ETHEREUM_TOKEN_CONTRACTS`, and `ERGO_ASSET_ID`. Every chain used by a quote pair must have its connector and read-only RPC configured. Default wire ids are Monero 1, Bitcoin 3, Ergo 4, Tron 5, and Ethereum 6.
+Evidence settings mirror the operator daemon: `EVIDENCE_CONNECTORS`, `<CHAIN>_WIRE_CHAIN_ID`, `<CHAIN>_NETWORK`, `<CHAIN>_CONFIRMATIONS`, `MONERO_DAEMON_URL`, `MONERO_WALLET_RPC_URL`, `BITCOIN_RPC_URL`, `TRON_RPC_URL`, `ETHEREUM_RPC_URL`, `FIRO_RPC_URL`, `PARANO1D_RPC_URL`, `TRON_TOKEN_CONTRACTS`, `ETHEREUM_TOKEN_CONTRACTS`, and `ERGO_ASSET_ID`. Firo also accepts paired `FIRO_RPC_USERNAME` / `FIRO_RPC_PASSWORD`; Parano1d accepts `PARANO1D_RPC_TOKEN` and separate `PARANO1D_WALLET_RPC_URL` / `PARANO1D_WALLET_RPC_TOKEN` settings for fresh source-deposit addresses. Every chain used by a quote pair must have its connector and read-only RPC configured. Default wire ids are Monero 1, Bitcoin 3, Ergo 4, Tron 5, Ethereum 6, Firo 7, and Parano1d 8. Parano1d requires at least 18 blocks including the payment; higher configured thresholds are preserved.
 
 ## Payment-bot sequence
 
@@ -54,7 +54,7 @@ Evidence settings mirror the operator daemon: `EVIDENCE_CONNECTORS`, `<CHAIN>_WI
 2. Submit `QuoteRequest` to `POST /v1/service/quotes`. The response contains one option per eligible configured vault, each with a unique `quoteId`, vault id, collateral asset, limits, and expiry.
 3. Accept the option for the chosen vault with `DealProposal` to `POST /v1/service/deals/sign`. The response contains canonical `encodedTerms`, `dealId`, and the service's `RIS1` signature for that vault. Commit attestation proceeds asynchronously.
 4. Poll `GET /v1/service/deals/{dealId}` until Commit confirms. Then retrieve `GET /v1/service/deals/{dealId}/certificate` for the portable certificate and payment instructions. Do not pay before confirmed Commit.
-5. Broadcast the source payment from the user bot. Submit its locator and proof to `POST /v1/service/proofs` with `reportKind=0`.
+5. Broadcast the source payment from the user bot. Submit its locator and proof to `POST /v1/service/proofs` with `reportKind=0`. Firo uses the transparent transaction id and output `vout` with no proof string. Parano1d uses the logical transaction id, event index zero, and exported receipt hex.
 6. Poll status until the deal is `USER_PAID`. Broadcast the destination payment from the market-maker bot and submit its evidence with `reportKind=1`.
 7. Poll until `SETTLED`. If a payment is absent, request valid dispute/finalization/refund/payout actions through the action endpoint and poll their outbox states.
 

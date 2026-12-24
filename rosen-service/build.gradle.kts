@@ -26,6 +26,8 @@ dependencies {
     implementation(project(":rosen-connector-ergo"))
     implementation(project(":rosen-connector-tron"))
     implementation(project(":rosen-connector-ethereum"))
+    implementation(project(":rosen-connector-firo"))
+    implementation(project(":rosen-connector-parano1d"))
     implementation(project(":contracts"))
     implementation(project(":oracle-monero"))
     implementation("org.ergoplatform:ergo-appkit_2.13:6.0.1")

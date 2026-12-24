@@ -28,10 +28,15 @@ import p2pgate.rosen.connector.ergo.ErgoEvidenceConnector
 import p2pgate.rosen.connector.ergo.RosenNodeEvidenceRpc
 import p2pgate.rosen.connector.ethereum.EthereumEvidenceConnector
 import p2pgate.rosen.connector.ethereum.EthereumHttpRpc
+import p2pgate.rosen.connector.firo.FiroCoreRpc
+import p2pgate.rosen.connector.firo.FiroEvidenceConnector
 import p2pgate.rosen.connector.monero.MoneroEvidenceConnector
+import p2pgate.rosen.connector.parano1d.Parano1dCoreRpc
+import p2pgate.rosen.connector.parano1d.Parano1dEvidenceConnector
 import p2pgate.rosen.connector.tron.TronEvidenceConnector
 import p2pgate.rosen.connector.tron.TronHttpRpc
 import p2pgate.rosen.evidence.EvidenceCoordinator
+import p2pgate.rosen.evidence.JsonRpcAuthorization
 import p2pgate.rosen.evidence.PostgresEvidenceWatchStore
 import p2pgate.rosen.offchain.ChainSynchronizer
 import p2pgate.rosen.offchain.CompositeAvlRegistry
@@ -88,6 +93,15 @@ fun main() = runBlocking<Unit> {
         resources += AutoCloseable { httpClient.close() }
         val moneroDaemon = config.evidence.moneroDaemonUrl?.let { HttpMoneroDaemonRpc(it, httpClient) }
         val moneroWallet = config.evidence.moneroWalletRpcUrl?.let { HttpMoneroWalletRpc(it, httpClient) }
+        val firoRpc = config.evidence.firoRpcUrl?.let {
+            FiroCoreRpc(it, httpClient, JsonRpcAuthorization.basic(config.evidence.firoRpcUsername, config.evidence.firoRpcPassword))
+        }
+        val parano1dRpc = config.evidence.parano1dRpcUrl?.let {
+            Parano1dCoreRpc(it, httpClient, JsonRpcAuthorization.bearer(config.evidence.parano1dRpcToken))
+        }
+        val parano1dWallet = config.evidence.parano1dWalletRpcUrl?.let {
+            Parano1dCoreRpc(it, httpClient, JsonRpcAuthorization.bearer(config.evidence.parano1dWalletRpcToken))
+        }
         val readOnlySigner = RosenPaymentSigner { OperatorResult.Rejected("read_only_collector") }
         val connectors = config.evidence.connectors.map { connector ->
             when (connector) {
@@ -114,6 +128,14 @@ fun main() = runBlocking<Unit> {
                     config.evidence.confirmations(connector), EthereumHttpRpc(config.evidence.ethereumRpcUrl ?: error("Ethereum RPC is not configured"), httpClient),
                     tokenContracts = config.evidence.ethereumTokenContracts,
                 )
+                "firo" -> FiroEvidenceConnector(
+                    config.evidence.wireChainId(connector), config.evidence.network(connector), indexer, watchStore, readOnlySigner,
+                    config.evidence.confirmations(connector), firoRpc ?: error("Firo RPC is not configured"),
+                )
+                "parano1d" -> Parano1dEvidenceConnector(
+                    config.evidence.wireChainId(connector), config.evidence.network(connector), indexer, watchStore, readOnlySigner,
+                    config.evidence.confirmations(connector), parano1dRpc ?: error("Parano1d RPC is not configured"),
+                )
                 else -> error("unsupported evidence connector $connector")
             }
         }
@@ -133,6 +155,7 @@ fun main() = runBlocking<Unit> {
         val addressProvider = DefaultAddressProvider(
             config.evidence.wireChainIds.entries.associate { it.value to it.key }, moneroNetwork(config.evidence.network("monero")), moneroWallet,
             config.evidence.bitcoinRpcUrl?.let { BitcoinCoreRpc(it, httpClient) }, config.configuredDeposits,
+            firoRpc = firoRpc, parano1dRpc = parano1dRpc, parano1dWallet = parano1dWallet,
         )
         val quotePolicy = StaticQuotePolicy(config.quotePairs)
         val application = RosenServiceApplication(

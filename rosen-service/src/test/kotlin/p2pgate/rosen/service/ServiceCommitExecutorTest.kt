@@ -28,8 +28,16 @@ class ServiceCommitExecutorTest {
     @Test fun `paid source dispute advances to user paid and settles`() = runLifecycle(LifecycleOutcome.SOURCE_PAID_DISPUTE)
     @Test fun `source nonpayment finalizes and refunds after timeout`() = runLifecycle(LifecycleOutcome.SOURCE_NONPAYMENT)
     @Test fun `destination nonpayment finalizes and pays user after deadline`() = runLifecycle(LifecycleOutcome.DESTINATION_NONPAYMENT)
+    @Test fun `direct swap succeeds with Firo terms and event digests`() = runLifecycle(LifecycleOutcome.DIRECT, chains = LifecycleChains.FIRO)
+    @Test fun `paid destination dispute settles with Firo terms and event digests`() = runLifecycle(LifecycleOutcome.DESTINATION_PAID_DISPUTE, chains = LifecycleChains.FIRO)
+    @Test fun `direct swap succeeds with Parano1d terms and event digests`() = runLifecycle(LifecycleOutcome.DIRECT, chains = LifecycleChains.PARANO1D)
+    @Test fun `paid destination dispute settles with Parano1d terms and event digests`() = runLifecycle(LifecycleOutcome.DESTINATION_PAID_DISPUTE, chains = LifecycleChains.PARANO1D)
 
-    private fun runLifecycle(outcome: LifecycleOutcome, vaultId: String = serviceVault) = runTest {
+    private fun runLifecycle(
+        outcome: LifecycleOutcome,
+        vaultId: String = serviceVault,
+        chains: LifecycleChains = LifecycleChains.DEFAULT,
+    ) = runTest {
         val dlog = DLogProtocol.DLogProverInput(serviceOwner)
         val fundingAddress = Address.fromSigmaBoolean(dlog.publicImage(), NetworkType.MAINNET).toString()
         val poolId = "00173ff7092f265c17d4a6dc373e501f9f167666b16fb342c2c7ec5da76a5c45"
@@ -81,9 +89,18 @@ class ServiceCommitExecutorTest {
         indexer.vaults[vaultId] = TrackedVault(vault)
         otherVault?.let { indexer.vaults[serviceVault] = TrackedVault(it) }
         indexer.apply(ChainTransaction("init", 100, emptyList(), emptyList(), emptyList()))
+        fun recipient(chain: String, chainId: Int, field: Int, opening: ByteArray, amount: Long): ByteArray =
+            if (chains.canonicalEvents) p2pgate.rosen.evidence.ChainRecipient.commitment(
+                chain, chainId, field, vaultId.hexToBytes(), 1, opening, amount,
+            ) else opening
+        val sourceAsset = if (chains.canonicalEvents) ByteArray(32) else ByteArray(32) { 1 }
+        val destinationAsset = if (chains.canonicalEvents) ByteArray(32) else ByteArray(32) { 5 }
         val terms = RosenDealTerms(
-            vaultId.hexToBytes(), 1, 1, ByteArray(32) { 1 }, ByteArray(32) { 2 }, ByteArray(32) { 3 }, SigmaBridge.blake2b256(fundingTree.bytes()),
-            1_000_000, 2, ByteArray(32) { 5 }, ByteArray(32) { 6 }, 950_000, 100,
+            vaultId.hexToBytes(), 1, chains.sourceChain, sourceAsset,
+            recipient(chains.sourceKey, chains.sourceChain, 0, ByteArray(32) { 2 }, 1_000_000),
+            recipient(chains.sourceKey, chains.sourceChain, 1, ByteArray(32) { 3 }, 1_000_000), SigmaBridge.blake2b256(fundingTree.bytes()),
+            1_000_000, chains.destinationChain, destinationAsset,
+            recipient(chains.destinationKey, chains.destinationChain, 2, ByteArray(32) { 6 }, 950_000), 950_000, 100,
             poolId.hexToBytes(), poolId.hexToBytes(), 100_000, 2_000_000,
         )
         val signature = RosenSchnorr.sign(serviceOwner, RosenProtocol.serviceMessage(terms.encode()))
@@ -123,7 +140,11 @@ class ServiceCommitExecutorTest {
         try {
             val executor = AppkitServiceTransactionExecutor(store, contracts, "mainnet", fundingTree, node, serviceOwner, indexer)
             val watchStore = InMemoryEvidenceWatchStore()
-            val evidence = EvidenceCoordinator(listOf(CurrentEvidenceConnector("monero", 1), CurrentEvidenceConnector("other", 2)), watchStore, manifest.disputeMinNanoErg)
+            val evidenceConnectors = listOf(
+                CurrentEvidenceConnector(chains.sourceKey, chains.sourceChain),
+                CurrentEvidenceConnector(chains.destinationKey, chains.destinationChain),
+            ).distinctBy { it.chainKey to it.wireChainId }
+            val evidence = EvidenceCoordinator(evidenceConnectors, watchStore, manifest.disputeMinNanoErg)
             val poolAvl = PoolAvlRegistry(manifest)
             poolAvl.rebuild(listOf(ChainTransaction("pool-genesis", 1, emptyList(), emptyList(), listOf(tracker.copy(
                 tokens = listOf(tracker.tokens[0], tracker.tokens[1], RosenToken(operatorToken, 8)),
@@ -176,8 +197,11 @@ class ServiceCommitExecutorTest {
                     store.recordPaymentStamp(PaymentStampRecord("9${reportKind}$index".padStart(64, '0'), stamp))
                 }
                 watchStore.register(p2pgate.rosen.evidence.EvidenceWatch(
-                    if (reportKind == 0) "monero" else "other", terms.dealId.toHex(), terms.encode(), "address",
-                    ByteArray(32) { 1 }, if (reportKind == 0) terms.sourceAsset else terms.destinationAsset, reportKind,
+                    if (reportKind == 0) chains.sourceKey else chains.destinationKey, terms.dealId.toHex(), terms.encode(), "address",
+                    if (chains.canonicalEvents) {
+                        if (reportKind == 0) terms.serviceDepositAddress else terms.receivingAddress
+                    } else ByteArray(32) { 1 },
+                    if (reportKind == 0) terms.sourceAsset else terms.destinationAsset, reportKind,
                     (if (reportKind == 0) terms.sourceAmount else terms.minimumReceiveAmount).toULong(), Long.MAX_VALUE / 2, 1,
                     status = p2pgate.rosen.evidence.EvidenceWatchStatus.SIGNED, inclusionHeight = 1, inclusionBlockHash = "block", eventDigest = digest,
                 ))
@@ -185,8 +209,23 @@ class ServiceCommitExecutorTest {
 
             confirm(action)
             val record = store.deal(terms.dealId.toHex())!!
-            val destinationDigest = "0a".repeat(32)
-            val sourceDigest = "09".repeat(32)
+            fun lifecycleDigest(reportKind: Int, fallback: String): String {
+                if (!chains.canonicalEvents) return fallback
+                val chainId = if (reportKind == 0) chains.sourceChain else chains.destinationChain
+                val chainKey = if (reportKind == 0) chains.sourceKey else chains.destinationKey
+                val recipientCommitment = if (reportKind == 0) terms.serviceDepositAddress else terms.receivingAddress
+                val asset = if (reportKind == 0) terms.sourceAsset else terms.destinationAsset
+                val amount = (if (reportKind == 0) terms.sourceAmount else terms.minimumReceiveAmount).toULong()
+                val locator = p2pgate.rosen.evidence.EventLocator(
+                    if (reportKind == 0) "ab".repeat(32) else "cd".repeat(32),
+                    if (chainKey == "firo") 1 else 0,
+                )
+                return p2pgate.rosen.evidence.ChainEvent.eventId(p2pgate.rosen.evidence.ChainEvent.eventBytes(
+                    chainKey, chainId, "mainnet", recipientCommitment, asset, terms.dealId, amount, locator, 1uL,
+                )).toHex()
+            }
+            val destinationDigest = lifecycleDigest(1, "0a".repeat(32))
+            val sourceDigest = lifecycleDigest(0, "09".repeat(32))
 
             fun advance(height: Int) {
                 assertTrue(indexer.apply(ChainTransaction("time-$height", height, emptyList(), emptyList(), emptyList())) || indexer.snapshot().lastHeight == height)
@@ -310,6 +349,20 @@ class ServiceCommitExecutorTest {
 }
 
 private enum class LifecycleOutcome { DIRECT, DESTINATION_PAID_DISPUTE, SOURCE_PAID_DISPUTE, SOURCE_NONPAYMENT, DESTINATION_NONPAYMENT }
+
+private data class LifecycleChains(
+    val sourceChain: Int,
+    val destinationChain: Int,
+    val sourceKey: String,
+    val destinationKey: String,
+    val canonicalEvents: Boolean = false,
+) {
+    companion object {
+        val DEFAULT = LifecycleChains(1, 2, "monero", "other")
+        val FIRO = LifecycleChains(7, 7, "firo", "firo", canonicalEvents = true)
+        val PARANO1D = LifecycleChains(8, 8, "parano1d", "parano1d", canonicalEvents = true)
+    }
+}
 
 private class CurrentEvidenceConnector(
     override val chainKey: String,

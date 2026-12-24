@@ -13,7 +13,7 @@ The ErgoScript sources and real interpreter/prover tests are authoritative for p
 - `monero-verifier`: Monero RPC, payment-proof verification, watch state, and persistence.
 - `rosen-offchain`: canonical terms, protocol messages, transaction factories, indexers, deployment factories, chain synchronization, runtime contracts, AVL replay, Nostr, and end-to-end harnesses.
 - `rosen-evidence`: connector API, shared evidence state, event encoding, read-only evidence collection, and conformance utilities.
-- `rosen-connector-{monero,bitcoin,ergo,tron,ethereum}`: chain-specific receipt/evidence adapters and tests.
+- `rosen-connector-{monero,bitcoin,ergo,tron,ethereum,firo,parano1d}`: chain-specific receipt/evidence adapters and tests.
 - `rosen-operator`: production operator daemon, live deployment drivers, monitoring, and MCP.
 - `rosen-service`: production vault-side swap orchestrator for bots and agents, with authenticated HTTPS/MCP APIs, durable deal/nonce/outbox state, Nostr quorum collection, evidence rechecks, and direct/dispute settlement.
 - `rosen-trace`: trace collection, persistence, export, and visualization.
@@ -72,7 +72,7 @@ Focused tests are useful during development, but a final change requires the ful
 ## Off-chain and connector rules
 
 - Canonical terms and recipient commitments bind exact chain, asset, address/script, amount, vault, nonce, and pool roles.
-- Evidence connectors independently validate transaction/receipt status, token contract, recipient, chain-specific amount policy, locator, inclusion, confirmations, and reorgs before signing. Monero accepts exact payment or overpayment of the committed amount and rejects underpayment.
+- Evidence connectors independently validate transaction/receipt status, token contract, recipient, chain-specific amount policy, locator, inclusion, confirmations, and reorgs before signing. Monero accepts exact payment or overpayment of the committed amount and rejects underpayment. Firo accepts exact transparent outputs by `txid:vout`, rejects Spark-only addresses, and treats ChainLocks as final. Parano1d independently verifies ordinary native-NOID receipts, requires exactly one exact-recipient output and at least 18 blocks including the payment, and uses fresh service deposit addresses per accepted source deal.
 - Monero payment checks use real proof verification and the 142-byte event encoding. Negative tests should mutate real valid proofs where available.
 - Transaction factories, deployment factories, indexers, and contracts must use the same timing and deployment manifest.
 - Preserve idempotent watch, nonce, txid, and signature behavior. Recovery must not create a second payment, settlement, or dissolution transaction.

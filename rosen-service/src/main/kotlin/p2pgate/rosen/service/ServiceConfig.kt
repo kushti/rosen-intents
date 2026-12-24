@@ -7,7 +7,7 @@ import kotlinx.serialization.json.Json
 
 data class ServiceEvidenceSettings(
     val connectors: Set<String>,
-    val wireChainIds: Map<String, Int> = mapOf("monero" to 1, "bitcoin" to 3, "ergo" to 4, "tron" to 5, "ethereum" to 6),
+    val wireChainIds: Map<String, Int> = mapOf("monero" to 1, "bitcoin" to 3, "ergo" to 4, "tron" to 5, "ethereum" to 6, "firo" to 7, "parano1d" to 8),
     val networks: Map<String, String>,
     val confirmations: Map<String, Int>,
     val moneroDaemonUrl: String? = null,
@@ -15,14 +15,31 @@ data class ServiceEvidenceSettings(
     val bitcoinRpcUrl: String? = null,
     val tronRpcUrl: String? = null,
     val ethereumRpcUrl: String? = null,
+    val firoRpcUrl: String? = null,
+    val firoRpcUsername: String? = null,
+    val firoRpcPassword: String? = null,
+    val parano1dRpcUrl: String? = null,
+    val parano1dRpcToken: String? = null,
+    val parano1dWalletRpcUrl: String? = null,
+    val parano1dWalletRpcToken: String? = null,
     val tronTokenContracts: Map<String, String> = emptyMap(),
     val ethereumTokenContracts: Map<String, String> = emptyMap(),
     val ergoAssetId: String? = null,
 ) {
+    init {
+        require((firoRpcUsername == null) == (firoRpcPassword == null)) {
+            "FIRO_RPC_USERNAME and FIRO_RPC_PASSWORD must be configured together"
+        }
+        if ("firo" in connectors) require(!firoRpcUrl.isNullOrBlank()) { "FIRO_RPC_URL is required for Firo connector" }
+        if ("parano1d" in connectors) require(!parano1dRpcUrl.isNullOrBlank()) { "PARANO1D_RPC_URL is required for Parano1d connector" }
+    }
+
     fun wireChainId(chain: String) = wireChainIds.getValue(chain)
     fun network(chain: String) = networks[chain] ?: "mainnet"
-    fun confirmations(chain: String) = confirmations[chain] ?: 10
+    fun confirmations(chain: String) = confirmations[chain] ?: serviceDefaultConfirmations(chain)
 }
+
+private fun serviceDefaultConfirmations(chain: String): Int = if (chain == "parano1d") 18 else 10
 
 class ServiceConfig(
     val descriptorFile: File,
@@ -65,6 +82,11 @@ class ServiceConfig(
             val key = evidence.wireChainIds.entries.firstOrNull { it.value == chain }?.key ?: error("unsupported wire chain $chain")
             require(key in evidence.connectors) { "evidence connector $key is required by quote policy" }
         }
+        evidence.wireChainIds["parano1d"]?.let { chainId ->
+            if (quotePairs.any { it.sourceChain == chainId }) {
+                require(!evidence.parano1dWalletRpcUrl.isNullOrBlank()) { "PARANO1D_WALLET_RPC_URL is required for Parano1d source quotes" }
+            }
+        }
     }
 
     fun deployment() = Json.decodeFromString(RosenCanaryDescriptor.serializer(), descriptorFile.readText()).also {
@@ -79,7 +101,7 @@ class ServiceConfig(
         fun fromEnv(env: Map<String, String> = System.getenv()): ServiceConfig {
             fun required(name: String) = env[name]?.takeIf { it.isNotBlank() } ?: error("required environment variable $name is not set")
             val pairs = quotePairs(required("SERVICE_QUOTE_PAIRS"))
-            val defaultIds = mapOf("monero" to 1, "bitcoin" to 3, "ergo" to 4, "tron" to 5, "ethereum" to 6)
+            val defaultIds = mapOf("monero" to 1, "bitcoin" to 3, "ergo" to 4, "tron" to 5, "ethereum" to 6, "firo" to 7, "parano1d" to 8)
             val ids = defaultIds.mapValues { (chain, default) -> env["${chain.uppercase()}_WIRE_CHAIN_ID"]?.toIntOrNull() ?: default }
             val defaultConnectors = pairs.flatMap { pair -> listOf(pair.sourceChain, pair.destinationChain) }
                 .map { chain -> ids.entries.firstOrNull { it.value == chain }?.key ?: error("unsupported wire chain $chain") }.toSet()
@@ -89,12 +111,19 @@ class ServiceConfig(
                 connectors = connectors,
                 wireChainIds = ids,
                 networks = connectors.associateWith { env["${it.uppercase()}_NETWORK"] ?: "mainnet" },
-                confirmations = connectors.associateWith { env["${it.uppercase()}_CONFIRMATIONS"]?.toIntOrNull() ?: 10 },
+                confirmations = connectors.associateWith { env["${it.uppercase()}_CONFIRMATIONS"]?.toIntOrNull() ?: serviceDefaultConfirmations(it) },
                 moneroDaemonUrl = env["MONERO_DAEMON_URL"]?.trimEnd('/'),
                 moneroWalletRpcUrl = env["MONERO_WALLET_RPC_URL"]?.trimEnd('/'),
                 bitcoinRpcUrl = env["BITCOIN_RPC_URL"],
                 tronRpcUrl = env["TRON_RPC_URL"],
                 ethereumRpcUrl = env["ETHEREUM_RPC_URL"],
+                firoRpcUrl = env["FIRO_RPC_URL"]?.trimEnd('/'),
+                firoRpcUsername = env["FIRO_RPC_USERNAME"],
+                firoRpcPassword = env["FIRO_RPC_PASSWORD"],
+                parano1dRpcUrl = env["PARANO1D_RPC_URL"]?.trimEnd('/'),
+                parano1dRpcToken = env["PARANO1D_RPC_TOKEN"],
+                parano1dWalletRpcUrl = env["PARANO1D_WALLET_RPC_URL"]?.trimEnd('/'),
+                parano1dWalletRpcToken = env["PARANO1D_WALLET_RPC_TOKEN"],
                 tronTokenContracts = contracts(env["TRON_TOKEN_CONTRACTS"]),
                 ethereumTokenContracts = contracts(env["ETHEREUM_TOKEN_CONTRACTS"]),
                 ergoAssetId = env["ERGO_ASSET_ID"],

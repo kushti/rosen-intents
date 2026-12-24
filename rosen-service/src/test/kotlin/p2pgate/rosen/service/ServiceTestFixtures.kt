@@ -104,10 +104,12 @@ internal fun serviceApplication(
     indexer: RosenIndexer = serviceTestIndexer(),
     orchestrator: ServiceOrchestrator = FakeServiceOrchestrator(),
     vaultIds: List<String> = listOf(serviceVault),
+    addressProvider: AddressProvider = serviceAddressProvider(),
+    quotePolicy: StaticQuotePolicy = serviceQuotePolicy(),
 ): RosenServiceApplication = RosenServiceApplication(
     serviceTestManifest(), "mainnet", vaultIds, serviceSourcePool, serviceDestinationPool,
     serviceOwner, BigInteger.valueOf(3000), listOf("wss://relay-one", "wss://relay-two"), store, indexer,
-    serviceQuotePolicy(), serviceAddressProvider(), orchestrator, ServiceRuntimeState(2).apply {
+    quotePolicy, addressProvider, orchestrator, ServiceRuntimeState(2).apply {
         chainHeight = 100
         nodeHeight = 100
         relaysUp = 2

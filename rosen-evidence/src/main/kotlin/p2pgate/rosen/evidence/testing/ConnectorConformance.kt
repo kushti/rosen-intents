@@ -49,6 +49,16 @@ class AcceptingSigner : RosenPaymentSigner {
     )
 }
 
+class RecordingRejectingSigner : RosenPaymentSigner {
+    var calls = 0
+        private set
+
+    override fun attest(request: PaymentRequest): OperatorResult<PaymentStamp> {
+        calls++
+        return OperatorResult.Rejected("read_only_collector")
+    }
+}
+
 fun watchRequest(terms: RosenDealTerms, address: String, kind: Int = 0) = WatchRequest(
     terms.encode(), address, kind, expiresAt = 10_000, minConfirmations = 1, now = 100,
 )

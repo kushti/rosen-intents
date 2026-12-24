@@ -168,7 +168,7 @@ The operator routes foreign evidence through `EvidenceConnector` and `EvidenceCo
 
 Monero retains the proof and 142-byte encoding above. Bitcoin uses `txid+vout`, Ergo uses `txid+outputIndex`, and Tron/EVM use `txid+logIndex`. New-chain envelopes use `ergo-intent/chain-event/v1`, binding chain/network, recipient commitment, exact asset and amount, locator, and inclusion height. Connector-specific receipt, proof, asset, confirmation, and reorg rules are enforced before signing and again before voting.
 
-Watch identity is `(chainId,dealId,reportKind)`, and replay identity is `(chainId,transactionId,eventIndex)`. Watch state and connector health are persistent and available through redacted HTTP/MCP status. See `rosen-operator.md` for connector configuration and supported assets.
+Watch identity is `(chainId,dealId,reportKind)`, and replay identity is `(chainId,transactionId,eventIndex)`. Bitcoin and Firo use output `vout`, Ergo uses output index, Tron/EVM use log index, and Monero/Parano1d use zero. Watch state and connector health are persistent and available through redacted HTTP/MCP status. Parano1d receipt hex is transported in bounded, signed, digest-checked Nostr chunks when it exceeds the single-message budget; only complete receipts enter evidence verification. See `rosen-operator.md` for connector configuration and supported assets.
 
 ## 9. Trace mode
 

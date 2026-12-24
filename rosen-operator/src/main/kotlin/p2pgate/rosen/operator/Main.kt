@@ -27,6 +27,10 @@ import p2pgate.rosen.connector.tron.TronEvidenceConnector
 import p2pgate.rosen.connector.tron.TronHttpRpc
 import p2pgate.rosen.connector.ethereum.EthereumEvidenceConnector
 import p2pgate.rosen.connector.ethereum.EthereumHttpRpc
+import p2pgate.rosen.connector.firo.FiroCoreRpc
+import p2pgate.rosen.connector.firo.FiroEvidenceConnector
+import p2pgate.rosen.connector.parano1d.Parano1dCoreRpc
+import p2pgate.rosen.connector.parano1d.Parano1dEvidenceConnector
 import p2pgate.rosen.evidence.*
 import p2pgate.rosen.offchain.*
 import p2pgate.rosen.offchain.nostr.KtorRelayTransport
@@ -133,6 +137,19 @@ fun main() = runBlocking<Unit> {
                     config.evidence.wireChainId(chain), config.evidence.network(chain), indexer, watchStore, paymentSigner,
                     config.evidence.confirmations(chain), EthereumHttpRpc(config.evidence.ethereumRpcUrl!!, httpClient),
                     tokenContracts = config.evidence.ethereumTokenContracts,
+                )
+                "firo" -> FiroEvidenceConnector(
+                    config.evidence.wireChainId(chain), config.evidence.network(chain), indexer, watchStore, paymentSigner,
+                    config.evidence.confirmations(chain), FiroCoreRpc(
+                        config.evidence.firoRpcUrl!!, httpClient,
+                        JsonRpcAuthorization.basic(config.evidence.firoRpcUsername, config.evidence.firoRpcPassword),
+                    ),
+                )
+                "parano1d" -> Parano1dEvidenceConnector(
+                    config.evidence.wireChainId(chain), config.evidence.network(chain), indexer, watchStore, paymentSigner,
+                    config.evidence.confirmations(chain), Parano1dCoreRpc(
+                        config.evidence.parano1dRpcUrl!!, httpClient, JsonRpcAuthorization.bearer(config.evidence.parano1dRpcToken),
+                    ),
                 )
                 else -> error("unsupported evidence connector $chain")
             }

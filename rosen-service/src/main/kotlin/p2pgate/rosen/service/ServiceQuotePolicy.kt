@@ -5,6 +5,9 @@ import p2pgate.monero.MoneroAddress
 import p2pgate.monero.Network
 import p2pgate.monero.verifier.HttpMoneroWalletRpc
 import p2pgate.rosen.connector.bitcoin.BitcoinEvidenceRpc
+import p2pgate.rosen.connector.firo.FiroEvidenceRpc
+import p2pgate.rosen.connector.parano1d.Parano1dEvidenceRpc
+import p2pgate.rosen.connector.parano1d.Parano1dWalletRpc
 import p2pgate.rosen.connector.tron.TronAddress
 import p2pgate.rosen.evidence.ChainRecipient
 import p2pgate.rosen.offchain.RosenMonero
@@ -22,6 +25,9 @@ class DefaultAddressProvider(
     private val moneroWallet: HttpMoneroWalletRpc? = null,
     private val bitcoinRpc: BitcoinEvidenceRpc? = null,
     private val configuredDeposits: Map<Int, String> = emptyMap(),
+    private val firoRpc: FiroEvidenceRpc? = null,
+    private val parano1dRpc: Parano1dEvidenceRpc? = null,
+    private val parano1dWallet: Parano1dWalletRpc? = null,
 ) : AddressProvider {
     override suspend fun commitment(chainId: Int, fieldTag: Int, address: String, vaultId: ByteArray, nonce: Long, amount: Long): ByteArray {
         require(address.isNotBlank() && amount > 0)
@@ -42,6 +48,15 @@ class DefaultAddressProvider(
                 val script = bitcoinRpc?.validateAddress(address) ?: error("invalid Bitcoin address")
                 ChainRecipient.commitment("bitcoin", chainId, fieldTag, vaultId, nonce, script.hexToBytes(), amount)
             }
+            "firo" -> {
+                val script = firoRpc?.validateAddress(address) ?: error("invalid transparent Firo address")
+                ChainRecipient.commitment("firo", chainId, fieldTag, vaultId, nonce, script.hexToBytes(), amount)
+            }
+            "parano1d" -> {
+                val validated = parano1dRpc?.validateAddress(address) ?: error("invalid Parano1d address")
+                require(address == validated.canonical) { "non-canonical Parano1d address" }
+                ChainRecipient.commitment("parano1d", chainId, fieldTag, vaultId, nonce, validated.owner, amount)
+            }
             "tron" -> ChainRecipient.commitment("tron", chainId, fieldTag, vaultId, nonce, TronAddress.decode(address), amount)
             "ethereum" -> {
                 val normalized = address.removePrefix("0x").lowercase()
@@ -55,6 +70,7 @@ class DefaultAddressProvider(
     override suspend fun depositAddress(chainId: Int): String = when (chainKeys[chainId]) {
         "monero" -> moneroWallet?.createAddress() ?: configuredDeposits[chainId]?.takeIf { it.isNotBlank() }
             ?: error("Monero wallet or deposit address is required")
+        "parano1d" -> parano1dWallet?.nextAddress() ?: error("Parano1d wallet is required for a fresh deposit address")
         else -> configuredDeposits[chainId]?.takeIf { it.isNotBlank() } ?: error("no deposit address configured for chain $chainId")
     }
 }

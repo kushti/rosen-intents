@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import p2pgate.rosen.offchain.IdentityCertificates
 import p2pgate.rosen.offchain.MessageTypes
+import p2pgate.rosen.offchain.PaymentProofChunks
 import p2pgate.rosen.offchain.ProtocolEnvelope
 import p2pgate.rosen.offchain.RosenDealTerms
 import p2pgate.rosen.offchain.RosenEventKinds
@@ -100,22 +101,32 @@ class ServiceNostrWorker(
         val poolId = (if (request.reportKind == 0) terms.sourcePoolId else terms.destinationPoolId).toHex()
         val catalogs = catalogs(poolId)
         val messenger = PrivateNostrMessenger(gateway, BigInteger(record.perDealNostrSecret, 16))
+        val proofChunks = PaymentProofChunks.split(request.proof)
         catalogs.forEach { catalog ->
-            val requestId = digestId(record.dealId, "payment:${request.reportKind}:${request.transactionId}:${request.eventIndex}:$reportHeight:${catalog.operatorIndex}")
-            val envelope = envelope(record, requestId, MessageTypes.PAYMENT_STAMP_REQUEST, JsonObject(mapOf(
-                "dealId" to JsonPrimitive(record.dealId),
-                "encodedTerms" to JsonPrimitive(record.encodedTerms),
-                "reportKind" to JsonPrimitive(request.reportKind),
-                "address" to JsonPrimitive(request.address),
-                "txid" to JsonPrimitive(request.transactionId),
-                "eventIndex" to JsonPrimitive(request.eventIndex),
-                "proof" to JsonPrimitive(request.proof ?: ""),
-                "reportHeight" to JsonPrimitive(reportHeight),
-                "currentHeight" to JsonPrimitive(currentHeight),
-                "expiresAt" to JsonPrimitive(record.expiresAt.toString()),
-            ))).sign(ownerSecret)
-            val wrap = messenger.send(envelope, 24107, catalog.nostrPubkey.hexToBytes(), clockSeconds())
-            store.recordNostrOutcome(wrap.id, "sent:payment:${request.reportKind}:${catalog.operatorIndex}")
+            proofChunks.forEach { chunk ->
+                val chunkSuffix = if (chunk.count == 1) "" else ":proofChunk:${chunk.index}"
+                val requestId = digestId(record.dealId, "payment:${request.reportKind}:${request.transactionId}:${request.eventIndex}:$reportHeight:${catalog.operatorIndex}$chunkSuffix")
+                val body = JsonObject(buildMap {
+                    put("dealId", JsonPrimitive(record.dealId))
+                    put("encodedTerms", JsonPrimitive(record.encodedTerms))
+                    put("reportKind", JsonPrimitive(request.reportKind))
+                    put("address", JsonPrimitive(request.address))
+                    put("txid", JsonPrimitive(request.transactionId))
+                    put("eventIndex", JsonPrimitive(request.eventIndex))
+                    put("proof", JsonPrimitive(chunk.text))
+                    put("reportHeight", JsonPrimitive(reportHeight))
+                    put("currentHeight", JsonPrimitive(currentHeight))
+                    put("expiresAt", JsonPrimitive(record.expiresAt.toString()))
+                    if (chunk.count > 1) {
+                        put("proofChunkIndex", JsonPrimitive(chunk.index))
+                        put("proofChunkCount", JsonPrimitive(chunk.count))
+                        put("proofDigest", JsonPrimitive(chunk.digest))
+                    }
+                })
+                val envelope = envelope(record, requestId, MessageTypes.PAYMENT_STAMP_REQUEST, body).sign(ownerSecret)
+                val wrap = messenger.send(envelope, 24107, catalog.nostrPubkey.hexToBytes(), clockSeconds())
+                store.recordNostrOutcome(wrap.id, "sent:payment:${request.reportKind}:${catalog.operatorIndex}")
+            }
         }
         return catalogs.size
     }
