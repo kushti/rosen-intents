@@ -46,7 +46,7 @@ class RosenMoneroEndToEndSpec {
         val daemon = FakeDaemonRpc()
         val wallet = FakeWalletRpc()
         val txid = "9e".repeat(32)
-        daemon.txs[txid] = DaemonTx(txid, 1990, false)
+        daemon.txs[txid] = DaemonTx(txid, 1990, false, 0uL, listOf(txid))
         daemon.headers[1990] = DaemonBlockHeader(1990, "ef".repeat(32))
         val relay = LocalNostrRelay()
         val traceStore = InMemoryTraceStore()
@@ -89,7 +89,7 @@ class RosenMoneroEndToEndSpec {
             assertTrue(env.indexer.apply(sourceTransaction))
 
             val destinationTxid = "8e".repeat(32)
-            daemon.txs[destinationTxid] = DaemonTx(destinationTxid, 1990, false)
+            daemon.txs[destinationTxid] = DaemonTx(destinationTxid, 1990, false, 0uL, listOf(destinationTxid))
             val destinationStamps = (0 until 5).map { index ->
                 val signer = PaymentOperator(env.indexer, InMemorySafetyStore(), destinationPool, index, env.operatorBigInteger(index), traceSink)
                 val pipeline = RosenMoneroPipeline(env.indexer, p2pgate.monero.verifier.InMemoryRosenWatchStore(), daemon, wallet, signer, p2pgate.monero.Network.MAINNET, 10, RecordingEventLog())

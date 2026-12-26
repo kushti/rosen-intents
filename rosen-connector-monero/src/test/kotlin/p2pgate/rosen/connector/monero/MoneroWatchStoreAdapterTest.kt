@@ -2,7 +2,9 @@ package p2pgate.rosen.connector.monero
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import p2pgate.monero.verifier.RosenBindResult
 import p2pgate.monero.verifier.RosenWatchEntry
+import p2pgate.monero.verifier.RosenWatchPayment
 import p2pgate.monero.verifier.RosenWatchStatus
 import p2pgate.rosen.evidence.EventLocator
 import p2pgate.rosen.evidence.InMemoryEvidenceWatchStore
@@ -35,5 +37,47 @@ class MoneroWatchStoreAdapterTest {
         assertEquals(1, adapter.find(entry.dealId, 1)?.reportKind)
         assertEquals("source-address", adapter.find(entry.dealId, 0)?.address)
         assertEquals("address", adapter.find(entry.dealId, 1)?.address)
+    }
+
+    @Test
+    fun `adapter binds a payment set and holds every txid and output key`() {
+        val store = InMemoryEvidenceWatchStore()
+        val adapter = MoneroWatchStoreAdapter(store)
+        fun open(deal: String) = RosenWatchEntry(deal, byteArrayOf(1), "address", 0, 100_000uL, 1000, 10)
+        fun bound(deal: String, digest: String, vararg payments: RosenWatchPayment) = open(deal).copy(
+            status = RosenWatchStatus.CONFIRMING, txid = payments.first().txid, proof = payments.first().proof,
+            inclusionHeight = payments.first().inclusionHeight, inclusionBlockHash = payments.first().inclusionBlockHash,
+            eventDigest = digest, payments = payments.toList(),
+        )
+        val a = "0a".repeat(32)
+        val b = "0b".repeat(32)
+        adapter.register(open(a))
+        adapter.register(open(b))
+        val set = bound(
+            a, "d1".repeat(32),
+            RosenWatchPayment("11".repeat(32), "p1", 100, "block", listOf("k1")),
+            RosenWatchPayment("22".repeat(32), "p2", 101, "other", listOf("k2")),
+        )
+        assertEquals(RosenBindResult.Bound, adapter.bind(set))
+        assertEquals(set.payments, adapter.find(a, 0)?.payments)
+        assertEquals(a, adapter.dealForTxid("22".repeat(32)))
+        assertEquals(
+            RosenBindResult.TxidTaken,
+            adapter.bind(bound(b, "d2".repeat(32), RosenWatchPayment("22".repeat(32), "p", 100, "block", listOf("k3")))),
+        )
+        assertEquals(
+            RosenBindResult.OutputKeyTaken,
+            adapter.bind(bound(b, "d2".repeat(32), RosenWatchPayment("33".repeat(32), "p", 100, "block", listOf("k2")))),
+        )
+        adapter.unbind(set)
+        assertEquals(null, adapter.dealForTxid("22".repeat(32)))
+        assertEquals(RosenWatchStatus.WATCHING, adapter.find(a, 0)?.status)
+
+        // A status change goes through to the store, and a reorged binding is not released.
+        assertEquals(RosenBindResult.Bound, adapter.bind(set))
+        assertEquals(true, adapter.transition(set, RosenWatchStatus.REORGED))
+        adapter.unbind(set)
+        assertEquals(RosenWatchStatus.REORGED, adapter.find(a, 0)?.status)
+        assertEquals(a, adapter.dealForTxid("22".repeat(32)))
     }
 }

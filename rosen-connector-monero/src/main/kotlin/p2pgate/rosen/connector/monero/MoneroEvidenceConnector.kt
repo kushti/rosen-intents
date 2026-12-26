@@ -17,6 +17,18 @@ class MoneroWatchStoreAdapter(
 
     override fun update(entry: RosenWatchEntry) = store.update(entry.toEvidence(chainKey))
 
+    override fun bind(entry: RosenWatchEntry): RosenBindResult = when (store.bind(entry.toEvidence(chainKey))) {
+        EvidenceBindResult.Bound -> RosenBindResult.Bound
+        EvidenceBindResult.AlreadyBound -> RosenBindResult.AlreadyBound
+        EvidenceBindResult.LocatorTaken -> RosenBindResult.TxidTaken
+        EvidenceBindResult.OutputKeyTaken -> RosenBindResult.OutputKeyTaken
+    }
+
+    override fun unbind(entry: RosenWatchEntry) = store.unbind(entry.toEvidence(chainKey))
+
+    override fun transition(entry: RosenWatchEntry, status: RosenWatchStatus): Boolean =
+        store.transition(entry.toEvidence(chainKey), EvidenceWatchStatus.valueOf(status.name))
+
     override fun dealForTxid(txid: String): String? = store.dealForLocator(chainKey, EventLocator(txid))
 
     override fun byStatus(vararg statuses: RosenWatchStatus): List<RosenWatchEntry> =
@@ -58,24 +70,31 @@ class MoneroEvidenceConnector(
         RosenMoneroPipeline.RegisterResult.Conflict -> RegisterResult.Conflict
     }
 
-    override suspend fun attest(request: EvidenceRequest): AttestOutcome = when (
-        val outcome = pipeline.attest(
-            request.dealId, request.locator.transactionId, request.proof.orEmpty(),
-            request.reportHeight, request.currentHeight, request.now, request.reportKind,
-        )
-    ) {
-        is RosenMoneroPipeline.AttestOutcome.Accepted -> AttestOutcome.Accepted(outcome.stamp)
-        is RosenMoneroPipeline.AttestOutcome.Pending -> AttestOutcome.Pending(outcome.confirmations, outcome.required)
-        is RosenMoneroPipeline.AttestOutcome.Rejected -> AttestOutcome.Rejected(outcome.reason)
+    override suspend fun attest(request: EvidenceRequest): AttestOutcome {
+        return when (
+            val outcome = pipeline.attest(request.dealId, paymentsOf(request), request.reportHeight, request.currentHeight, request.now, request.reportKind)
+        ) {
+            is RosenMoneroPipeline.AttestOutcome.Accepted -> AttestOutcome.Accepted(outcome.stamp)
+            is RosenMoneroPipeline.AttestOutcome.Pending -> AttestOutcome.Pending(outcome.confirmations, outcome.required)
+            // Not final: the watch stays open, and a complete set can be sent until it expires.
+            is RosenMoneroPipeline.AttestOutcome.Short -> AttestOutcome.Rejected(SHORT_REASON)
+            is RosenMoneroPipeline.AttestOutcome.Rejected -> AttestOutcome.Rejected(outcome.reason)
+        }
     }
 
-    override suspend fun collect(request: EvidenceRequest): Evaluation = when (
-        val outcome = pipeline.collect(request.dealId, request.locator.transactionId, request.proof.orEmpty(), request.now, request.reportKind)
-    ) {
-        is RosenMoneroPipeline.CollectOutcome.Accepted -> Evaluation.Accepted(outcome.inclusionHeight, outcome.inclusionBlockHash, outcome.eventDigest.hexToBytes())
-        is RosenMoneroPipeline.CollectOutcome.Pending -> Evaluation.Pending(null, null, outcome.confirmations, outcome.required)
-        is RosenMoneroPipeline.CollectOutcome.Rejected -> Evaluation.Rejected(outcome.reason)
+    override suspend fun collect(request: EvidenceRequest): Evaluation {
+        return when (val outcome = pipeline.collect(request.dealId, paymentsOf(request), request.now, request.reportKind)) {
+            is RosenMoneroPipeline.CollectOutcome.Accepted -> Evaluation.Accepted(outcome.inclusionHeight, outcome.inclusionBlockHash, outcome.eventDigest.hexToBytes())
+            is RosenMoneroPipeline.CollectOutcome.Pending -> Evaluation.Pending(null, null, outcome.confirmations, outcome.required)
+            is RosenMoneroPipeline.CollectOutcome.Short -> Evaluation.Rejected(SHORT_REASON)
+            is RosenMoneroPipeline.CollectOutcome.Rejected -> Evaluation.Rejected(outcome.reason)
+        }
     }
+
+    /** The request's payments: its single locator and proof, or its complete set. A Monero payment has no event index. */
+    private fun paymentsOf(request: EvidenceRequest): List<MoneroPaymentProof> =
+        request.payments.ifEmpty { listOf(EvidenceProof(request.locator, request.proof)) }
+            .map { MoneroPaymentProof(it.locator.transactionId, it.proof.orEmpty()) }
 
     override suspend fun isCurrent(stamp: p2pgate.rosen.offchain.nostr.PaymentStamp): Boolean = pipeline.isCurrent(stamp)
     override suspend fun checkReorgs() = pipeline.checkReorgs()
@@ -84,6 +103,11 @@ class MoneroEvidenceConnector(
         "moneroDaemon" to runCatching { daemon.getInfo() }.isSuccess,
         "moneroWallet" to runCatching { wallet.getHeight() }.isSuccess,
     ))
+
+    private companion object {
+        /** The reason a requester already gets for an underpaid deal. */
+        const val SHORT_REASON = "wrong_amount"
+    }
 }
 
 private fun RosenWatchEntry.toEvidence(chainKey: String) = EvidenceWatch(
@@ -104,6 +128,7 @@ private fun RosenWatchEntry.toEvidence(chainKey: String) = EvidenceWatch(
     inclusionBlockHash = inclusionBlockHash,
     eventDigest = eventDigest,
     rejectReason = rejectReason,
+    payments = payments.map { EvidencePayment(EventLocator(it.txid), it.proof, it.inclusionHeight, it.inclusionBlockHash, it.outputKeys) },
 )
 
 private fun EvidenceWatch.toMonero() = RosenWatchEntry(
@@ -121,4 +146,5 @@ private fun EvidenceWatch.toMonero() = RosenWatchEntry(
     inclusionBlockHash = inclusionBlockHash,
     eventDigest = eventDigest,
     rejectReason = rejectReason,
+    payments = payments.map { RosenWatchPayment(it.locator.transactionId, it.proof.orEmpty(), it.inclusionHeight, it.inclusionBlockHash, it.outputKeys) },
 )

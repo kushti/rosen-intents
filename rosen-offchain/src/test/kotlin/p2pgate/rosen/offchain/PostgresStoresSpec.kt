@@ -52,6 +52,7 @@ class PostgresStoresSpec {
         }
         PostgresSafetyStore(jdbcUrl).use { store ->
             assertEquals(ReservationResult.CONFLICT, store.reserveNonce(vault, 0, otherDeal, 200, 150))
+            txidSetRules(store)
         }
 
         val operators = 8

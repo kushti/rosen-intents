@@ -60,6 +60,85 @@ class EvidenceWatchStoreTest {
         }
     }
 
+    @Test
+    fun `binding a payment set is atomic in memory and in Postgres`() {
+        bindingRules(InMemoryEvidenceWatchStore())
+        PostgresEvidenceWatchStore(jdbcUrl).use { bindingRules(it) }
+        // Claims and the set survive a restart.
+        PostgresEvidenceWatchStore(jdbcUrl).use { store ->
+            val restored = store.find("monero", "0a".repeat(32), 0)
+            assertEquals(listOf("11".repeat(32), "22".repeat(32)), restored?.payments?.map { it.locator.transactionId })
+            assertEquals(listOf("k1", "k2"), restored?.payments?.first()?.outputKeys)
+            assertEquals("0a".repeat(32), store.dealForLocator("monero", EventLocator("22".repeat(32))))
+        }
+    }
+
+    private fun bindingRules(store: EvidenceWatchStore) {
+        fun open(deal: String) = EvidenceWatch(
+            chainId = "monero", dealId = deal, encodedTerms = byteArrayOf(0), address = "address",
+            recipientCommitment = ByteArray(0), assetId = ByteArray(0), reportKind = 0,
+            amount = 100_000uL, expiresAt = 1000, minConfirmations = 1,
+        )
+        fun payment(txid: String, vararg keys: String) = EvidencePayment(EventLocator(txid), "proof", 100, "block", keys.toList())
+        fun bound(deal: String, digest: String, vararg payments: EvidencePayment) = open(deal).copy(
+            status = EvidenceWatchStatus.CONFIRMING, locator = payments.first().locator, proof = payments.first().proof,
+            inclusionHeight = payments.first().inclusionHeight, inclusionBlockHash = payments.first().inclusionBlockHash,
+            eventDigest = digest, payments = payments.toList(),
+        )
+        val a = "0a".repeat(32)
+        val b = "0b".repeat(32)
+        val c = "0c".repeat(32)
+        listOf(a, b, c).forEach { store.register(open(it)) }
+        val first = bound(a, "d1".repeat(32), payment("11".repeat(32), "k1", "k2"), payment("22".repeat(32), "k3"))
+
+        assertEquals(EvidenceBindResult.Bound, store.bind(first))
+        assertEquals(a, store.dealForLocator("monero", EventLocator("22".repeat(32))))
+        assertEquals(2, store.find("monero", a, 0)?.payments?.size)
+        // The same binding again, as after a restart, and its move to SIGNED.
+        assertEquals(EvidenceBindResult.Bound, store.bind(first.copy(status = EvidenceWatchStatus.SIGNED)))
+        // Another digest for the same watch.
+        assertEquals(EvidenceBindResult.AlreadyBound, store.bind(bound(a, "d2".repeat(32), payment("33".repeat(32), "k4"), payment("44".repeat(32), "k5"))))
+        // A second deal cannot take the set's second payment, or an output key the set already counted.
+        assertEquals(EvidenceBindResult.LocatorTaken, store.bind(bound(b, "d3".repeat(32), payment("22".repeat(32), "k6"), payment("55".repeat(32), "k7"))))
+        assertEquals(EvidenceBindResult.OutputKeyTaken, store.bind(bound(b, "d3".repeat(32), payment("55".repeat(32), "k3"), payment("66".repeat(32), "k7"))))
+        assertEquals(EvidenceWatchStatus.WATCHING, store.find("monero", b, 0)?.status)
+        assertEquals(null, store.dealForLocator("monero", EventLocator("55".repeat(32))))
+
+        // A binding that was never signed can be released; a signed one cannot.
+        val unsigned = bound(b, "d3".repeat(32), payment("55".repeat(32), "k8"), payment("66".repeat(32), "k9"))
+        assertEquals(EvidenceBindResult.Bound, store.bind(unsigned))
+        store.unbind(unsigned)
+        assertEquals(null, store.find("monero", b, 0)?.eventDigest)
+        assertEquals(null, store.dealForLocator("monero", EventLocator("66".repeat(32))))
+        assertEquals(EvidenceBindResult.Bound, store.bind(bound(c, "d4".repeat(32), payment("66".repeat(32), "k9"), payment("77".repeat(32), "k8"))))
+        store.unbind(first)
+        assertEquals(EvidenceWatchStatus.SIGNED, store.find("monero", a, 0)?.status)
+        assertEquals(a, store.dealForLocator("monero", EventLocator("11".repeat(32))))
+
+        // A late request with the digest of a SIGNED binding changes nothing: no downgrade, no rewrite.
+        val late = first.copy(payments = first.payments.map { it.copy(inclusionBlockHash = "other") })
+        assertEquals(EvidenceBindResult.Bound, store.bind(late))
+        store.unbind(late)
+        assertEquals(EvidenceWatchStatus.SIGNED, store.find("monero", a, 0)?.status)
+        assertEquals("block", store.find("monero", a, 0)?.payments?.last()?.inclusionBlockHash)
+
+        // A status change applies only while the stored watch still holds the digest it was decided on,
+        // and REORGED is final: it is not released and not changed again.
+        val held = store.find("monero", c, 0)!!
+        assertEquals(false, store.transition(open(c), EvidenceWatchStatus.EXPIRED))
+        assertEquals(EvidenceWatchStatus.CONFIRMING, store.find("monero", c, 0)?.status)
+        assertEquals(true, store.transition(held, EvidenceWatchStatus.REORGED))
+        store.unbind(held)
+        assertEquals(false, store.transition(held, EvidenceWatchStatus.EXPIRED))
+        assertEquals(EvidenceWatchStatus.REORGED, store.find("monero", c, 0)?.status)
+        assertEquals(held.eventDigest, store.find("monero", c, 0)?.eventDigest)
+        assertEquals(c, store.dealForLocator("monero", EventLocator("77".repeat(32))))
+
+        // A reorged watch takes no new binding.
+        store.update(store.find("monero", a, 0)!!.copy(status = EvidenceWatchStatus.REORGED))
+        assertEquals(EvidenceBindResult.AlreadyBound, store.bind(first))
+    }
+
     private fun watch(chain: String, kind: Int, index: Long) = EvidenceWatch(
         chainId = chain, dealId = "01".repeat(32), encodedTerms = byteArrayOf(0), address = "address",
         recipientCommitment = ByteArray(32) { 1 }, assetId = ByteArray(32), reportKind = kind,

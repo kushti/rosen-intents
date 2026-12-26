@@ -20,6 +20,8 @@ data class PaymentRequest(
     val now: Long,
     val txid: String,
     val expiresAt: Long,
+    /** The other txids when the event digest covers several payments; all are reserved together with [txid]. */
+    val additionalTxids: List<String> = emptyList(),
 )
 
 sealed interface OperatorResult<out T> {
@@ -112,7 +114,7 @@ class PaymentOperator(
         if (!ReportHeightPolicy.acceptable(request.reportHeight, request.currentHeight, deal.longs(7)[2])) {
             return OperatorResult.Rejected("stale_report_height")
         }
-        when (safetyStore.reserveTxid(request.txid, request.dealId, request.expiresAt, request.now)) {
+        when (safetyStore.reserveTxids(listOf(request.txid) + request.additionalTxids, request.dealId, request.expiresAt, request.now)) {
             ReservationResult.EXPIRED -> return OperatorResult.Rejected("expired")
             ReservationResult.CONFLICT -> return OperatorResult.Rejected("txid_conflict")
             else -> Unit

@@ -14,10 +14,19 @@ class FakeDaemonRpc(
     val txs = mutableMapOf<String, DaemonTx>()
     val headers = mutableMapOf<Long, DaemonBlockHeader>()
 
+    /** Blocks set by a test; a height without one is built from [headers] and the mined [txs] at that height. */
+    val blocks = mutableMapOf<Long, DaemonBlock>()
+
     override suspend fun getTransactions(txids: List<String>): List<DaemonTx> = txids.mapNotNull { txs[it] }
     override suspend fun getInfo(): DaemonInfo = DaemonInfo(height, targetHeight)
     override suspend fun getBlockHeaderByHeight(height: Long): DaemonBlockHeader =
         headers[height] ?: throw MoneroRpcException("no block header at height $height")
+
+    override suspend fun getBlockByHeight(height: Long): DaemonBlock = blocks[height] ?: DaemonBlock(
+        height,
+        getBlockHeaderByHeight(height).hash,
+        txs.values.filter { it.blockHeight == height && !it.inPool }.map { it.txHash.lowercase() },
+    )
 }
 
 class FakeWalletRpc(
@@ -25,7 +34,10 @@ class FakeWalletRpc(
 ) : MoneroWalletRpc {
     var alive = true
 
-    override suspend fun checkTxProof(txid: String, address: String, message: String, proof: String): TxProofResult = result
+    /** Per-txid verdicts; a txid without one gets [result]. */
+    val results = mutableMapOf<String, TxProofResult>()
+
+    override suspend fun checkTxProof(txid: String, address: String, message: String, proof: String): TxProofResult = results[txid] ?: result
     override suspend fun getHeight(): Long =
         if (alive) 2_000L else throw MoneroRpcException("wallet rpc down")
 }

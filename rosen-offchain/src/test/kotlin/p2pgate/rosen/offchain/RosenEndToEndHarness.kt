@@ -196,7 +196,7 @@ internal class RosenEndToEndHarness : AutoCloseable {
     }
 
     suspend fun publishPayment(reportKind: Int, txid: String, reportHeight: Long = 1000, currentHeight: Long = 1000): PaymentRun {
-        daemon.txs[txid] = DaemonTx(txid, 1990, false)
+        daemon.txs[txid] = DaemonTx(txid, 1990, false, 0uL, listOf(txid))
         val pool = if (reportKind == 0) env.sourcePoolIdBytes() else env.destinationPoolIdBytes()
         val stamps = mutableListOf<PaymentStamp>()
         val eventIds = mutableListOf<String>()
