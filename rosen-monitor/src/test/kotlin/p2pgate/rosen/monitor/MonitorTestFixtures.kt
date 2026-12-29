@@ -57,6 +57,7 @@ class MonitorFixture(
         destinationChain: Int = 2,
         destinationAsset: ByteArray = ByteArray(32) { 22 },
         minimumReceiveAmount: Long = 95_000,
+        change: (ChainTransaction) -> ChainTransaction = { it },
     ): ChainTransaction {
         val terms = terms(nonce, sourceVaultId, sourceChain, sourceAsset, sourceAmount, destinationChain, destinationAsset, minimumReceiveAmount)
         val encoded = terms.encode()
@@ -67,7 +68,7 @@ class MonitorFixture(
             StampEvents.preDeal(secret, 100, stamp, terms.dealId.toHex())
         }
         val quorum = StampEvents.collectPreDeal(events, manifest.deploymentId, poolId.hexToBytes(), sourceVaultId.hexToBytes(), nonce, terms.dealId, operators.map(RosenSchnorr::publicKey), 100)!!
-        return submit(RosenTransactionFactory.commit(indexer, terms, request.serviceSignature, quorum, ByteArray(33) { 1 }, byteArrayOf(1), "commit-$height", height))
+        return submit(change(RosenTransactionFactory.commit(indexer, terms, request.serviceSignature, quorum, ByteArray(33) { 1 }, byteArrayOf(1), "commit-$height", height)))
     }
 
     fun addVault(secondVaultId: String, height: Int) {
@@ -122,12 +123,13 @@ class MonitorFixture(
         indexer, deal(), indexer.disputes.values.single().box, funding(), "mergeDestination-$height", height,
     ))
 
-    fun announceWithdrawal(height: Int): ChainTransaction = submit(RosenTransactionFactory.announceWithdrawal(indexer, vaultId, "announce-$height", height))
+    fun announceWithdrawal(height: Int, change: (ChainTransaction) -> ChainTransaction = { it }): ChainTransaction =
+        submit(change(RosenTransactionFactory.announceWithdrawal(indexer, vaultId, "announce-$height", height)))
 
-    fun completeWithdrawal(height: Int): ChainTransaction {
+    fun completeWithdrawal(height: Int, change: (ChainTransaction) -> ChainTransaction = { it }): ChainTransaction {
         val vault = indexer.vaults.getValue(vaultId).box
         val recipient = RosenBox("withdraw-recipient-$height", "other", vault.value, height, vault.tokens, emptyMap())
-        return submit(RosenTransactionFactory.completeWithdrawal(indexer, vaultId, listOf(recipient), "withdraw-$height", height))
+        return submit(change(RosenTransactionFactory.completeWithdrawal(indexer, vaultId, listOf(recipient), "withdraw-$height", height)))
     }
 
     fun reject(transaction: ChainTransaction) {

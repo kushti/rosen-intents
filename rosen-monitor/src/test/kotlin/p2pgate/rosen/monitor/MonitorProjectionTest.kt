@@ -6,6 +6,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import p2pgate.rosen.offchain.ChainTransaction
+import p2pgate.rosen.offchain.RosenBox
 import p2pgate.rosen.offchain.toHex
 import p2pgate.rosen.offchain.RosenTransactionFactory
 
@@ -123,6 +125,25 @@ class MonitorProjectionTest {
         val malformed = announcement.copy(outputs = listOf(announcement.outputs[0].copy(value = announcement.outputs[0].value - 1)))
         rejected.reject(malformed)
         assertTrue(rejected.store.allIssues().any { it.rule == "UNRECOGNIZED_TRACKED_SPEND" && it.active })
+    }
+
+    @Test
+    fun `commit and withdrawal are projected when the vault is not the first input`() {
+        val fixture = MonitorFixture()
+        fixture.bootstrap()
+        val vaultSecond = { tx: ChainTransaction ->
+            val other = RosenBox("other-${tx.id}", "other", 1_000_000, tx.height, emptyList(), emptyMap())
+            tx.copy(
+                inputs = listOf(other) + tx.inputs,
+                context = mapOf(1 to tx.context.getValue(0)),
+                signatureLists = tx.signatureLists.mapKeys { 1 },
+            )
+        }
+        fixture.commit(change = vaultSecond)
+        assertEquals(MonitorDealState.ACTIVE, fixture.store.allDeals().single().state)
+        fixture.announceWithdrawal(30, vaultSecond)
+        fixture.completeWithdrawal(5071, vaultSecond)
+        assertEquals(listOf("COMMIT", "ANNOUNCE_WITHDRAWAL", "COMPLETE_WITHDRAWAL"), fixture.store.allEvents().map { it.type }.filter { it != "ADMIT_OPERATOR" })
     }
 
     @Test

@@ -50,20 +50,58 @@ class RosenFactoryContractSpec {
     @Test
     fun `indexer follows a commit whose outputs come after other outputs`() {
         val env = FactoryEnvironment()
-        val terms = RosenDealTerms(
-            env.vaultIdBytes(), 1, 1, ByteArray(32) { 21 }, ByteArray(32) { 1 }, ByteArray(32) { 2 }, env.backupRecipientHash(),
-            100_000, 2, ByteArray(32) { 22 }, ByteArray(32) { 3 }, 95_000, 100,
-            env.sourcePoolIdBytes(), env.destinationPoolIdBytes(), 100_000, 2_000_000,
-        )
-        val (tree, proof) = env.commitTreeUpdate(terms)
-        val commit = RosenTransactionFactory.commit(
-            env.indexer, terms, RosenSchnorr.sign(env.ownerBigInteger(), RosenProtocol.serviceMessage(terms.encode())),
-            env.quorum(RosenProtocol.preDealMessage(env.attestationPoolIdBytes(), terms.dealId)), tree, proof, "commit", 1000,
-        ).let { tx -> tx.copy(outputs = listOf(plainBox(), strayBox("deal")) + tx.outputs).withVariables(0, 0 to 2, 7 to 3) }
+        val commit = commit(env)
+            .let { tx -> tx.copy(outputs = listOf(plainBox(), strayBox("deal")) + tx.outputs).withVariables(0, 0 to 2, 7 to 3) }
         assertTrue(env.verifyCommit(commit))
         assertTrue(env.indexer.apply(commit))
         assertEquals("commit:0", env.indexer.vaults.values.single().box.id)
         assertEquals("commit:1", env.indexer.deals.values.single().box.id)
+    }
+
+    @Test
+    fun `indexer follows a commit that spends the vault after another input`() {
+        val env = FactoryEnvironment()
+        val commit = commit(env).withVaultAfter(env.feeInput())
+        assertTrue(env.verifyAction(env.vaultTree(), 1, commit, byteVars = setOf(0, 7)))
+        assertTrue(env.indexer.apply(commit))
+        assertEquals("commit:0", env.indexer.vaults.values.single().box.id)
+        assertEquals("commit:1", env.indexer.deals.values.single().box.id)
+    }
+
+    @Test
+    fun `indexer follows a withdrawal announcement that adds ERG to the vault`() {
+        val env = FactoryEnvironment()
+        val vaultId = env.vaultIdBytes().toHex()
+        val value = env.indexer.vaults.getValue(vaultId).box.value
+        val announcement = RosenTransactionFactory.announceWithdrawal(env.indexer, vaultId, "announce", 1000).let { tx ->
+            tx.copy(inputs = tx.inputs + env.feeInput(), outputs = listOf(tx.outputs[0].copy(value = value + 500_000)))
+        }
+        assertTrue(env.verifyAction(env.vaultTree(), 0, announcement, byteVars = setOf(0), secrets = listOf(env.ownerSecret())))
+        assertTrue(env.indexer.apply(announcement))
+        assertEquals(announcement.outputs[0], env.indexer.vaults.getValue(vaultId).box)
+    }
+
+    @Test
+    fun `indexer follows a withdrawal announcement that spends the vault after another input`() {
+        val env = FactoryEnvironment()
+        val vaultId = env.vaultIdBytes().toHex()
+        val announcement = RosenTransactionFactory.announceWithdrawal(env.indexer, vaultId, "announce", 1000).withVaultAfter(env.feeInput())
+        assertTrue(env.verifyAction(env.vaultTree(), 1, announcement, byteVars = setOf(0), secrets = listOf(env.ownerSecret())))
+        assertTrue(env.indexer.apply(announcement))
+        assertEquals(announcement.outputs[0], env.indexer.vaults.getValue(vaultId).box)
+    }
+
+    @Test
+    fun `indexer follows a withdrawal that spends the vault after another input`() {
+        val env = FactoryEnvironment()
+        val vaultId = env.vaultIdBytes().toHex()
+        assertTrue(env.indexer.apply(RosenTransactionFactory.announceWithdrawal(env.indexer, vaultId, "announce", 1000)))
+        val vault = env.indexer.vaults.getValue(vaultId).box
+        val recipient = RosenBox("withdraw:0", env.ownerTreeHash(), vault.value, 6041, vault.tokens, emptyMap())
+        val withdrawal = RosenTransactionFactory.completeWithdrawal(env.indexer, vaultId, listOf(recipient), "withdraw", 6041).withVaultAfter(env.feeInput())
+        assertTrue(env.verifyAction(env.vaultTree(), 1, withdrawal, byteVars = setOf(0), secrets = listOf(env.ownerSecret())))
+        assertTrue(env.indexer.apply(withdrawal))
+        assertFalse(vaultId in env.indexer.vaults)
     }
 
     @Test
@@ -355,6 +393,26 @@ class RosenFactoryContractSpec {
         assertTrue(env.indexer.apply(report))
         assertEquals("report:0", env.indexer.deals.values.single().box.id)
     }
+
+    private fun commit(env: FactoryEnvironment): ChainTransaction {
+        val terms = RosenDealTerms(
+            env.vaultIdBytes(), 1, 1, ByteArray(32) { 21 }, ByteArray(32) { 1 }, ByteArray(32) { 2 }, env.backupRecipientHash(),
+            100_000, 2, ByteArray(32) { 22 }, ByteArray(32) { 3 }, 95_000, 100,
+            env.sourcePoolIdBytes(), env.destinationPoolIdBytes(), 100_000, 2_000_000,
+        )
+        val (tree, proof) = env.commitTreeUpdate(terms)
+        return RosenTransactionFactory.commit(
+            env.indexer, terms, RosenSchnorr.sign(env.ownerBigInteger(), RosenProtocol.serviceMessage(terms.encode())),
+            env.quorum(RosenProtocol.preDealMessage(env.attestationPoolIdBytes(), terms.dealId)), tree, proof, "commit", 1000,
+        )
+    }
+
+    /** Puts [other] at input 0 with a misleading variable 1. The vault moves to input 1 and keeps its own variables. */
+    private fun ChainTransaction.withVaultAfter(other: RosenBox) = copy(
+        inputs = listOf(other) + inputs,
+        context = mapOf(0 to mapOf(1 to byteArrayOf(99)), 1 to context.getValue(0)),
+        signatureLists = if (signatureLists.isEmpty()) emptyMap() else mapOf(1 to signatureLists.getValue(0)),
+    )
 
     private fun plainBox() = RosenBox("plain", "other", 1_000_000, 100, emptyList(), emptyMap())
 
