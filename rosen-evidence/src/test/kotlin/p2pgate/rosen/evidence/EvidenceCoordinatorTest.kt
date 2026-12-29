@@ -41,11 +41,12 @@ class EvidenceCoordinatorTest {
             100_000uL, 1000, 1, status = EvidenceWatchStatus.SIGNED, eventDigest = stamp.eventDigest,
         ))
         assertTrue(coordinator.isCurrent(stamp))
-        coordinator.requireCurrent(terms.dealId.toHex(), stamp.eventDigest.hexToBytes())
+        coordinator.requireCurrent(terms.dealId.toHex(), 0, stamp.eventDigest.hexToBytes())
+        assertFailsWith<IllegalStateException> { coordinator.requireCurrent(terms.dealId.toHex(), 1, stamp.eventDigest.hexToBytes()) }
         assertEquals(1, coordinator.signedWatches().size)
         coordinator.checkReorgs()
         assertEquals(1, connector.reorgs)
-        assertFailsWith<IllegalStateException> { coordinator.requireCurrent("02".repeat(32), ByteArray(32)) }
+        assertFailsWith<IllegalStateException> { coordinator.requireCurrent("02".repeat(32), 0, ByteArray(32)) }
     }
 }
 

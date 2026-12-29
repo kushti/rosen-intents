@@ -97,12 +97,12 @@ class OperatorDaemon(
         val signed = watches?.byStatus(null, EvidenceWatchStatus.SIGNED).orEmpty()
         signed.forEach { watch ->
             val dispute = indexer.disputes.values.firstOrNull {
-                it.box.byteLists(7)[1].toHex() == watch.dealId && it.box.longs(6)[3] == 0L
+                it.box.byteLists(7)[1].toHex() == watch.dealId && it.box.longs(6)[2] == watch.reportKind.toLong() && it.box.longs(6)[3] == 0L
             }?.box ?: return@forEach
             if (dispute.byteLists(7)[0].toHex() != config.poolId || runtime.chainHeight >= dispute.longs(6)[1]) return@forEach
             if (dispute.byteLists(8)[config.operatorIndex].isNotEmpty()) return@forEach
             val digest = watch.eventDigest?.hexToBytes() ?: return@forEach
-            val transaction = transactions.vote(watch.dealId, digest, runtime.chainHeight)
+            val transaction = transactions.vote(watch.dealId, watch.reportKind, digest, runtime.chainHeight)
             executeAutomatic(OperatorActionType.VOTE, transaction, "auto:vote:${dispute.id}:${digest.toHex()}")
         }
     }
@@ -117,7 +117,7 @@ class OperatorDaemon(
             val expired = runtime.chainHeight >= dispute.longs(6)[1]
             if (winning == null && !expired) return@forEach
             val dealId = dispute.byteLists(7)[1].toHex()
-            val transaction = transactions.finalizeDispute(dealId, winning, runtime.chainHeight)
+            val transaction = transactions.finalizeDispute(dealId, dispute.longs(6)[2].toInt(), winning, runtime.chainHeight)
             executeAutomatic(OperatorActionType.FINALIZE_DISPUTE, transaction, "auto:finalize:${dispute.id}:${winning?.toHex()}")
         }
     }

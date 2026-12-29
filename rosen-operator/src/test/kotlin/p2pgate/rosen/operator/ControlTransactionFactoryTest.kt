@@ -79,7 +79,7 @@ private class DissolutionFactoryEnvironment {
         )
     }
     val factory = DefaultControlTransactionFactory(
-        indexer, poolId, 0, FundingProvider { funding }, EvidencePolicy { _, _ -> },
+        indexer, poolId, 0, FundingProvider { funding }, EvidencePolicy { _, _, _ -> },
         PoolAvlRegistry(manifest), secrets[0],
     )
 

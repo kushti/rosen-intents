@@ -30,8 +30,8 @@ class OperatorControlServiceTest {
         val transaction = operatorEmptyTransaction(10)
         val factory = object : ControlTransactionFactory {
             override suspend fun openDispute(dealId: String, reportKind: Int, stateVersion: Int) = transaction
-            override suspend fun vote(dealId: String, eventDigest: ByteArray, stateVersion: Int) = transaction
-            override suspend fun finalizeDispute(dealId: String, paidDigest: ByteArray?, stateVersion: Int) = transaction
+            override suspend fun vote(dealId: String, reportKind: Int, eventDigest: ByteArray, stateVersion: Int) = transaction
+            override suspend fun finalizeDispute(dealId: String, reportKind: Int, paidDigest: ByteArray?, stateVersion: Int) = transaction
             override suspend fun dissolveStamp(stateVersion: Int) = DissolveStamp("04".repeat(32), "01".repeat(32), "02".repeat(32), 0, "aa")
             override suspend fun dissolvePool(stamps: List<DissolveStamp>, stateVersion: Int) = transaction
         }
@@ -83,8 +83,14 @@ class OperatorControlServiceTest {
             "id" to JsonPrimitive(dissolution.jsonObject.getValue("id").jsonPrimitive.content),
             "requestHash" to JsonPrimitive(dissolution.jsonObject.getValue("requestHash").jsonPrimitive.content),
         ))
+        assertFailsWith<IllegalArgumentException> {
+            control.execute("prepare_dispute_action", args(
+                "actionType" to JsonPrimitive("VOTE"), "dealId" to JsonPrimitive("deal"),
+                "eventDigest" to JsonPrimitive("aa".repeat(32)), "stateVersion" to JsonPrimitive(10),
+            ))
+        }
         val prepared = control.execute("prepare_dispute_action", args(
-            "actionType" to JsonPrimitive("VOTE"), "dealId" to JsonPrimitive("deal"),
+            "actionType" to JsonPrimitive("VOTE"), "dealId" to JsonPrimitive("deal"), "reportKind" to JsonPrimitive(1),
             "eventDigest" to JsonPrimitive("aa".repeat(32)), "stateVersion" to JsonPrimitive(10),
         ))
         val actionId = prepared.jsonObject.getValue("id").jsonPrimitive.content

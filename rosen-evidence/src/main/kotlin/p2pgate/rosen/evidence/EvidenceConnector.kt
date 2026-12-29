@@ -83,9 +83,9 @@ class EvidenceCoordinator(
         return registry.byChainKey(watch.chainId).isCurrent(stamp)
     }
 
-    suspend fun requireCurrent(dealId: String, eventDigest: ByteArray) {
-        val watch = watches.findByDigest(dealId, null, eventDigest.toHex()) ?: error("payment evidence is not registered for this digest")
-        val stamp = PaymentStamp("", "", dealId, watch.reportKind, eventDigest.toHex(), "0", 0, "")
+    suspend fun requireCurrent(dealId: String, reportKind: Int, eventDigest: ByteArray) {
+        val watch = watches.findByDigest(dealId, reportKind, eventDigest.toHex()) ?: error("payment evidence is not registered for this digest")
+        val stamp = PaymentStamp("", "", dealId, reportKind, eventDigest.toHex(), "0", 0, "")
         require(registry.byChainKey(watch.chainId).isCurrent(stamp)) { "payment evidence is not current" }
     }
 
