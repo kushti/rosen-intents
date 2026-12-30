@@ -1,5 +1,6 @@
 package p2pgate.rosen.service
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -44,15 +45,17 @@ class ServiceDaemon(
         }
         jobs += scope.launch {
             while (isActive) {
-                runCatching {
-                    runtime.connectorHealth = orchestrator.evidenceHealth()
-                    orchestrator.refreshEvidence()
-                    planner.work()
-                    planner.recover()
-                }
+                workOnce()
                 delay(config.workPollMs)
             }
         }
+    }
+
+    suspend fun workOnce() {
+        runStep { runtime.connectorHealth = orchestrator.evidenceHealth() }
+        runStep { orchestrator.refreshEvidence() }
+        runStep { planner.recover() }
+        runStep { planner.work() }
     }
 
     suspend fun syncOnce() {
@@ -61,5 +64,14 @@ class ServiceDaemon(
         runtime.nodeHeight = status.nodeHeight
         runtime.databaseUp = true
         if (status.reorged) planner.recover()
+    }
+
+    private suspend inline fun runStep(block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Throwable) {
+        }
     }
 }
