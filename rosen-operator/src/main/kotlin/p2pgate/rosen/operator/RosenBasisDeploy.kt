@@ -251,7 +251,7 @@ class BasisDriver(
 
     fun verifyDissolution(transaction: JsonObject, tracker: RosenBox, permits: List<RosenBox>) {
         val outputs = transaction.getValue("outputs").jsonArray.map { it.jsonObject }
-        require(outputs.size >= 9) { "dissolution has too few outputs" }
+        require(outputs.size >= 10) { "dissolution has too few outputs" }
         val burnedIds = setOf(tracker.token(0).id) + tracker.byteLists(9).map { it.toHex() }
         require(outputs.all { output ->
             output["assets"]?.jsonArray.orEmpty().none { token -> token.jsonObject.getValue("tokenId").jsonPrimitive.content in burnedIds }
@@ -276,6 +276,15 @@ class BasisDriver(
         }
         require(residual.getValue("value").jsonPrimitive.long == tracker.value && residual["assets"]?.jsonArray.orEmpty().isEmpty()) {
             "wrong dissolution residual output"
+        }
+
+        val actionNft = manifest.dissolveActionNft
+        val action = outputs[9]
+        val actionAssets = action["assets"]?.jsonArray.orEmpty()
+        require(SigmaBridge.blake2b256(action.getValue("ergoTree").jsonPrimitive.content.hexToBytes()).toHex() == manifest.actionScripts.getValue(actionNft) &&
+            actionAssets.size == 1 && actionAssets[0].jsonObject.getValue("tokenId").jsonPrimitive.content == actionNft &&
+            actionAssets[0].jsonObject.getValue("amount").jsonPrimitive.long == 1L && outputsByToken(transaction, actionNft).size == 1) {
+            "dissolution did not recreate the dissolve action"
         }
     }
 

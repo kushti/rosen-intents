@@ -1,7 +1,8 @@
 // DissolvePool: a 5-of-8 operator quorum permanently dissolves a formed pool.
 //
 // TOKENS
-//   Action tokens(0): Dissolve action NFT, spent to authorize dissolution.
+//   Action tokens(0): Dissolve action NFT, shared by every pool of the
+//     deployment and recreated with this script at OUTPUTS(9).
 //   Tracker tokens(0): pool NFT burned; tokens(1): remaining dispute tokens
 //     burned. Permits tokens(0): all eight operator tokens burned; tokens(1):
 //     each operator's RSN stake returned to that permit owner's P2PK output.
@@ -17,8 +18,8 @@
 //   Inputs: 0 tracker; 1 fee/change input (not a permit); 2 this action;
 //     3..10 all eight permits in operator-index order. Exactly 11 inputs.
 //   Outputs: 0..7 owner P2PK refunds with the permit ERG and RSN stake;
-//     8 tracker residual ERG to tracker R7; optional exact action successor
-//     and fee/change outputs follow.
+//     8 tracker residual ERG to tracker R7; 9 this action recreated;
+//     optional fee/change outputs follow.
 //   Context vars: 0=30 (DissolvePool); 1=five sorted
 //     operator-index bytes; 2=five 65-byte Schnorr signatures over
 //     "RPD1" || poolNftId || tracker.id.
@@ -100,19 +101,16 @@
     })
   })
 
-  // The shared dissolve NFT may be burned or kept only in one exact action successor.
+  // DissolvePool must recreate the shared action at output 9.
+  // No other output may carry the action NFT.
+  val actionOut = OUTPUTS(9)
   val actionOutputs = OUTPUTS.filter({ (out: Box) =>
     out.tokens.exists({ (token: (Coll[Byte], Long)) => token._1 == %%DISSOLVE_ACTION_NFT%% })
   })
-  val actionCustodyValid = if (actionOutputs.size == 0) {
-    true
-  } else if (actionOutputs.size == 1) {
-    val actionOut = actionOutputs(0)
+  val actionCustodyValid =
+    actionOutputs.size == 1 &&
     actionOut.propositionBytes == SELF.propositionBytes &&
     actionOut.value >= SELF.value && actionOut.tokens == SELF.tokens
-  } else {
-    false
-  }
 
   // Tracker residual ERG goes to the fee recipient.
   val trackerResidual = OUTPUTS(8)

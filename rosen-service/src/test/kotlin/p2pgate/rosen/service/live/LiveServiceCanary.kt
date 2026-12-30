@@ -235,6 +235,7 @@ private suspend fun dissolve(deployment: LiveDeployment) {
         require(permits.size == 8)
         val indexer = RosenIndexer(manifest)
         indexer.pools[poolId] = TrackedPool(tracker, permits.mapIndexed { index, permit -> index to permit }.toMap().toMutableMap())
+        indexer.registerActionGenesis(basis.action(manifest.dissolveActionNft), manifest.dissolveActionNft)
         val quorum = basis.quorum(RosenProtocol.dissolveMessage(poolId.hexToBytes(), tracker.id.hexToBytes()))
         val funding = basis.funding()
         val transaction = RosenTransactionFactory.dissolvePool(indexer, poolId, funding, quorum, "live-dissolve-$poolId", deployment.node.fullHeight() + 1)

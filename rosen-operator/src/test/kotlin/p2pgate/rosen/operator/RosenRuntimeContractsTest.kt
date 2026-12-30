@@ -136,7 +136,7 @@ class RosenRuntimeContractsTest {
                 actionIds[3] to "aa1caac0dc5bede41ac7b0e850f9aea53ed9d632d42d9f68012773bf00c9f49d",
                 actionIds[4] to "a704afe8b72fdd5e292d8432f54d76e9654ec14cc3bf6d5615cc8c354c9baf02",
                 actionIds[5] to "08b68c3ca1e86a81ffe498590f6e481d3bfd2e89dd4f5d8cb3b4a877a65ce8d1",
-                actionIds[6] to "7a41ba9facc853d6f652be5bf2bb420eae8e3a16ea6f229834dc3c11d8be78ad",
+                actionIds[6] to "048faf0934e02827d382e877b18483886ceb9ceafc0fd8587a1e88f939108ab2",
             ),
             manifest.actionScripts,
         )

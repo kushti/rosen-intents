@@ -22,8 +22,9 @@
 //     alongside their deal/dispute inputs. For CloseDispute, INPUTS(4) is the
 //     finalized dispute and pool var 1 selects the recreated tracker. The core
 //     checks the action output except for DissolvePool, whose action script
-//     permits only burning its NFT or an exact action successor.
-//   Context var 0: Byte actionCode*10 + actionOutputIndex (zero when destroyed).
+//     recreates itself at OUTPUTS(9).
+//   Context var 0: Byte actionCode*10 + actionOutputIndex (30 for DissolvePool,
+//     where the core does not read the output digit).
 //     The core uses the action code and output index; action-specific scripts
 //     interpret their own variables.
 //     0=AdmitOperator, 1=CreateDispute (OpenDispute NFT), 2=CloseDispute
@@ -54,7 +55,7 @@
       false
     }
 
-  // Bind the tracker and authenticate recreation except for terminal DissolvePool.
+  // Bind the tracker and authenticate recreation; DissolvePool recreates its own action.
   val actionPreserved = if (action == dissolvePool) {
     true
   } else {

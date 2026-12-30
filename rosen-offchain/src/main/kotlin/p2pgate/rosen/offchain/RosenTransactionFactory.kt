@@ -446,6 +446,7 @@ object RosenTransactionFactory {
             tokens = emptyList(),
             registers = emptyMap(),
         )
+        outputs += action.copy(id = "$transactionId:9", creationHeight = height)
         val inputs = listOf(tracker, feeInput, action) + permits
         val context = mapOf(0 to mapOf(0 to byteArrayOf(30), 1 to quorum.indices))
         val signatureLists = mapOf(0 to mapOf(2 to quorum.signatures))
