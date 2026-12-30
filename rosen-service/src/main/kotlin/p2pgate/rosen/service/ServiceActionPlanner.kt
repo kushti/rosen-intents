@@ -1,6 +1,7 @@
 package p2pgate.rosen.service
 
 import java.nio.ByteBuffer
+import kotlinx.coroutines.CancellationException
 import p2pgate.contracts.SigmaBridge
 import p2pgate.dealprotocol.Blake2b256
 import p2pgate.rosen.evidence.EvidenceCoordinator
@@ -122,7 +123,7 @@ class ServiceActionPlanner(
             ServiceActionType.SOURCE_REPORT -> directPayment(record.dealId, 0, request.paidDigest)
             ServiceActionType.SERVICE_MERGE -> directPayment(record.dealId, 1, request.paidDigest)
             ServiceActionType.OPEN_DISPUTE -> openDispute(record.dealId, request.reportKind ?: error("reportKind is required"))
-            ServiceActionType.FINALIZE_DISPUTE -> finalizeDispute(record.dealId, request.paidDigest)
+            ServiceActionType.FINALIZE_DISPUTE -> finalizeDispute(record.dealId, request.paidDigest, request.reportKind)
             ServiceActionType.SOURCE_DISPUTE_REPORT -> sourceDisputeReport(record.dealId)
             ServiceActionType.NO_DEAL_MERGE -> noDealMerge(record.dealId)
             ServiceActionType.USER_PAYOUT -> userPayout(record.dealId)
@@ -145,12 +146,14 @@ class ServiceActionPlanner(
             if (height <= deal.longs(7)[4] && dispute(dealId, 1) == null) result += "OPEN_DISPUTE:1"
             if (height > deal.longs(7)[4] && dispute(dealId, 1)?.let { it.longs(6)[3] == 2L } != false) result += "USER_PAYOUT"
         }
-        val open = indexer.disputes.values.firstOrNull { it.box.byteLists(7)[1].toHex() == dealId && it.box.longs(6)[3] == 0L }?.box
-        if (open != null) {
-            if (open.byteLists(8).filter { it.isNotEmpty() }.groupingBy { it.toHex() }.eachCount().any { it.value >= 5 } || height > open.longs(6)[1]) {
-                result += "FINALIZE_DISPUTE"
-            }
+        val readyOpenDispute = indexer.disputes.values.any { tracked ->
+            val box = tracked.box
+            box.byteLists(7)[1].toHex() == dealId && box.longs(6)[3] == 0L && (
+                box.byteLists(8).filter { it.isNotEmpty() }.groupingBy { it.toHex() }.eachCount().any { it.value >= 5 } ||
+                    height > box.longs(6)[1]
+                )
         }
+        if (readyOpenDispute) result += "FINALIZE_DISPUTE"
         if (status == 0L && dispute(dealId, 0)?.longs(6)?.get(3) == 1L) result += "SOURCE_DISPUTE_REPORT"
         return result.distinct()
     }
@@ -210,8 +213,8 @@ class ServiceActionPlanner(
         }
     }
 
-    private suspend fun finalizeDispute(dealId: String, requestedDigest: String?): ServiceActionRecord {
-        val dispute = indexer.disputes.values.firstOrNull { it.box.byteLists(7)[1].toHex() == dealId }?.box ?: error("untracked dispute")
+    private suspend fun finalizeDispute(dealId: String, requestedDigest: String?, requestedKind: Int? = null): ServiceActionRecord {
+        val dispute = selectDisputeForFinalization(dealId, requestedDigest, requestedKind)
         require(dispute.longs(6)[3] == 0L) { "dispute is already finalized" }
         val height = indexer.snapshot().lastHeight + 1L
         val counts = dispute.byteLists(8).filter { it.isNotEmpty() }.groupingBy { it.toHex() }.eachCount()
@@ -320,6 +323,51 @@ class ServiceActionPlanner(
     private fun dispute(dealId: String, kind: Int) = indexer.disputes.values.firstOrNull {
         it.box.byteLists(7)[1].toHex() == dealId && it.box.longs(6)[2] == kind.toLong()
     }?.box
+
+    private suspend fun selectDisputeForFinalization(dealId: String, requestedDigest: String?, requestedKind: Int?): RosenBox {
+        if (requestedKind != null) require(requestedKind == 0 || requestedKind == 1) { "invalid report kind" }
+        val matching = indexer.disputes.values
+            .map { it.box }
+            .filter { it.byteLists(7)[1].toHex() == dealId && (requestedKind == null || it.longs(6)[2].toInt() == requestedKind) }
+        if (matching.isEmpty()) error("untracked dispute")
+        val open = matching.filter { it.longs(6)[3] == 0L }
+        if (open.isEmpty()) return matching.first()
+        if (open.size == 1) return open.single()
+        val height = indexer.snapshot().lastHeight + 1L
+        if (requestedDigest != null) {
+            return open.firstOrNull { box ->
+                box.byteLists(8).count { it.isNotEmpty() && it.toHex() == requestedDigest } >= 5
+            } ?: open.first()
+        }
+        val ready = open.filter { isReadyToFinalize(dealId, it, height) }
+        val withoutActive = ready.firstOrNull { box ->
+            val kind = box.longs(6)[2].toInt()
+            store.actions(dealId).none {
+                it.type == ServiceActionType.FINALIZE_DISPUTE &&
+                    it.reportKind == kind &&
+                    it.state !in terminalStates &&
+                    it.transaction.inputs.any { input -> input.id == box.id }
+            }
+        }
+        return withoutActive ?: ready.firstOrNull() ?: open.first()
+    }
+
+    private suspend fun isReadyToFinalize(dealId: String, dispute: RosenBox, height: Long): Boolean {
+        val reportKind = dispute.longs(6)[2].toInt()
+        val quorumDigest = dispute.byteLists(8).filter { it.isNotEmpty() }.groupingBy { it.toHex() }.eachCount()
+            .entries.firstOrNull { it.value >= 5 }?.key
+        if (quorumDigest != null) {
+            val stamp = store.paymentStamps(dealId, reportKind, quorumDigest).firstOrNull()?.stamp ?: return false
+            return try {
+                evidence.isCurrent(stamp)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Throwable) {
+                false
+            }
+        }
+        return height > dispute.longs(6)[1]
+    }
 
     private fun validPreDeal(stamp: PreDealStamp, keys: List<ByteArray>, poolId: String): Boolean = runCatching {
         stamp.operatorIndex in 0..7 && RosenSchnorr.verify(
