@@ -56,7 +56,7 @@ interface OperatorStore : ChainStore, AutoCloseable {
     fun updateAction(action: ActionRecord)
     fun findAction(id: String): ActionRecord?
     fun listActions(limit: Int, offset: Int): List<ActionRecord>
-    /** Actions that a block or the mempool can still change. */
+    /** Actions that have no final result yet. */
     fun unsettledActions(): List<ActionRecord>
     fun conflictingActiveInputs(boxIds: Set<String>): Set<String>
     fun insertControlApproval(approval: ControlApproval)
@@ -153,7 +153,7 @@ class InMemoryOperatorStore : OperatorStore {
 
     @Synchronized
     override fun unsettledActions(): List<ActionRecord> =
-        actions.values.filter { it.state == OutboxState.SIGNED || it.state == OutboxState.BROADCAST }
+        actions.values.filter { it.state in setOf(OutboxState.PREPARED, OutboxState.APPROVED, OutboxState.SIGNED, OutboxState.BROADCAST) }
             .sortedWith(compareByDescending<ActionRecord> { it.createdAt }.thenBy { it.id })
 
     @Synchronized

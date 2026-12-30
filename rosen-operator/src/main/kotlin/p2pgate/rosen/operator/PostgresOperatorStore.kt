@@ -194,7 +194,7 @@ class PostgresOperatorStore(jdbcUrl: String, properties: Properties = Properties
     }
 
     override fun unsettledActions(): List<ActionRecord> = transaction {
-        connection.prepareStatement("SELECT * FROM operator_actions WHERE state IN ('SIGNED','BROADCAST') ORDER BY created_at DESC,id").use {
+        connection.prepareStatement("SELECT * FROM operator_actions WHERE state IN ('PREPARED','APPROVED','SIGNED','BROADCAST') ORDER BY created_at DESC,id").use {
             it.executeQuery().use { rs -> generateSequence { if (rs.next()) readAction(rs) else null }.toList() }
         }
     }

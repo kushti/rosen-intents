@@ -30,6 +30,7 @@ class ActionOutbox(
 
     fun find(type: OperatorActionType, idempotencyKey: String): ActionRecord? = store.findAction(actionId(type, idempotencyKey))
 
+    @Synchronized
     fun approve(id: String, expectedHash: String, expectedStateVersion: Int): ActionRecord {
         val action = required(id)
         require(action.state == OutboxState.PREPARED) { "action is not prepared" }
@@ -76,6 +77,14 @@ class ActionOutbox(
         require(action.requestHash == expectedHash) { "prepared action hash does not match" }
         require(action.state == OutboxState.PREPARED || action.state == OutboxState.APPROVED) { "only an unbroadcast action can be cancelled" }
         return update(action.copy(state = OutboxState.CANCELLED, updatedAt = clockSeconds()))
+    }
+
+    /** Cancels prepared actions that can no longer be approved, so that they release their boxes. */
+    @Synchronized
+    fun cancelExpired() {
+        val now = clockSeconds()
+        store.unsettledActions().filter { it.state == OutboxState.PREPARED && it.expiresAt <= now }
+            .forEach { update(it.copy(state = OutboxState.CANCELLED, updatedAt = now)) }
     }
 
     fun signedJsonForRetry(id: String): String {

@@ -28,10 +28,10 @@ class OperatorDaemon(
     private val operatorPublicKey: ByteArray,
 ) {
     private val unresolvedSignedIds = ConcurrentHashMap.newKeySet<String>()
-    private var startupSignedCaptured = false
+    private var startupActionsCaptured = false
 
     fun start(scope: CoroutineScope) {
-        captureStartupSigned()
+        captureStartupActions()
         scope.launch { chainLoop() }
         scope.launch { evidenceLoop() }
         nostr.start(scope)
@@ -89,18 +89,23 @@ class OperatorDaemon(
     }
 
     private suspend fun recoverStartupActions(reorged: Boolean) {
-        captureStartupSigned()
+        captureStartupActions()
         reconcileOutbox(reorged)
     }
 
     @Synchronized
-    private fun captureStartupSigned() {
-        if (startupSignedCaptured) return
-        store.unsettledActions().filter { it.state == OutboxState.SIGNED }.forEach { unresolvedSignedIds += it.id }
-        startupSignedCaptured = true
+    private fun captureStartupActions() {
+        if (startupActionsCaptured) return
+        store.unsettledActions().forEach { action ->
+            if (action.state == OutboxState.SIGNED) unresolvedSignedIds += action.id
+            // One process owns the database, so this action stopped before it was stored as signed and submitted.
+            else if (action.state == OutboxState.APPROVED) outbox.cancel(action.id, action.requestHash)
+        }
+        startupActionsCaptured = true
     }
 
     private suspend fun reconcileOutbox(reorged: Boolean) {
+        outbox.cancelExpired()
         val unsettled = store.unsettledActions()
         if (unresolvedSignedIds.isNotEmpty()) {
             val stillSigned = unsettled.asSequence().filter { it.state == OutboxState.SIGNED }.map { it.id }.toSet()
