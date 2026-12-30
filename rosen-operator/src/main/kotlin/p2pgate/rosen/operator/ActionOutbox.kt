@@ -13,14 +13,12 @@ class ActionOutbox(
     fun prepare(type: OperatorActionType, transaction: ChainTransaction, stateVersion: Int, idempotencyKey: String? = null): ActionRecord {
         val payload = OperatorStateCodec.encodeTransaction(transaction).encodeToByteArray()
         val requestHash = Blake2b256.digest(payload).toHex()
-        val id = idempotencyKey?.let { Blake2b256.digest(type.name.encodeToByteArray(), it.encodeToByteArray()).toHex() }
-            ?: ByteArray(16).also(random::nextBytes).toHex()
+        val id = idempotencyKey?.let { actionId(type, it) } ?: ByteArray(16).also(random::nextBytes).toHex()
         store.findAction(id)?.let { existing ->
             require(existing.requestHash == requestHash) { "idempotency key was reused with different content" }
             return existing
         }
-        val conflicts = store.conflictingActiveInputs(transaction.inputs.map { it.id }.toSet())
-        require(conflicts.isEmpty()) { "active action already uses input boxes: ${conflicts.sorted()}" }
+        requireFreeInputs(transaction)
         val now = clockSeconds()
         val action = ActionRecord(
             id, type, OutboxState.PREPARED, transaction, requestHash, stateVersion,
@@ -29,6 +27,8 @@ class ActionOutbox(
         store.insertAction(action)
         return action
     }
+
+    fun find(type: OperatorActionType, idempotencyKey: String): ActionRecord? = store.findAction(actionId(type, idempotencyKey))
 
     fun approve(id: String, expectedHash: String, expectedStateVersion: Int): ActionRecord {
         val action = required(id)
@@ -55,13 +55,13 @@ class ActionOutbox(
 
     fun markConfirmed(id: String): ActionRecord {
         val action = required(id)
-        require(action.state == OutboxState.BROADCAST) { "action has not been broadcast" }
-        return update(action.copy(state = OutboxState.CONFIRMED, updatedAt = clockSeconds()))
+        require(action.state == OutboxState.SIGNED || action.state == OutboxState.BROADCAST) { "action has not been signed" }
+        return update(action.copy(state = OutboxState.CONFIRMED, error = null, updatedAt = clockSeconds()))
     }
 
     fun markFailed(id: String, reason: String): ActionRecord {
         val action = required(id)
-        require(action.state !in terminalStates) { "action is already terminal" }
+        require(action.state == OutboxState.FAILED || action.state !in terminalStates) { "action is already terminal" }
         return update(action.copy(state = OutboxState.FAILED, error = reason.take(500), updatedAt = clockSeconds()))
     }
 
@@ -81,9 +81,17 @@ class ActionOutbox(
     fun signedJsonForRetry(id: String): String {
         val action = required(id)
         require(action.state == OutboxState.BROADCAST || action.state == OutboxState.FAILED) { "action cannot retry broadcast" }
+        if (action.state == OutboxState.FAILED) requireFreeInputs(action.transaction)
         return action.signedJson ?: error("action has no signed transaction JSON")
     }
 
+    private fun requireFreeInputs(transaction: ChainTransaction) {
+        val conflicts = store.conflictingActiveInputs(transaction.inputs.map { it.id }.toSet())
+        require(conflicts.isEmpty()) { "active action already uses input boxes: ${conflicts.sorted()}" }
+    }
+
+    private fun actionId(type: OperatorActionType, idempotencyKey: String) =
+        Blake2b256.digest(type.name.encodeToByteArray(), idempotencyKey.encodeToByteArray()).toHex()
     private fun required(id: String) = store.findAction(id) ?: error("unknown action $id")
     private fun update(action: ActionRecord): ActionRecord {
         store.updateAction(action)

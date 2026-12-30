@@ -66,6 +66,25 @@ class RosenFactoryContractSpec {
     }
 
     @Test
+    fun `indexer follows a commit whose outputs come after other outputs`() {
+        val env = FactoryEnvironment()
+        val terms = RosenDealTerms(
+            env.vaultIdBytes(), 1, 1, ByteArray(32) { 21 }, ByteArray(32) { 1 }, ByteArray(32) { 2 }, env.backupRecipientHash(),
+            100_000, 2, ByteArray(32) { 22 }, ByteArray(32) { 3 }, 95_000, 100,
+            env.sourcePoolIdBytes(), env.destinationPoolIdBytes(), 100_000, 2_000_000,
+        )
+        val (tree, proof) = env.commitTreeUpdate(terms)
+        val commit = RosenTransactionFactory.commit(
+            env.indexer, terms, RosenSchnorr.sign(env.ownerBigInteger(), RosenProtocol.serviceMessage(terms.encode())),
+            env.quorum(RosenProtocol.preDealMessage(env.attestationPoolIdBytes(), terms.dealId)), tree, proof, "commit", 1000,
+        ).let { tx -> tx.copy(outputs = listOf(plainBox(), strayBox("deal")) + tx.outputs).withVariables(0, 0 to 2, 7 to 3) }
+        assertTrue(env.verifyCommit(commit))
+        assertTrue(env.indexer.apply(commit))
+        assertEquals("commit:0", env.indexer.vaults.values.single().box.id)
+        assertEquals("commit:1", env.indexer.deals.values.single().box.id)
+    }
+
+    @Test
     fun `factory OpenDispute passes contract and rejects bad proof`() {
         val env = FactoryEnvironment()
         val deal = env.deal(status = 0)
@@ -263,6 +282,113 @@ class RosenFactoryContractSpec {
     }
 
     @Test
+    fun `indexer follows dispute transactions with variables on the action input and other outputs first`() {
+        val env = FactoryEnvironment()
+        val deal = env.deal(status = 0)
+        env.indexer.deals[deal.id] = TrackedDeal(deal)
+        env.installPermits()
+        val (tree, proof) = env.disputeTreeUpdate(deal)
+        val open = RosenTransactionFactory.openDispute(env.indexer, deal, env.feeInput(), 0, tree, proof, 0, "open", 1000).let { tx ->
+            val (dealOut, trackerOut, dispute, actionOut) = tx.outputs
+            tx.copy(outputs = listOf(plainBox(), strayBox("deal"), dealOut, actionOut, strayBox("dispute"), dispute, trackerOut))
+                .withVariables(0, 6 to 2, 2 to 5, 12 to 6).withVariablesOnActionInput()
+        }
+        assertTrue(env.verifyOpenDispute(open))
+        assertTrue(env.indexer.apply(open))
+        assertEquals("open:0", env.indexer.deals.values.single().box.id)
+        assertEquals("open:1", env.indexer.pools.getValue(env.sourceIdHex).box.id)
+
+        val digest = ByteArray(32) { 9 }
+        repeat(5) { index ->
+            val permit = env.indexer.pools.getValue(env.sourceIdHex).permits.getValue(index)
+            val vote = RosenTransactionFactory.vote(env.indexer, env.indexer.disputes.values.single().box, permit, digest, "vote$index", 1001 + index)
+                .let { tx -> tx.copy(outputs = listOf(strayBox("permit"), strayBox("dispute")) + tx.outputs).withVariables(0, 0 to 2).withVariables(1, 0 to 3) }
+            assertTrue(env.verifyVote(vote, index))
+            assertTrue(env.indexer.apply(vote))
+            assertEquals("vote$index:0", env.indexer.disputes.values.single().box.id)
+            assertEquals("vote$index:1", env.indexer.pools.getValue(env.sourceIdHex).permits.getValue(index).id)
+        }
+        val finalized = RosenTransactionFactory.finalizeDispute(env.indexer, env.indexer.disputes.values.single().box, digest, "finalize", 1010)
+            .let { tx -> tx.copy(outputs = listOf(strayBox("dispute")) + tx.outputs).withVariables(0, 0 to 11) }
+        assertTrue(env.verifyFinalize(finalized))
+        assertTrue(env.indexer.apply(finalized))
+
+        val report = RosenTransactionFactory.sourceDisputeReport(
+            env.indexer, env.indexer.deals.values.single().box, env.indexer.disputes.values.single().box, env.feeInput(), "report", 1011,
+        ).let { tx ->
+            val (dealOut, actionOut, trackerOut) = tx.outputs
+            tx.copy(outputs = listOf(plainBox(), actionOut, strayBox("deal"), dealOut, trackerOut))
+                .withVariables(0, 6 to 3).withVariables(3, 1 to 4).withVariables(4, 1 to 4).withVariablesOnActionInput()
+        }
+        assertTrue(env.verifySourceDisputeReport(report))
+        assertTrue(env.indexer.apply(report))
+        assertTrue(env.indexer.disputes.isEmpty())
+        assertEquals(1L, env.indexer.deals.values.single().box.longs(7)[3])
+    }
+
+    @Test
+    fun `indexer follows settlements with variables on the action input`() {
+        val noDealEnv = FactoryEnvironment()
+        val active = noDealEnv.deal(status = 0)
+        noDealEnv.indexer.deals[active.id] = TrackedDeal(active)
+        val noDeal = RosenTransactionFactory.noDealMerge(noDealEnv.indexer, active, noDealEnv.feeInput(), "noDeal", 1161).let { tx ->
+            tx.copy(outputs = listOf(plainBox(), tx.outputs[1], tx.outputs[0])).withVariables(0, 1 to 2).withVariablesOnActionInput()
+        }
+        assertTrue(noDealEnv.verifyAction(noDealEnv.noDealTree(), 2, noDeal, byteVars = setOf(0, 1)))
+        assertTrue(noDealEnv.indexer.apply(noDeal))
+        assertTrue(noDealEnv.indexer.deals.isEmpty())
+        assertEquals("noDeal:0", noDealEnv.indexer.vaults.values.single().box.id)
+
+        val payoutEnv = FactoryEnvironment()
+        val paid = payoutEnv.deal(status = 1)
+        payoutEnv.indexer.deals[paid.id] = TrackedDeal(paid)
+        val payout = RosenTransactionFactory.userPayout(payoutEnv.indexer, paid, payoutEnv.feeInput(), "payout", 1101).withVariablesOnActionInput()
+        assertTrue(payoutEnv.verifyAction(payoutEnv.payoutTree(), 2, payout, byteVars = setOf(0, 1, 2, 3, 4, 5, 6)))
+        assertTrue(payoutEnv.indexer.apply(payout))
+        assertEquals("payout:0", payoutEnv.indexer.vaults.values.single().box.id)
+
+        val mergeEnv = FactoryEnvironment()
+        val reported = mergeEnv.deal(status = 1)
+        mergeEnv.indexer.deals[reported.id] = TrackedDeal(reported)
+        val digest = ByteArray(32) { 9 }
+        val quorum = mergeEnv.quorum(RosenProtocol.paymentMessage(mergeEnv.destinationId, reported.bytes(4), 1, digest, 990))
+        val merge = RosenTransactionFactory.serviceMerge(mergeEnv.indexer, reported, mergeEnv.feeInput(), digest, 990, quorum, "merge", 1000)
+            .withVariablesOnActionInput()
+        assertTrue(mergeEnv.verifyServiceMerge(merge))
+        assertTrue(mergeEnv.indexer.apply(merge))
+        assertEquals("merge:0", mergeEnv.indexer.vaults.values.single().box.id)
+    }
+
+    @Test
+    fun `indexer follows a direct source report with variables on the action input and other outputs first`() {
+        val env = FactoryEnvironment()
+        val deal = env.deal(status = 0)
+        env.indexer.deals[deal.id] = TrackedDeal(deal)
+        val digest = ByteArray(32) { 9 }
+        val quorum = env.quorum(RosenProtocol.paymentMessage(env.sourcePoolIdBytes(), deal.bytes(4), 0, digest, 990))
+        val report = RosenTransactionFactory.sourceReport(env.indexer, deal, env.feeInput(), digest, 990, quorum, "report", 1000).let { tx ->
+            tx.copy(outputs = listOf(plainBox(), tx.outputs[1], strayBox("deal"), tx.outputs[0])).withVariables(0, 6 to 3).withVariablesOnActionInput()
+        }
+        assertTrue(env.verifyAction(env.sourceTree(), 2, report, longVars = setOf(3), byteVars = setOf(0, 1, 6)))
+        assertTrue(env.indexer.apply(report))
+        assertEquals("report:0", env.indexer.deals.values.single().box.id)
+    }
+
+    private fun plainBox() = RosenBox("plain", "other", 1_000_000, 100, emptyList(), emptyMap())
+
+    /** Anyone can send a box without tokens or registers to a contract address. */
+    private fun strayBox(scriptHash: String) = RosenBox("stray", scriptHash, 1_000_000, 100, emptyList(), emptyMap())
+
+    private fun ChainTransaction.withVariables(input: Int, vararg values: Pair<Int, Int>) =
+        copy(context = context + (input to context.getValue(input) + values.map { (variable, value) -> variable to byteArrayOf(value.toByte()) }))
+
+    /** Input 0 keeps its action selector and gets a misleading variable 1. The contracts read the others on the action input. */
+    private fun ChainTransaction.withVariablesOnActionInput() = copy(
+        context = context + mapOf(0 to mapOf(0 to context.getValue(0).getValue(0), 1 to byteArrayOf(99)), 2 to variables(2)),
+        signatureLists = if (signatureLists.isEmpty()) emptyMap() else mapOf(2 to signatures(2)),
+    )
+
+    @Test
     fun `factory DissolvePool passes all contracts and indexer removes pool`() {
         val env = FactoryEnvironment()
         env.installPermits()
@@ -273,6 +399,11 @@ class RosenFactoryContractSpec {
         )
         assertTrue(env.verifyDissolve(tx))
         assertEquals(10, tx.outputs.size)
+        val snapshot = env.indexer.snapshot()
+        val onActionInput = tx.withVariablesOnActionInput()
+        assertTrue(env.verifyDissolve(onActionInput))
+        assertTrue(env.indexer.apply(onActionInput))
+        env.indexer.restore(snapshot)
         assertTrue(env.indexer.apply(tx))
         assertFalse(env.indexer.pools.containsKey(env.sourceIdHex))
         assertTrue(env.sourceIdHex in env.indexer.dissolvedPools)

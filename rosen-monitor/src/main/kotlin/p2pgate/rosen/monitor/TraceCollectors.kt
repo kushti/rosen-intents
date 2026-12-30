@@ -27,16 +27,21 @@ class TraceCollectors(
     suspend fun poll() {
         endpoints.forEach { endpoint ->
             try {
-                store.allDeals().forEach { deal -> collectDeal(endpoint, deal) }
+                val deals = store.allDeals()
+                deals.forEach { deal -> collectDeal(endpoint, deal) }
+                // Without deals no request was made, so nothing is known about the endpoint.
+                if (deals.isNotEmpty()) recordCollector(endpoint, true, JsonObject(emptyMap()))
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Throwable) {
-                store.recordRuntimeSample(RuntimeSample(store.deploymentId, endpoint.config.name, store.deploymentId, "trace-collector", clock(), false,
-                    JsonObject(mapOf("error" to JsonPrimitive("unavailable"))).toString()))
+                recordCollector(endpoint, false, JsonObject(mapOf("error" to JsonPrimitive("unavailable"))))
             }
         }
         store.replaceRuntimeIssues(RuntimeIssueRules.evaluate(store.runtimeSamples(), store.deploymentId, store.cursorHeight().toLong(), clock(), staleAfterMs), store.cursorHeight().toLong(), clock())
     }
+
+    private fun recordCollector(endpoint: ResolvedMonitorEndpoint, healthy: Boolean, payload: JsonObject) =
+        store.recordRuntimeSample(RuntimeSample(store.deploymentId, endpoint.config.name, store.deploymentId, "trace-collector", clock(), healthy, payload.toString()))
 
     private suspend fun collectDeal(endpoint: ResolvedMonitorEndpoint, deal: MonitoredDeal) {
         val summaries = mutableListOf<TraceSummary>()

@@ -180,6 +180,16 @@ class MonitorProjectionTest {
     }
 
     @Test
+    fun `dispute event reads the kind on the action input`() {
+        val fixture = MonitorFixture()
+        fixture.bootstrap()
+        fixture.commit()
+        fixture.openDispute(0, 141) { it.copy(context = mapOf(0 to mapOf(0 to byteArrayOf(13)), 2 to it.variables(2))) }
+        assertEquals("0", fixture.store.allEvents().single { it.type == "OPEN_DISPUTE" }.details["kind"])
+        assertEquals(1, fixture.store.allDisputes().size)
+    }
+
+    @Test
     fun `other protocol transactions are not dispute events`() {
         val fixture = MonitorFixture()
         fixture.bootstrap()

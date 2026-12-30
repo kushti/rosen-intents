@@ -98,9 +98,9 @@ class MonitorFixture(
         indexer, deal(), funding(), "payout-$height", height, if (withDispute) indexer.disputes.values.single().box else null,
     ))
 
-    fun openDispute(kind: Int, height: Int): ChainTransaction = submit(RosenTransactionFactory.openDispute(
+    fun openDispute(kind: Int, height: Int, change: (ChainTransaction) -> ChainTransaction = { it }): ChainTransaction = submit(change(RosenTransactionFactory.openDispute(
         indexer, deal(), funding(), kind, ByteArray(33) { 1 }, byteArrayOf(1), 0, "open-$kind", height,
-    ))
+    )))
 
     fun vote(count: Int, startHeight: Int, digest: ByteArray = ByteArray(32) { 9 }) {
         repeat(count) { index ->
@@ -215,7 +215,7 @@ class MonitorFixture(
         )
         return ChainTransaction(
             "admit$index", index + 2, listOf(pool.box, action), emptyList(), listOf(output, permit, action.copy(id = "admit${index + 1}")),
-            context = mapOf(0 to mapOf(1 to byteArrayOf(index.toByte()), 2 to key)),
+            context = mapOf(0 to mapOf(1 to byteArrayOf(index.toByte()), 2 to key, 3 to byteArrayOf(1))),
         )
     }
 

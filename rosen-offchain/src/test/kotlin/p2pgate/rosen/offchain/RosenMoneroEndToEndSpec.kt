@@ -46,7 +46,7 @@ class RosenMoneroEndToEndSpec {
         val daemon = FakeDaemonRpc()
         val wallet = FakeWalletRpc()
         val txid = "9e".repeat(32)
-        daemon.txs[txid] = DaemonTx(txid, 1990, false)
+        daemon.txs[txid] = DaemonTx(txid, 1990, false, 0uL, listOf(txid))
         daemon.headers[1990] = DaemonBlockHeader(1990, "ef".repeat(32))
         val relay = LocalNostrRelay()
         val traceStore = InMemoryTraceStore()
@@ -61,7 +61,7 @@ class RosenMoneroEndToEndSpec {
             val stamps = (0 until 5).map { index ->
                 val signer = PaymentOperator(env.indexer, InMemorySafetyStore(), sourcePool, index, env.operatorBigInteger(index), traceSink)
                 val log = RecordingEventLog()
-                val pipeline = RosenMoneroPipeline(env.indexer, p2pgate.monero.verifier.InMemoryRosenWatchStore(), daemon, wallet, signer, p2pgate.monero.Network.MAINNET, 10, log)
+                val pipeline = RosenMoneroPipeline(env.indexer, p2pgate.monero.verifier.InMemoryRosenWatchStore(), daemon, wallet, signer, p2pgate.monero.Network.MAINNET, 10, log, AllOutputsPaid)
                 val registered = pipeline.register(terms.encode(), TEST_MONERO_ADDRESS, 0, 1_900_000_000, null, 1_800_000_000)
                 assertTrue(registered is RosenMoneroPipeline.RegisterResult.Registered)
                 val outcome = pipeline.attest(terms.dealId.toHex(), txid, "proof-for-tests", 1000, 1000, 1_800_000_000)
@@ -89,10 +89,10 @@ class RosenMoneroEndToEndSpec {
             assertTrue(env.indexer.apply(sourceTransaction))
 
             val destinationTxid = "8e".repeat(32)
-            daemon.txs[destinationTxid] = DaemonTx(destinationTxid, 1990, false)
+            daemon.txs[destinationTxid] = DaemonTx(destinationTxid, 1990, false, 0uL, listOf(destinationTxid))
             val destinationStamps = (0 until 5).map { index ->
                 val signer = PaymentOperator(env.indexer, InMemorySafetyStore(), destinationPool, index, env.operatorBigInteger(index), traceSink)
-                val pipeline = RosenMoneroPipeline(env.indexer, p2pgate.monero.verifier.InMemoryRosenWatchStore(), daemon, wallet, signer, p2pgate.monero.Network.MAINNET, 10, RecordingEventLog())
+                val pipeline = RosenMoneroPipeline(env.indexer, p2pgate.monero.verifier.InMemoryRosenWatchStore(), daemon, wallet, signer, p2pgate.monero.Network.MAINNET, 10, RecordingEventLog(), AllOutputsPaid)
                 val registered = pipeline.register(terms.encode(), TEST_MONERO_ADDRESS, 1, 1_900_000_000, null, 1_800_000_000)
                 assertTrue(registered is RosenMoneroPipeline.RegisterResult.Registered)
                 val outcome = pipeline.attest(terms.dealId.toHex(), destinationTxid, "destination-proof-for-tests", 1000, 1000, 1_800_000_000)

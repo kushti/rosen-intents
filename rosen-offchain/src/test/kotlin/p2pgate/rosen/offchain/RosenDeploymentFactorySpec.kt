@@ -70,6 +70,23 @@ class RosenDeploymentFactorySpec {
         assertEquals(transaction.inputs[2].scriptHash, transaction.outputs[2].scriptHash)
         assertTrue(env.verifyAction(env.poolTree(), 0, transaction, byteVars = setOf(0), secrets = secrets))
         assertTrue(env.verifyAction(env.admitTree(), 2, transaction, byteVars = setOf(0, 1, 3, 12), secrets = secrets))
+
+        val (trackerOut, permitOut, actionOut) = transaction.outputs
+        val strayPermit = RosenBox("stray", "permit", 1_000_000, 1001, emptyList(), emptyMap())
+        val reordered = transaction.copy(
+            outputs = listOf(strayPermit, strayPermit, actionOut, permitOut, trackerOut),
+            context = mapOf(
+                0 to mapOf(0 to byteArrayOf(2)),
+                2 to transaction.context.getValue(2) + mapOf(3 to byteArrayOf(3), 12 to byteArrayOf(4)),
+            ),
+        )
+        assertTrue(env.verifyAction(env.poolTree(), 0, reordered, byteVars = setOf(0), secrets = secrets))
+        assertTrue(env.verifyAction(env.admitTree(), 2, reordered, byteVars = setOf(0, 1, 3, 12), secrets = secrets))
+        val snapshot = env.indexer.snapshot()
+        assertTrue(env.indexer.apply(reordered))
+        assertEquals("admit1:1", env.indexer.pools.getValue(env.sourceIdHex).permits[1]?.id)
+        env.indexer.restore(snapshot)
+
         assertTrue(env.indexer.apply(transaction))
         assertEquals(2L, env.indexer.pools.getValue(env.sourceIdHex).box.longs(6)[0])
         assertEquals(1L, env.indexer.pools.getValue(env.sourceIdHex).permits[1]?.long(6))

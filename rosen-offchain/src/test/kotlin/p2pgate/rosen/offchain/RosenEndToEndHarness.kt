@@ -196,7 +196,7 @@ internal class RosenEndToEndHarness : AutoCloseable {
     }
 
     suspend fun publishPayment(reportKind: Int, txid: String, reportHeight: Long = 1000, currentHeight: Long = 1000): PaymentRun {
-        daemon.txs[txid] = DaemonTx(txid, 1990, false)
+        daemon.txs[txid] = DaemonTx(txid, 1990, false, 0uL, listOf(txid))
         val pool = if (reportKind == 0) env.sourcePoolIdBytes() else env.destinationPoolIdBytes()
         val stamps = mutableListOf<PaymentStamp>()
         val eventIds = mutableListOf<String>()
@@ -207,7 +207,7 @@ internal class RosenEndToEndHarness : AutoCloseable {
             val watchProperties = Properties().apply { setProperty("currentSchema", if (reportKind == 0) "source_pool" else "destination_pool") }
             val watch = PostgresRosenWatchStore(jdbcUrl, watchProperties).also(resources::add)
             val pipeline = RosenMoneroPipeline(
-                env.indexer, watch, daemon, wallet, signer, p2pgate.monero.Network.MAINNET, 10, RecordingEventLog(),
+                env.indexer, watch, daemon, wallet, signer, p2pgate.monero.Network.MAINNET, 10, RecordingEventLog(), AllOutputsPaid,
             )
             pipelines += pipeline
             val registration = pipeline.register(terms.encode(), TEST_MONERO_ADDRESS, reportKind, EXPIRY, null, NOW)

@@ -32,7 +32,14 @@ class RuntimeCollectors(
     suspend fun poll() {
         services.forEach { endpoint -> pollService(endpoint) }
         operators.forEach { endpoint -> pollOperator(endpoint) }
+        removeClosedDealSamples()
         store.replaceRuntimeIssues(RuntimeIssueRules.evaluate(store.runtimeSamples(), store.deploymentId, store.cursorHeight().toLong(), clock(), staleAfterMs), store.cursorHeight().toLong(), clock())
+    }
+
+    /** Services are polled for open deals only, so the last sample of a closed deal would stay stale forever. */
+    private fun removeClosedDealSamples() {
+        val openDeals = store.allDeals().filter { it.currentBoxId != null }.mapTo(mutableSetOf()) { it.dealId }
+        store.runtimeSamples().filter { it.kind == "service-deal" && it.objectId !in openDeals }.forEach(store::removeRuntimeSample)
     }
 
     private suspend fun pollService(endpoint: ResolvedMonitorEndpoint) {

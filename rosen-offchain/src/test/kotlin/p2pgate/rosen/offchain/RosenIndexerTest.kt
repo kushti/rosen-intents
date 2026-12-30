@@ -237,7 +237,7 @@ class RosenIndexerTest {
         )
         return ChainTransaction(
             "admit$index", index + 2, listOf(pool.box, action), emptyList(), listOf(output, permit, action.copy(id = "admit${index + 1}")),
-            context = mapOf(0 to mapOf(1 to byteArrayOf(index.toByte()), 2 to key)),
+            context = mapOf(0 to mapOf(1 to byteArrayOf(index.toByte()), 2 to key, 3 to byteArrayOf(1))),
         )
     }
 

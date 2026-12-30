@@ -132,6 +132,39 @@ class RuntimeCollectorsTest {
     }
 
     @Test
+    fun `closed deals leave no stale or stuck runtime issue`() = runTest {
+        val fixture = MonitorFixture()
+        fixture.bootstrap()
+        fixture.commit()
+        fixture.sourceReport()
+        val dealId = fixture.store.allDeals().single().dealId
+        var now = 1_000_000L
+        val engine = MockEngine { request ->
+            val body = when (request.url.encodedPath) {
+                "/health/ready" -> """{"ready":true,"reasons":[]}"""
+                "/v1/service/status" -> """{"databaseUp":true}"""
+                "/v1/service/deals/$dealId" -> """{"dealId":"$dealId","confirmedState":"USER_PAID","pendingActions":[{"id":"merge","type":"SERVICE_MERGE","state":"BROADCAST"}]}"""
+                else -> error("unexpected ${request.url}")
+            }
+            respond(body, headers = headersOf(HttpHeaders.ContentType, "application/json"))
+        }
+        val client = HttpClient(engine)
+        val service = ResolvedMonitorEndpoint(MonitorEndpointConfig("service", "http://service", "SERVICE_TOKEN"), "read-token")
+        val collectors = RuntimeCollectors(fixture.store, listOf(service), emptyList(), client, 1_000) { now }
+        collectors.poll()
+        now += 2_000
+        collectors.poll()
+        assertTrue(fixture.store.allIssues().any { it.rule == "ACTION_STUCK" && it.active && it.dealId == dealId })
+
+        fixture.serviceMerge()
+        now += 2_000
+        collectors.poll()
+        assertFalse(fixture.store.allIssues().any { it.key.startsWith("runtime:") && it.active })
+        assertEquals(listOf("service-status"), fixture.store.runtimeSamples().map { it.kind })
+        client.close()
+    }
+
+    @Test
     fun `trace collector discovers redacts and diagnoses incomplete flow`() = runTest {
         val fixture = MonitorFixture()
         fixture.bootstrap()
@@ -160,6 +193,27 @@ class RuntimeCollectorsTest {
         assertEquals(deal.dealId, cached.summary.dealId)
         assertEquals(null, cached.flow.messages.single().message.payload)
         assertTrue(fixture.store.allIssues().any { it.rule == "TRACE_FLOW_DIAGNOSTIC" && it.active && it.dealId == deal.dealId })
+        client.close()
+    }
+
+    @Test
+    fun `trace collector issue resolves when the endpoint is back`() = runTest {
+        val fixture = MonitorFixture()
+        fixture.bootstrap()
+        var status = HttpStatusCode.ServiceUnavailable
+        val client = HttpClient(MockEngine { respond("""{"items":[]}""", status) })
+        val endpoint = ResolvedMonitorEndpoint(MonitorEndpointConfig("trace", "http://trace", "TRACE_TOKEN"), "read-token")
+        val collectors = TraceCollectors(fixture.store, listOf(endpoint), client, 1_000, 300) { 1_000L }
+        collectors.poll()
+        assertTrue(fixture.store.runtimeSamples().isEmpty())
+
+        fixture.commit()
+        collectors.poll()
+        assertTrue(fixture.store.allIssues().single { it.rule == "RUNTIME_UNHEALTHY" }.active)
+        status = HttpStatusCode.OK
+        collectors.poll()
+        assertFalse(fixture.store.allIssues().single { it.rule == "RUNTIME_UNHEALTHY" }.active)
+        assertEquals(true, fixture.store.overview().runtimeHealthy)
         client.close()
     }
 }

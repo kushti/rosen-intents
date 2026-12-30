@@ -34,6 +34,11 @@ class SafetyStoreTest {
     }
 
     @Test
+    fun `a payment set reserves all of its txids or none`() {
+        txidSetRules(InMemorySafetyStore())
+    }
+
+    @Test
     fun `report height and board conflicts are explicit`() {
         assert(ReportHeightPolicy.acceptable(1000, 1002, 900))
         assert(!ReportHeightPolicy.acceptable(1000, 1003, 900))
@@ -44,4 +49,23 @@ class SafetyStoreTest {
         assertNull(index.preDeal(ByteArray(32), 1, ByteArray(32) { 1 }))
         assertEquals("02".repeat(32), index.preDeal(ByteArray(32), 1, ByteArray(32) { 2 })?.conflictingId)
     }
+}
+
+/** Shared by the in-memory and the PostgreSQL store. */
+internal fun txidSetRules(store: SafetyStore) {
+    val first = ByteArray(32) { 2 }
+    val second = ByteArray(32) { 3 }
+    val a = "a1".repeat(32)
+    val b = "b2".repeat(32)
+    val c = "c3".repeat(32)
+    assertEquals(ReservationResult.ACCEPTED, store.reserveTxid(b, first, 200, 100))
+    // One txid of the set belongs to another deal: nothing is reserved, so the free one stays free.
+    assertEquals(ReservationResult.CONFLICT, store.reserveTxids(listOf(a, b), second, 200, 100))
+    assertEquals(ReservationResult.ACCEPTED, store.reserveTxid(a, first, 200, 100))
+    assertEquals(ReservationResult.ALREADY_RESERVED, store.reserveTxids(listOf(b.uppercase(), a), first, 200, 101))
+    assertEquals(ReservationResult.ACCEPTED, store.reserveTxids(listOf(a, b, c), first, 200, 101))
+    assertEquals(ReservationResult.CONFLICT, store.reserveTxid(c, second, 200, 102))
+    assertEquals(ReservationResult.EXPIRED, store.reserveTxids(listOf("d4".repeat(32), "e5".repeat(32)), second, 100, 100))
+    assertFailsWith<IllegalArgumentException> { store.reserveTxids(listOf(a, a), first, 200, 101) }
+    assertFailsWith<IllegalArgumentException> { store.reserveTxids(emptyList(), first, 200, 101) }
 }

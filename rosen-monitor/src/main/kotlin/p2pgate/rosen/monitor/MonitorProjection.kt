@@ -51,11 +51,11 @@ class MonitorProjection(val manifest: DeploymentManifest, private val startHeigh
             manifest.noDealMergeActionNft -> closeDeal(dealsBefore, transaction, position, MonitorDealState.REFUNDED, "NO_DEAL_MERGE")
             manifest.userPayoutActionNft -> closeDeal(dealsBefore, transaction, position, MonitorDealState.PAID_OUT, "USER_PAYOUT")
             manifest.sourceReportActionNft -> {
-                val type = if (transaction.context[0]?.get(1)?.contentEquals(byteArrayOf(1)) == true) "SOURCE_DISPUTE_REPORT" else "SOURCE_REPORT"
+                val type = if (transaction.variables(2)[1]?.contentEquals(byteArrayOf(1)) == true) "SOURCE_DISPUTE_REPORT" else "SOURCE_REPORT"
                 dealsBefore.values.firstOrNull()?.let { event(transaction, position, it.bytes(4).toHex(), it.bytes(4).toHex(), type) }
             }
             manifest.openDisputeActionNft -> dealsBefore.values.firstOrNull()?.let {
-                event(transaction, position, it.bytes(4).toHex(), it.bytes(4).toHex(), "OPEN_DISPUTE", mapOf("kind" to (transaction.context[0]?.get(1)?.firstOrNull()?.toInt().toString())))
+                event(transaction, position, it.bytes(4).toHex(), it.bytes(4).toHex(), "OPEN_DISPUTE", mapOf("kind" to (transaction.variables(2)[1]?.firstOrNull()?.toInt().toString())))
             }
             manifest.admitOperatorActionNft -> poolsBefore.keys.firstOrNull()?.let { event(transaction, position, null, it, "ADMIT_OPERATOR") }
             manifest.dissolveActionNft -> poolsBefore.keys.firstOrNull()?.let { event(transaction, position, null, it, "DISSOLVE_POOL") }

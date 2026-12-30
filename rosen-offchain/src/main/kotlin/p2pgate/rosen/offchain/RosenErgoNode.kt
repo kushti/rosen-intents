@@ -65,6 +65,8 @@ class RosenErgoNode(
 
     suspend fun fullHeight(): Int = info().getValue("fullHeight").jsonPrimitive.content.toInt()
 
+    suspend fun bestFullHeaderId(): String = info().getValue("bestFullHeaderId").jsonPrimitive.content
+
     suspend fun headerIdAtHeight(height: Int): String =
         getJson("/blocks/at/$height", "block lookup")!!.jsonArray.first().jsonPrimitive.content
 
@@ -86,6 +88,9 @@ class RosenErgoNode(
 
     suspend fun transactionById(transactionId: String): JsonObject? =
         getJson("/blockchain/transaction/byId/$transactionId", "transaction lookup", allowNotFound = true)?.jsonObject
+
+    suspend fun unconfirmedTransactionById(transactionId: String): JsonObject? =
+        getJson("/transactions/unconfirmed/byTransactionId/$transactionId", "unconfirmed transaction lookup", allowNotFound = true)?.jsonObject
 
     suspend fun unspentByAddress(address: String): JsonArray =
         getJson("/blockchain/box/unspent/byAddress/$address", "address box lookup")!!.jsonArray

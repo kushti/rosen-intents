@@ -84,7 +84,13 @@ data class ChainTransaction(
     val outputs: List<RosenBox>,
     val context: Map<Int, Map<Int, ByteArray>> = emptyMap(),
     val signatureLists: Map<Int, Map<Int, List<ByteArray>>> = emptyMap(),
-)
+) {
+    /** Variables that the script of [input] reads. Builders may set shared variables once, on input 0. */
+    fun variables(input: Int): Map<Int, ByteArray> = context[0].orEmpty() + context[input].orEmpty()
+
+    /** Signature lists that the script of [input] reads, with the same sharing rule as [variables]. */
+    fun signatures(input: Int): Map<Int, List<ByteArray>> = signatureLists[0].orEmpty() + signatureLists[input].orEmpty()
+}
 
 data class TrackedPool(var box: RosenBox, val permits: MutableMap<Int, RosenBox> = mutableMapOf()) {
     val formed: Boolean get() = box.longs(6)[0] == 8L

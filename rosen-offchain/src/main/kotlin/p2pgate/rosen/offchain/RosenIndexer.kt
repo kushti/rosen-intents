@@ -100,12 +100,12 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         val pool = trackedPoolInput(tx) ?: return false
         val input = pool.box
         if (pool.formed) return false
-        val index = tx.context[0]?.get(1)?.firstOrNull()?.toInt()?.and(0xff) ?: return false
-        val newKey = tx.context[0]?.get(2) ?: return false
+        val index = tx.variables(ACTION_INPUT)[1]?.firstOrNull()?.toInt()?.and(0xff) ?: return false
+        val newKey = tx.variables(ACTION_INPUT)[2] ?: return false
         if (index !in 0..7 || newKey.size != 33 || pool.box.byteLists(4)[index].isNotEmpty()) return false
         if (pool.box.byteLists(4).any { it.contentEquals(newKey) }) return false
-        val output = tx.outputs.firstOrNull { it.token(0).id == input.token(0).id } ?: return false
-        val permit = tx.outputs.firstOrNull {
+        val output = outputWithToken(tx, input.token(0).id) ?: return false
+        val permit = selectedOutput(tx, ACTION_INPUT, 3)?.takeIf {
             it.scriptHash == manifest.permitScriptHash && it.bytes(5).contentEquals(input.token(0).id.hexToBytes()) && it.long(6) == index.toLong()
         } ?: return false
         val keys = pool.box.byteLists(4).mapIndexed { i, key -> if (i == index) newKey else key }
@@ -170,8 +170,8 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         if (input.longs(8)[1] != 0L || terms.payoutAmount >= input.token(1).amount || input.token(2).amount <= 1) return false
         val announcedHeight = input.long(7)
         if (announcedHeight != 0L && tx.height.toLong() > announcedHeight + manifest.timing.withdrawalCommitGrace) return false
-        val vaultOut = tx.outputs.firstOrNull { it.token(0).id == input.token(0).id } ?: return false
-        val dealOut = tx.outputs.firstOrNull { it.scriptHash == manifest.dealScriptHash && it.bytes(4).contentEquals(terms.dealId) } ?: return false
+        val vaultOut = outputWithToken(tx, input.token(0).id) ?: return false
+        val dealOut = selectedOutput(tx, 0, 7)?.takeIf { it.scriptHash == manifest.dealScriptHash && it.bytes(4).contentEquals(terms.dealId) } ?: return false
         val dealErg = manifest.dealMinNanoErg + terms.maxDisputeNanoErg + manifest.settlementReserve
         val expectedRefs = listOf(terms.vaultId, terms.sourcePoolId, terms.destinationPoolId, attestationId.hexToBytes(), manifest.uiRecipientHash)
         val expectedNumbers = listOf(terms.nonce, terms.payoutAmount, tx.height.toLong(), 0, 0, terms.maxDisputeNanoErg, 0)
@@ -193,13 +193,13 @@ class RosenIndexer(val manifest: DeploymentManifest) {
 
     private fun applySourceReport(tx: ChainTransaction, action: RosenBox): Boolean {
         val input = trackedDealInput(tx) ?: return false
-        val output = tx.outputs.firstOrNull { it.bytes(4).contentEquals(input.bytes(4)) && it.scriptHash == manifest.dealScriptHash } ?: return false
-        if (tx.context[0]?.get(1)?.contentEquals(byteArrayOf(1)) == true) return applySourceDisputeReport(tx, action)
-        if (tx.context[0]?.get(1)?.contentEquals(byteArrayOf(0)) != true || input.longs(7)[3] != 0L) return false
-        val digest = tx.context[0]?.get(2) ?: return false
-        val height = tx.context[0]?.get(3).toLongValue() ?: return false
-        val indices = tx.context[0]?.get(4) ?: return false
-        val signatures = tx.signatureLists[0]?.get(5) ?: return false
+        val output = selectedOutput(tx, ACTION_INPUT, 6)?.takeIf { it.scriptHash == manifest.dealScriptHash && it.bytes(4).contentEquals(input.bytes(4)) } ?: return false
+        if (tx.variables(ACTION_INPUT)[1]?.contentEquals(byteArrayOf(1)) == true) return applySourceDisputeReport(tx, action)
+        if (tx.variables(ACTION_INPUT)[1]?.contentEquals(byteArrayOf(0)) != true || input.longs(7)[3] != 0L) return false
+        val digest = tx.variables(ACTION_INPUT)[2] ?: return false
+        val height = tx.variables(ACTION_INPUT)[3].toLongValue() ?: return false
+        val indices = tx.variables(ACTION_INPUT)[4] ?: return false
+        val signatures = tx.signatures(ACTION_INPUT)[5] ?: return false
         val poolId = input.byteLists(6)[1].toHex()
         val tracker = tx.dataInputs.firstOrNull { pools[it.token(0).id]?.formed == true && it.token(0).id == poolId } ?: return false
         // The contract bounds the report height against the chain height, not against the deal output's
@@ -230,8 +230,8 @@ class RosenIndexer(val manifest: DeploymentManifest) {
             !dispute.byteLists(7)[0].contentEquals(pool.box.token(0).id.hexToBytes()) || !dispute.byteLists(7)[1].contentEquals(deal.bytes(4)) ||
             dispute.bytes(9).size != 32
         ) return false
-        val output = tx.outputs.firstOrNull { it.scriptHash == manifest.dealScriptHash && it.bytes(4).contentEquals(deal.bytes(4)) } ?: return false
-        val trackerOut = tx.outputs.firstOrNull { it.token(0).id == pool.box.token(0).id } ?: return false
+        val output = selectedOutput(tx, ACTION_INPUT, 6)?.takeIf { it.scriptHash == manifest.dealScriptHash && it.bytes(4).contentEquals(deal.bytes(4)) } ?: return false
+        val trackerOut = outputWithToken(tx, pool.box.token(0).id) ?: return false
         val height = dispute.longs(6)[4]
         val expected = deal.longs(7).toMutableList().also { it[3] = 1; it[4] = height + manifest.timing.serviceTimeout }
         val expectedTokens = pool.box.tokens.withTokenDelta(1, 1)
@@ -252,16 +252,16 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         val vault = trackedVaultInput(tx) ?: return false
         val deal = trackedDealInput(tx) ?: return false
         if (deal.longs(7)[3] != 1L || vault.box.longs(8)[0] < deal.longs(7)[1]) return false
-        val form = tx.context[0]?.get(1)?.firstOrNull()?.toInt() ?: return false
-        val digest = tx.context[0]?.get(2) ?: return false
-        val height = tx.context[0]?.get(3).toLongValue() ?: return false
+        val form = tx.variables(ACTION_INPUT)[1]?.firstOrNull()?.toInt() ?: return false
+        val digest = tx.variables(ACTION_INPUT)[2] ?: return false
+        val height = tx.variables(ACTION_INPUT)[3].toLongValue() ?: return false
         val resolved = resolveDealPools(tx, deal, form == 1) ?: return false
         val source = resolved.source
         val destination = resolved.destination
         val attestation = resolved.attestation
         if (form == 0) {
-            val indices = tx.context[0]?.get(4) ?: return false
-            val signatures = tx.signatureLists[0]?.get(5) ?: return false
+            val indices = tx.variables(ACTION_INPUT)[4] ?: return false
+            val signatures = tx.signatures(ACTION_INPUT)[5] ?: return false
             if (!ReportHeightPolicy.acceptableForContract(height, tx.height.toLong(), deal.longs(7)[2], manifest.timing.reportMaxAge) ||
                 !validQuorum(indices, signatures, destination.box.byteLists(4), RosenProtocol.paymentMessage(destination.box.token(0).id.hexToBytes(), deal.bytes(4), 1, digest, height))
             ) return false
@@ -272,9 +272,9 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         val payout = deal.longs(7)[1]
         val distribution = serviceMergeDistribution(manifest, deal, source.box, destination.box, attestation.box)
         val totalFee = distribution.totalAmount
-        val vaultOutIndex = tx.context[0]?.get(6)?.firstOrNull()?.toInt() ?: return false
+        val vaultOutIndex = tx.variables(ACTION_INPUT)[6]?.firstOrNull()?.toInt() ?: return false
         val vaultOut = tx.outputs.getOrNull(vaultOutIndex) ?: return false
-        val feeIndexes = (7..10).map { tx.context[0]?.get(it)?.firstOrNull()?.toInt() ?: return false }
+        val feeIndexes = (7..10).map { tx.variables(ACTION_INPUT)[it]?.firstOrNull()?.toInt() ?: return false }
         val fees = feeIndexes.map { tx.outputs.getOrNull(it) ?: return false }
         if (!distribution.matches(fees, deal.token(1).id, manifest.feeOutputNanoErg)) return false
         val expectedNumbers = vault.box.longs(8).toMutableList().also { it[0] -= payout }
@@ -285,7 +285,7 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         ) return false
         if (form == 1) {
             val dispute = tx.inputs[4]
-            val trackerOut = tx.outputs.firstOrNull { it.token(0).id == destination.box.token(0).id } ?: return false
+            val trackerOut = outputWithToken(tx, destination.box.token(0).id) ?: return false
             val expectedTokens = destination.box.tokens.withTokenDelta(1, 1)
             if (trackerOut.value != destination.box.value + dispute.value || trackerOut.tokens != expectedTokens || !registerValuesEqual(trackerOut.registers, destination.box.registers)) return false
             destination.box = trackerOut
@@ -311,7 +311,7 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         if (sourceForm && (source == null || dispute == null)) return false
         if (source != null && source.box.token(0).id != deal.byteLists(6)[1].toHex()) return false
 
-        val vaultOutIndex = tx.context[0]?.get(1)?.firstOrNull()?.toInt()?.and(0xff) ?: return false
+        val vaultOutIndex = tx.variables(ACTION_INPUT)[1]?.firstOrNull()?.toInt()?.and(0xff) ?: return false
         val vaultOut = tx.outputs.getOrNull(vaultOutIndex) ?: return false
         val expectedTokens = vault.box.tokens.withTokenDelta(1, payout).withTokenDelta(2, 1)
         val expectedNumbers = vault.box.longs(8).toMutableList().also { it[0] -= payout }
@@ -347,10 +347,10 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         if (disputeForm && dispute == null) return false
 
         val distribution = userPayoutDistribution(manifest, deal, source.box, destination.box, attestation.box)
-        val feeIndexes = (2..6).map { tx.context[0]?.get(it)?.firstOrNull()?.toInt()?.and(0xff) ?: return false }
+        val feeIndexes = (2..6).map { tx.variables(ACTION_INPUT)[it]?.firstOrNull()?.toInt()?.and(0xff) ?: return false }
         val fees = feeIndexes.map { tx.outputs.getOrNull(it) ?: return false }
         if (!distribution.matches(fees, deal.token(1).id, manifest.feeOutputNanoErg)) return false
-        val vaultOutIndex = tx.context[0]?.get(1)?.firstOrNull()?.toInt()?.and(0xff) ?: return false
+        val vaultOutIndex = tx.variables(ACTION_INPUT)[1]?.firstOrNull()?.toInt()?.and(0xff) ?: return false
         val vaultOut = tx.outputs.getOrNull(vaultOutIndex) ?: return false
         val expectedTokens = vault.box.tokens.withTokenDelta(2, 1)
         val expectedNumbers = vault.box.longs(8).toMutableList().also { it[0] -= payout }
@@ -398,7 +398,7 @@ class RosenIndexer(val manifest: DeploymentManifest) {
     private fun applyOpenDispute(tx: ChainTransaction, action: RosenBox): Boolean {
         val deal = trackedDealInput(tx) ?: return false
         val tracker = trackedPoolInputAt(tx, 3) ?: return false
-        val kind = tx.context[0]?.get(1)?.firstOrNull()?.toInt() ?: return false
+        val kind = tx.variables(ACTION_INPUT)[1]?.firstOrNull()?.toInt() ?: return false
         if (kind != 0 && kind != 1) return false
         val numbers = deal.longs(7)
         val height = tx.height
@@ -410,9 +410,9 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         if (vault.token(0).id != deal.byteLists(6)[0].toHex() || vault.token(2).id != deal.token(0).id) return false
         val origin = deal.originId()
         val flag = if (kind == 0) 1L else 2L
-        val dealOut = tx.outputs.firstOrNull { it.scriptHash == manifest.dealScriptHash && it.bytes(4).contentEquals(deal.bytes(4)) } ?: return false
-        val trackerOut = tx.outputs.firstOrNull { it.token(0).id == tracker.box.token(0).id } ?: return false
-        val dispute = tx.outputs.firstOrNull { it.scriptHash == manifest.disputeScriptHash && it.bytes(4).contentEquals(origin) } ?: return false
+        val dealOut = selectedOutput(tx, ACTION_INPUT, 6)?.takeIf { it.scriptHash == manifest.dealScriptHash && it.bytes(4).contentEquals(deal.bytes(4)) } ?: return false
+        val trackerOut = outputWithToken(tx, tracker.box.token(0).id) ?: return false
+        val dispute = selectedOutput(tx, ACTION_INPUT, 2)?.takeIf { it.scriptHash == manifest.disputeScriptHash && it.bytes(4).contentEquals(origin) } ?: return false
         val expectedNumbers = numbers.toMutableList().also { it[6] += flag }
         val dealKey = deal.disputeKey()
         val validDeal = dealOut.value == deal.value - manifest.disputeMinNanoErg && dealOut.tokens == deal.tokens &&
@@ -425,7 +425,7 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         val expectedTrackerTokens = tracker.box.tokens.withTokenDelta(1, -1)
         val validTracker = trackerOut.value == tracker.box.value && trackerOut.tokens == expectedTrackerTokens &&
             registerValuesEqual(trackerOut.registers - 5, tracker.box.registers - 5) &&
-            (tx.context[0]?.get(4)?.firstOrNull()?.toInt() == 1 || !trackerOut.tree(5).contentEquals(tracker.box.tree(5)))
+            (tx.variables(ACTION_INPUT)[4]?.firstOrNull()?.toInt() == 1 || !trackerOut.tree(5).contentEquals(tracker.box.tree(5)))
         if (!validDeal || !validDispute || !validTracker || !preserveAction(tx, action, 3)) return false
         tracker.box = trackerOut
         deals.remove(deal.id)
@@ -456,8 +456,9 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         if (dispute.longs(6)[3] != 0L || tx.height > dispute.longs(6)[1]) return false
         val digest = tx.context[0]?.get(2) ?: return false
         if (digest.size != 32 || dispute.byteLists(8)[index].isNotEmpty()) return false
-        val disputeOut = tx.outputs.firstOrNull { it.scriptHash == manifest.disputeScriptHash && it.bytes(4).contentEquals(dispute.bytes(4)) } ?: return false
-        val permitOut = tx.outputs.firstOrNull { it.scriptHash == manifest.permitScriptHash && it.long(6) == index.toLong() } ?: return false
+        val disputeOut = disputeSuccessor(tx, dispute) ?: return false
+        // The permit is input 1. A vote has action code 0, so its selector is the index of the permit output.
+        val permitOut = selectedOutput(tx, 1, 0)?.takeIf { it.scriptHash == manifest.permitScriptHash } ?: return false
         if (permitOut.value != permit.value || permitOut.tokens != permit.tokens || !registerValuesEqual(permitOut.registers, permit.registers)) return false
         val votes = dispute.byteLists(8).mapIndexed { i, old -> if (i == index) digest else old }
         if (disputeOut.value != dispute.value || disputeOut.tokens != dispute.tokens || !(disputeOut.byteLists(8) sameBytes votes) ||
@@ -475,7 +476,7 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         val votes = dispute.byteLists(8).filter { it.contentEquals(digest) }.size
         val paid = digest.size == 32 && votes >= 5
         if (!paid && (tx.height <= dispute.longs(6)[1] || dispute.byteLists(8).any { candidate -> candidate.isNotEmpty() && dispute.byteLists(8).count { it.contentEquals(candidate) } >= 5 })) return false
-        val output = tx.outputs.firstOrNull { it.scriptHash == manifest.disputeScriptHash && it.bytes(4).contentEquals(dispute.bytes(4)) } ?: return false
+        val output = disputeSuccessor(tx, dispute) ?: return false
         val result = if (paid) 1L else 2L
         val expected = dispute.longs(6).toMutableList().also { it[3] = result; it[4] = tx.height.toLong() }
         if (output.value != dispute.value || output.tokens != dispute.tokens || output.longs(6) != expected ||
@@ -555,8 +556,8 @@ class RosenIndexer(val manifest: DeploymentManifest) {
             if (refund.tokens != listOf(RosenToken(rsnTokenId, operatorRsnStake))) return false
         }
 
-        val indices = tx.context[0]?.get(1) ?: return false
-        val signatures = tx.signatureLists[0]?.get(2) ?: return false
+        val indices = tx.variables(ACTION_INPUT)[1] ?: return false
+        val signatures = tx.signatures(ACTION_INPUT)[2] ?: return false
         val message = RosenProtocol.dissolveMessage(poolNftBytes, trackerIdBytes)
         if (signatures.any { it.size != 65 } || !validQuorum(indices, signatures, keys, message)) return false
 
@@ -579,6 +580,19 @@ class RosenIndexer(val manifest: DeploymentManifest) {
 
     private fun validQuorum(indices: ByteArray, signatures: List<ByteArray>, keys: List<ByteArray>, message: ByteArray): Boolean =
         RosenSchnorr.verifyQuorum(indices, signatures, keys, message, RosenSchnorr::verifyConfirmed)
+
+    /** Finds the output that holds a unique token first. Outputs may come in any order and may hold no tokens. */
+    private fun outputWithToken(tx: ChainTransaction, tokenId: String): RosenBox? =
+        tx.outputs.firstOrNull { it.tokens.firstOrNull()?.id == tokenId }
+
+    /** The output whose index the script of [input] reads from [variable]. */
+    private fun selectedOutput(tx: ChainTransaction, input: Int, variable: Int): RosenBox? =
+        tx.variables(input)[variable]?.firstOrNull()?.toInt()?.let(tx.outputs::getOrNull)
+
+    /** The dispute script reads the index of its successor from the last digit of its action selector. */
+    private fun disputeSuccessor(tx: ChainTransaction, dispute: RosenBox): RosenBox? =
+        tx.context[0]?.get(0)?.firstOrNull()?.toInt()?.and(0xff)?.let { tx.outputs.getOrNull(it % 10) }
+            ?.takeIf { it.scriptHash == manifest.disputeScriptHash && it.bytes(4).contentEquals(dispute.bytes(4)) }
 
     private fun preserveAction(tx: ChainTransaction, action: RosenBox, outputIndex: Int): Boolean = tx.outputs.getOrNull(outputIndex)?.let {
         it.scriptHash == action.scriptHash && it.value >= action.value && it.tokens == action.tokens
@@ -605,5 +619,10 @@ class RosenIndexer(val manifest: DeploymentManifest) {
                 pools.values.forEach { it.permits.entries.removeIf { entry -> entry.value.id == obj.id } }
             }
         }
+    }
+
+    private companion object {
+        /** Every deal and pool action script is input 2 and reads its own variables. */
+        const val ACTION_INPUT = 2
     }
 }
