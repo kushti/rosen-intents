@@ -3,6 +3,8 @@ package p2pgate.rosen.offchain
 import p2pgate.contracts.SigmaBridge
 import p2pgate.dealprotocol.Blake2b256
 import p2pgate.rosen.offchain.*
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.*
 import sigma.Coll
 import sigma.ast.EvaluatedValue
@@ -51,7 +53,7 @@ class RosenNodeChainGateway(val node: RosenErgoNode) : ErgoChainGateway {
     }
 
     suspend fun fundingBox(address: String, minimumNanoErg: Long): RosenBox = node.unspentByAddress(address)
-        .map { parseBox(it.jsonObject, it.jsonObject["transactionId"]?.jsonPrimitive?.content ?: "") }
+        .map { parseBox(it, it["transactionId"]?.jsonPrimitive?.content ?: "") }
         .firstOrNull { it.value >= minimumNanoErg && it.tokens.isEmpty() }
         ?: error("no suitable funding box with at least $minimumNanoErg nanoERG")
 

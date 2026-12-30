@@ -6,6 +6,7 @@ import org.ergoplatform.appkit.Address
 import org.ergoplatform.appkit.NetworkType
 import p2pgate.contracts.SigmaBridge
 import p2pgate.rosen.offchain.*
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 
@@ -133,7 +134,7 @@ private fun fundingBox(chain: RosenNodeChainGateway, address: String, rsn: Strin
         val candidates = node.unconfirmedOutputsByTokenId(rsn).map { chain.parseBox(it.jsonObject, it.jsonObject["transactionId"]?.jsonPrimitive?.content ?: "") }
         val unconfirmed = candidates.firstOrNull { it.value >= manifest.permitMinNanoErg + manifest.operatorErgStake + 1_000_000L && it.tokens.any { token -> token.id == rsn && token.amount >= manifest.operatorRsnStake } }
         if (unconfirmed != null) return@runBlocking unconfirmed
-        node.unspentByAddress(address).map { chain.parseBox(it.jsonObject, it.jsonObject["transactionId"]?.jsonPrimitive?.content ?: "") }
+        node.unspentByAddress(address).toList().map { chain.parseBox(it.jsonObject, it.jsonObject["transactionId"]?.jsonPrimitive?.content ?: "") }
             .firstOrNull { it.value >= manifest.permitMinNanoErg + manifest.operatorErgStake + 1_000_000L && it.tokens.any { token -> token.id == rsn && token.amount >= manifest.operatorRsnStake } }
             ?: error("no admission funding box with exact RSN and ERG")
     }

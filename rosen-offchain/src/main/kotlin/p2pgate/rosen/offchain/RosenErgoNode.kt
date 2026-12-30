@@ -13,6 +13,8 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.contentType
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -92,8 +94,23 @@ class RosenErgoNode(
     suspend fun unconfirmedTransactionById(transactionId: String): JsonObject? =
         getJson("/transactions/unconfirmed/byTransactionId/$transactionId", "unconfirmed transaction lookup", allowNotFound = true)?.jsonObject
 
-    suspend fun unspentByAddress(address: String): JsonArray =
-        getJson("/blockchain/box/unspent/byAddress/$address", "address box lookup")!!.jsonArray
+    /**
+     * All confirmed unspent boxes of [address], newest first, one page per request as the flow is collected.
+     * Without a limit the node returns only five boxes, which anyone can fill by sending boxes to the address.
+     * A box that arrives between two requests can make the flow repeat a box.
+     */
+    fun unspentByAddress(address: String): Flow<JsonObject> = flow {
+        var offset = 0
+        while (true) {
+            val page = getJson(
+                "/blockchain/box/unspent/byAddress/$address?offset=$offset&limit=$UNSPENT_PAGE_SIZE&sortDirection=desc",
+                "address box lookup",
+            )!!.jsonArray
+            page.forEach { emit(it.jsonObject) }
+            if (page.size < UNSPENT_PAGE_SIZE) break
+            offset += page.size
+        }
+    }
 
     suspend fun unconfirmedInputByBoxId(boxId: String): JsonObject? =
         getJson("/transactions/unconfirmed/inputs/byBoxId/$boxId", "unconfirmed input lookup", allowNotFound = true)?.jsonObject
@@ -151,4 +168,8 @@ class RosenErgoNode(
     }
 
     override fun close() = client.close()
+
+    private companion object {
+        const val UNSPENT_PAGE_SIZE = 100
+    }
 }

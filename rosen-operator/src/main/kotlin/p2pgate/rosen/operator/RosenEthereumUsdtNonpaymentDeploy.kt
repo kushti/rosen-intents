@@ -8,6 +8,7 @@ import p2pgate.contracts.SigmaBridge
 import p2pgate.rosen.evidence.ChainRecipient
 import p2pgate.rosen.offchain.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 
@@ -106,7 +107,7 @@ private class EthereumUsdtNonpaymentDriver(
             println(poolNft)
             return
         }
-        val fundingBoxes = node.unspentByAddress(fundingAddress).map { it.jsonObject }
+        val fundingBoxes = node.unspentByAddress(fundingAddress).toList()
         val nanoErg = fundingBoxes.sumOf { it.getValue("value").jsonPrimitive.long }
         val testUsd = fundingBoxes.flatMap { it["assets"]?.jsonArray.orEmpty() }
             .filter { it.jsonObject["tokenId"]?.jsonPrimitive?.content == USDT_NONPAYMENT_TESTUSD_TOKEN }
