@@ -479,6 +479,27 @@ class RosenPoolSpec {
         assertFalse(env.verifyDissolve(inputs, residualWithToken, vars))
         assertTrue(env.verifyDissolve(inputs, base + env.dissolveOut(), vars), "optional action recreation rejected")
 
+        val escapedAction = SigmaBridge.candidate(
+            env.dissolveBox.value(), env.p2pkTreeForOperator(0), 1000,
+            SigmaBridge.tokens(listOf(poolT(env.dissolveNft, 1L))), SigmaBridge.emptyRegs(),
+        )
+        val extraActionToken = SigmaBridge.candidate(
+            env.dissolveBox.value(), env.dissolveTree, 1000,
+            SigmaBridge.tokens(listOf(poolT(env.dissolveNft, 1L), poolT(ByteArray(32) { 99 }, 1L))), SigmaBridge.emptyRegs(),
+        )
+        val underfundedAction = SigmaBridge.candidate(
+            env.dissolveBox.value() - 1L, env.dissolveTree, 1000,
+            SigmaBridge.tokens(listOf(poolT(env.dissolveNft, 1L))), SigmaBridge.emptyRegs(),
+        )
+        for ((name, output) in listOf(
+            "action script" to escapedAction,
+            "action token vector" to extraActionToken,
+            "action value" to underfundedAction,
+        )) {
+            assertFalse(env.verifyDissolve(inputs, base + output, vars), name)
+        }
+        assertFalse(env.verifyDissolve(inputs, base + env.dissolveOut() + env.dissolveOut(), vars), "two action successors")
+
         val wrongRecipient = base.toMutableList().also {
             it[8] = SigmaBridge.candidate(10_000_000L, env.driver.p2pkTree, 1000, SigmaBridge.emptyTokens(), SigmaBridge.emptyRegs())
         }

@@ -17,8 +17,9 @@
 //   Inputs: 0 tracker; 1 fee/change input (not a permit); 2 this action;
 //     3..10 all eight permits in operator-index order. Exactly 11 inputs.
 //   Outputs: 0..7 owner P2PK refunds with the permit ERG and RSN stake;
-//     8 tracker residual ERG to tracker R7; optional 9+ fee change.
-//   Context vars: 0=30 (DissolvePool with no recreated action); 1=five sorted
+//     8 tracker residual ERG to tracker R7; optional exact action successor
+//     and fee/change outputs follow.
+//   Context vars: 0=30 (DissolvePool); 1=five sorted
 //     operator-index bytes; 2=five 65-byte Schnorr signatures over
 //     "RPD1" || poolNftId || tracker.id.
 {
@@ -99,6 +100,20 @@
     })
   })
 
+  // The shared dissolve NFT may be burned or kept only in one exact action successor.
+  val actionOutputs = OUTPUTS.filter({ (out: Box) =>
+    out.tokens.exists({ (token: (Coll[Byte], Long)) => token._1 == %%DISSOLVE_ACTION_NFT%% })
+  })
+  val actionCustodyValid = if (actionOutputs.size == 0) {
+    true
+  } else if (actionOutputs.size == 1) {
+    val actionOut = actionOutputs(0)
+    actionOut.propositionBytes == SELF.propositionBytes &&
+    actionOut.value >= SELF.value && actionOut.tokens == SELF.tokens
+  } else {
+    false
+  }
+
   // Tracker residual ERG goes to the fee recipient.
   val trackerResidual = OUTPUTS(8)
   val trackerResidualValid =
@@ -106,5 +121,5 @@
     trackerResidual.value == tracker.value && trackerResidual.tokens.size == 0
 
   sigmaProp(actionInputValid && actionNftValid && inputCountValid && feeInputNotPermit &&
-    trackerValid && permitsValid && quorumValid && burnValid && trackerResidualValid)
+    trackerValid && permitsValid && quorumValid && burnValid && actionCustodyValid && trackerResidualValid)
 }

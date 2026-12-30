@@ -15,6 +15,24 @@ import sigmastate.crypto.SigmaProtocolPrivateInput
 
 class RosenFactoryContractSpec {
     @Test
+    fun `factory dispute-backed ServiceMerge binds the pool successor`() {
+        val env = FactoryEnvironment()
+        val deal = env.withDisputeFlag(env.deal(status = 1), 2)
+        val digest = ByteArray(32) { 9 }
+        val dispute = env.finalizedDispute(deal, result = 1, kind = 1).let {
+            it.copy(registers = it.registers + (9 to BytesValue(digest)))
+        }
+        val tx = RosenTransactionFactory.serviceMergeDispute(env.indexer, deal, dispute, env.feeInput(), "mergeDispute", 1000)
+        assertTrue(env.verifyServiceMerge(tx))
+        assertTrue(env.verifyAction(env.vaultTree(), 0, tx, byteVars = setOf(0)))
+        assertTrue(env.verifyAction(env.disputeTree(), 4, tx, byteVars = setOf(0, 1)))
+        assertTrue(env.verifyAction(env.poolTree(), 3, tx, byteVars = setOf(0, 1)))
+
+        val wrongPoolSelector = tx.copy(context = tx.context + (3 to (tx.context.getValue(3) + (1 to byteArrayOf(1)))))
+        assertFalse(env.verifyAction(env.poolTree(), 3, wrongPoolSelector, byteVars = setOf(0, 1)))
+    }
+
+    @Test
     fun `factory ServiceMerge passes contract and rejects fee mutation`() {
         val env = FactoryEnvironment()
         val deal = env.deal(status = 1)
@@ -300,7 +318,7 @@ class RosenFactoryContractSpec {
         ).let { tx ->
             val (dealOut, actionOut, trackerOut) = tx.outputs
             tx.copy(outputs = listOf(plainBox(), actionOut, strayBox("deal"), dealOut, trackerOut))
-                .withVariables(0, 6 to 3).withVariables(4, 1 to 4).withVariablesOnActionInput()
+                .withVariables(0, 6 to 3).withVariables(3, 1 to 4).withVariables(4, 1 to 4).withVariablesOnActionInput()
         }
         assertTrue(env.verifySourceDisputeReport(report))
         assertTrue(env.indexer.apply(report))
