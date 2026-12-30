@@ -46,7 +46,7 @@ class TraceCollectors(
             val path = StringBuilder("/v1/traces?dealId=${deal.dealId}&deploymentId=${deal.deploymentId}&limit=100")
             cursor?.let { path.append("&cursor=$it") }
             val page = get(endpoint, path.toString(), TraceSearchPage.serializer(), json)
-            summaries += page.items
+            summaries += page.items.filter { traceIdFormat.matches(it.traceId) }
             cursor = page.nextCursor
             pages++
         } while (cursor != null && pages < 100)
@@ -81,5 +81,10 @@ class TraceCollectors(
         }
         if (!response.status.isSuccess()) error("trace request failed")
         return json.decodeFromString(serializer, response.bodyAsText())
+    }
+
+    private companion object {
+        /** 32-byte hex. A Nostr event can carry any other `trace` tag, and the id becomes part of a request path. */
+        val traceIdFormat = Regex("[0-9a-fA-F]{64}")
     }
 }

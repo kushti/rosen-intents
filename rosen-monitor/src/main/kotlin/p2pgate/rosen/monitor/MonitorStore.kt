@@ -37,7 +37,7 @@ interface MonitorStore : ChainStore, AutoCloseable {
                 (filter.serviceId == null || deal.serviceId == filter.serviceId) &&
                 (filter.vaultId == null || deal.vaultId == filter.vaultId) &&
                 (filter.sourceChain == null || deal.sourceChain == filter.sourceChain) &&
-                (filter.sourceAsset == null || deal.sourceAsset == filter.sourceAsset) &&
+                (filter.sourceAsset.isNullOrBlank() || deal.sourceAsset == filter.sourceAsset) &&
                 (filter.destinationChain == null || deal.destinationChain == filter.destinationChain) &&
                 (filter.destinationAsset == null || deal.destinationAsset == filter.destinationAsset) &&
                 (filter.disputed == null || deal.disputeKinds.isNotEmpty() == filter.disputed) &&

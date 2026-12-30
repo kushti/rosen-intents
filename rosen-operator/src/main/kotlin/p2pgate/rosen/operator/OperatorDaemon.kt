@@ -99,7 +99,7 @@ class OperatorDaemon(
             val dispute = indexer.disputes.values.firstOrNull {
                 it.box.byteLists(7)[1].toHex() == watch.dealId && it.box.longs(6)[3] == 0L
             }?.box ?: return@forEach
-            if (dispute.byteLists(7)[0].toHex() != config.poolId || runtime.chainHeight > dispute.longs(6)[1]) return@forEach
+            if (dispute.byteLists(7)[0].toHex() != config.poolId || runtime.chainHeight >= dispute.longs(6)[1]) return@forEach
             if (dispute.byteLists(8)[config.operatorIndex].isNotEmpty()) return@forEach
             val digest = watch.eventDigest?.hexToBytes() ?: return@forEach
             val transaction = transactions.vote(watch.dealId, digest, runtime.chainHeight)
@@ -114,7 +114,7 @@ class OperatorDaemon(
             val winning = dispute.byteLists(8).filter { it.isNotEmpty() }.firstOrNull { candidate ->
                 dispute.byteLists(8).count { it.contentEquals(candidate) } >= 5
             }
-            val expired = runtime.chainHeight > dispute.longs(6)[1]
+            val expired = runtime.chainHeight >= dispute.longs(6)[1]
             if (winning == null && !expired) return@forEach
             val dealId = dispute.byteLists(7)[1].toHex()
             val transaction = transactions.finalizeDispute(dealId, winning, runtime.chainHeight)

@@ -25,7 +25,8 @@ class AppkitTransactionExecutor(
         val signed = client.execute { context ->
             context.newProverBuilder().withDLogSecret(secret).build().sign(unsigned)
         }
-        val signedJson = signed.toJson(true)
+        // With pretty printing AppKit writes the scripts as text instead of hex.
+        val signedJson = signed.toJson(false)
         outbox.markSigned(action.id, signed.toBytes().toHex(), signedJson, signed.id)
         val nodeId = node.submitTransaction(signedJson)
         require(nodeId == signed.id) { "node returned a different transaction id" }
@@ -58,10 +59,11 @@ class AppkitTransactionExecutor(
             additionalTrees: (ActionRecord) -> Map<String, sigma.ast.ErgoTree> = { emptyMap() },
         ): AppkitTransactionExecutor {
             val networkType = if (network.equals("mainnet", true)) NetworkType.MAINNET else NetworkType.TESTNET
+            val minerFeeTree = mapOf(RosenLiveTransactionSupport.minerFeeScriptHash to RosenLiveTransactionSupport.minerFeeTree)
             val executor = AppkitTransactionExecutor(
                 outbox,
                 store,
-                RosenAppkitTransactionBuilder(adapter, networkType, changeAddress),
+                RosenAppkitTransactionBuilder(adapter.withAdditionalTrees(minerFeeTree), networkType, changeAddress),
                 ColdErgoClient(networkType, rosenColdParameters(networkType)),
                 node,
                 secret,
@@ -79,9 +81,9 @@ internal fun contextTypes(type: OperatorActionType): Map<Int, RosenContextTypes>
         3 to RosenContextTypes(byteVariables = setOf(0)),
     )
     OperatorActionType.VOTE -> mapOf(
-        0 to RosenContextTypes(byteVariables = setOf(0, 1, 2)),
+        0 to RosenContextTypes(byteVariables = setOf(0, 1)),
         1 to RosenContextTypes(byteVariables = setOf(0)),
     )
-    OperatorActionType.FINALIZE_DISPUTE -> mapOf(0 to RosenContextTypes(byteVariables = setOf(0, 1)))
+    OperatorActionType.FINALIZE_DISPUTE -> mapOf(0 to RosenContextTypes(byteVariables = setOf(0)))
     OperatorActionType.DISSOLVE_POOL -> mapOf(0 to RosenContextTypes(byteVariables = setOf(0)))
 }

@@ -8,8 +8,10 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import p2pgate.contracts.SigmaBridge
 import p2pgate.rosen.offchain.*
@@ -80,6 +82,22 @@ class RosenNodeChainGatewayTest {
         assertTrue(bytes is BytesValue && bytes.bytes.isEmpty())
         val nested = SigmaNodeParsing.register("1a00")
         assertTrue(nested is BytesListValue && nested.values.isEmpty())
+    }
+
+    @Test
+    fun `values of other types keep their serialized bytes`() {
+        val longs = "11020406"
+        val ints = "10020406"
+        val tuples = "0c4058011c0202"
+        val nestedLongs = "1d01020406"
+        val groupGenerator = "82"
+        listOf(longs, ints, tuples, nestedLongs, groupGenerator).forEach { variable ->
+            assertNull(SigmaNodeParsing.byteList(variable))
+            assertContentEquals(variable.hexToBytes(), SigmaNodeParsing.scalar(variable))
+        }
+        listOf(ints, tuples, nestedLongs, groupGenerator).forEach { register ->
+            assertContentEquals(register.hexToBytes(), (SigmaNodeParsing.register(register) as BytesValue).bytes)
+        }
     }
 
     private fun boxJson(id: String, tree: String, registers: Map<String, String>) = """

@@ -30,7 +30,8 @@ fun Application.monitorApi(application: MonitorApplication, readToken: String, r
         get("/metrics") { call.respondText(application.prometheus(staleAfterMs = runtimeStaleAfterMs), ContentType.Text.Plain) }
         get("/") {
             val state = call.request.queryParameters["state"]?.takeIf { it.isNotBlank() }?.let { MonitorDealState.valueOf(it) }
-            call.respondText(MonitorHtml.index(application, state, call.request.queryParameters["sourceAsset"]), ContentType.Text.Html)
+            val deploymentId = call.request.queryParameters["deployment"]?.takeIf { it.isNotBlank() }
+            call.respondText(MonitorHtml.index(application, state, call.request.queryParameters["sourceAsset"], deploymentId), ContentType.Text.Html)
         }
         get("/issues") { call.respondText(MonitorHtml.index(application), ContentType.Text.Html) }
         get("/traces") { call.respondText(MonitorHtml.traces(application), ContentType.Text.Html) }

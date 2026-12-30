@@ -48,6 +48,24 @@ class RosenFactoryContractSpec {
     }
 
     @Test
+    fun `commit takes the height of its block when the deal output has an earlier creation height`() {
+        val env = FactoryEnvironment()
+        val terms = RosenDealTerms(
+            env.vaultIdBytes(), 1, 1, ByteArray(32) { 21 }, ByteArray(32) { 1 }, ByteArray(32) { 2 }, env.backupRecipientHash(),
+            100_000, 2, ByteArray(32) { 22 }, ByteArray(32) { 3 }, 95_000, 100,
+            env.sourcePoolIdBytes(), env.destinationPoolIdBytes(), 100_000, 2_000_000,
+        )
+        val (tree, proof) = env.commitTreeUpdate(terms)
+        val commit = RosenTransactionFactory.commit(
+            env.indexer, terms, RosenSchnorr.sign(env.ownerBigInteger(), RosenProtocol.serviceMessage(terms.encode())),
+            env.quorum(RosenProtocol.preDealMessage(env.attestationPoolIdBytes(), terms.dealId)), tree, proof, "commit", 1000,
+        ).let { tx -> tx.copy(outputs = tx.outputs.map { if (it.scriptHash == "deal") it.copy(creationHeight = 999) else it }) }
+        assertTrue(env.verifyCommit(commit))
+        assertTrue(env.indexer.apply(commit))
+        assertEquals(1000, env.indexer.deals.values.single().box.longs(7)[2])
+    }
+
+    @Test
     fun `factory OpenDispute passes contract and rejects bad proof`() {
         val env = FactoryEnvironment()
         val deal = env.deal(status = 0)

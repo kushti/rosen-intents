@@ -79,9 +79,19 @@ class RosenNodeChainGateway(val node: RosenErgoNode) : ErgoChainGateway {
     }
 }
 
-/** Decodes serialized sigma constants into register values and context-extension bytes. */
+/**
+ * Decodes serialized sigma constants into register values and context-extension bytes.
+ * Other contracts use values of any type: one that cannot be decoded here keeps its serialized bytes.
+ */
 object SigmaNodeParsing {
-    fun register(encoded: String): RegisterValue {
+    fun register(encoded: String): RegisterValue =
+        runCatching { decodeRegister(encoded) }.getOrElse { BytesValue(encoded.hexToBytes()) }
+
+    fun scalar(encoded: String): ByteArray = runCatching { decodeScalar(encoded) }.getOrElse { encoded.hexToBytes() }
+
+    fun byteList(encoded: String): List<ByteArray>? = runCatching { decodeByteList(encoded) }.getOrNull()
+
+    private fun decodeRegister(encoded: String): RegisterValue {
         val constant = constant(encoded)
         return when (val value = constant.value()) {
             is Long -> LongValue(value)
@@ -93,7 +103,7 @@ object SigmaNodeParsing {
         }
     }
 
-    fun scalar(encoded: String): ByteArray =
+    private fun decodeScalar(encoded: String): ByteArray =
         when (val value = constant(encoded).value()) {
             is Byte -> byteArrayOf(value)
             is Long -> longBytes(value)
@@ -101,7 +111,7 @@ object SigmaNodeParsing {
             else -> encoded.hexToBytes()
         }
 
-    fun byteList(encoded: String): List<ByteArray>? {
+    private fun decodeByteList(encoded: String): List<ByteArray>? {
         val value = constant(encoded).value() as? Coll<*> ?: return null
         if (value.length() == 0) return null
         val nested = (0 until value.length()).map { value.apply(it) as? Coll<*> ?: return null }

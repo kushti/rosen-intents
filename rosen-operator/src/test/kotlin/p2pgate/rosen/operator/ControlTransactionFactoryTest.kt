@@ -24,8 +24,8 @@ class ControlTransactionFactoryTest {
         assertEquals(first.id, second.id)
         assertContentEquals(byteArrayOf(0, 1, 2, 3, 4), first.context.getValue(0).getValue(1))
         assertEquals(11, first.inputs.size)
-        assertEquals(10, first.outputs.size)
-        assertEquals(env.funding.value - 1_000_000L, first.outputs.last().value)
+        assertEquals(11, first.outputs.size)
+        assertEquals(first.inputs.sumOf { it.value }, first.outputs.sumOf { it.value })
         assertTrue(first.outputs.take(8).all { it.tokens == listOf(RosenToken(env.manifest.rsnTokenId, 50_000)) })
 
         assertFailsWith<IllegalArgumentException> { env.factory.dissolveStamp(11) }

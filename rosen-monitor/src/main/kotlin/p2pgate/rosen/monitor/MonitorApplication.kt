@@ -5,6 +5,7 @@ import p2pgate.rosen.trace.TraceSummary
 class MonitorApplication(
     private val stores: Map<String, MonitorStore>,
     private val serviceAliases: Map<String, Map<String, String>> = emptyMap(),
+    private val syncs: Map<String, MonitorChainSync> = emptyMap(),
 ) {
     constructor(store: MonitorStore) : this(mapOf(store.deploymentId to store))
 
@@ -35,6 +36,7 @@ class MonitorApplication(
                 return@forEach
             }
             if (status.first < 0) reasons += "${store.deploymentId}:chain_not_synchronized"
+            if (syncs[store.deploymentId]?.failed == true) reasons += "${store.deploymentId}:chain_sync_failed"
             if (status.second - status.first > 2) reasons += "${store.deploymentId}:chain_sync_lag"
         }
         return reasons.isEmpty() to reasons

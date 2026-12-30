@@ -115,6 +115,7 @@ class MonitorProjectionTest {
         assertTrue(fixture.store.allIssues().any { it.rule == "WITHDRAWAL_WITH_OPEN_DEALS" && it.active })
         fixture.completeWithdrawal(5071)
         assertTrue(fixture.store.allIssues().any { it.rule == "STRANDED_DEALS_AFTER_WITHDRAWAL" && it.active })
+        assertEquals(listOf("ANNOUNCE_WITHDRAWAL", "COMPLETE_WITHDRAWAL"), fixture.store.allEvents().filter { it.objectId == fixture.vaultId }.map { it.type })
 
         val rejected = MonitorFixture()
         rejected.bootstrap()
@@ -122,6 +123,72 @@ class MonitorProjectionTest {
         val malformed = announcement.copy(outputs = listOf(announcement.outputs[0].copy(value = announcement.outputs[0].value - 1)))
         rejected.reject(malformed)
         assertTrue(rejected.store.allIssues().any { it.rule == "UNRECOGNIZED_TRACKED_SPEND" && it.active })
+    }
+
+    @Test
+    fun `transactions without tracked inputs raise no event or issue`() {
+        val fixture = MonitorFixture()
+        fixture.bootstrap()
+        fixture.commit()
+        fixture.openDispute(0, 141)
+        val events = fixture.store.allEvents()
+        fixture.transfer(142)
+        assertEquals(events, fixture.store.allEvents())
+        assertFalse(fixture.store.allIssues().any { it.rule == "UNRECOGNIZED_TRACKED_SPEND" })
+    }
+
+    @Test
+    fun `rejected spends name the spent object`() {
+        val fixture = MonitorFixture()
+        fixture.bootstrap()
+        fixture.commit()
+        fixture.openDispute(0, 141)
+        val dispute = fixture.store.allDisputes().single()
+        fixture.transfer(142, fixture.indexer.actions.values.single { it.token(0).id == fixture.manifest.userPayoutActionNft })
+        fixture.transfer(143, fixture.indexer.pools.getValue(fixture.poolId).permits.getValue(3))
+        fixture.transfer(144, fixture.indexer.pools.getValue(fixture.poolId).box)
+        fixture.transfer(145, fixture.indexer.vaults.getValue(fixture.vaultId).box)
+        fixture.transfer(146, fixture.indexer.disputes.values.single().box)
+        fixture.transfer(147, fixture.deal())
+        assertEquals(
+            listOf(
+                null to fixture.manifest.userPayoutActionNft, null to fixture.poolId, null to fixture.poolId, null to fixture.vaultId,
+                dispute.dealId to dispute.originId, dispute.dealId to dispute.dealId,
+            ),
+            fixture.store.allEvents().filter { it.type == "UNRECOGNIZED_TRACKED_SPEND" }.map { it.dealId to it.objectId },
+        )
+    }
+
+    @Test
+    fun `events follow the spent deal when several deals are open`() {
+        val fixture = MonitorFixture()
+        fixture.bootstrap()
+        fixture.commit()
+        val first = fixture.store.allDeals().single().dealId
+        val secondVault = "f1".repeat(32)
+        fixture.addVault(secondVault, 22)
+        fixture.commit(height = 23, sourceVaultId = secondVault)
+        val second = fixture.store.allDeals().single { it.dealId != first }.dealId
+        fixture.sourceReport(fixture.deal(second))
+        fixture.serviceMerge(fixture.deal(second))
+
+        assertEquals(MonitorDealState.SETTLED, fixture.store.deal(second)?.state)
+        assertEquals(listOf("COMMIT", "SOURCE_REPORT", "SERVICE_MERGE"), fixture.store.dealDetails(second)?.events?.map { it.type })
+        assertEquals(MonitorDealState.ACTIVE, fixture.store.deal(first)?.state)
+        assertNotNull(fixture.store.deal(first)?.currentBoxId)
+        assertEquals(listOf("COMMIT"), fixture.store.dealDetails(first)?.events?.map { it.type })
+    }
+
+    @Test
+    fun `other protocol transactions are not dispute events`() {
+        val fixture = MonitorFixture()
+        fixture.bootstrap()
+        fixture.commit()
+        fixture.openDispute(0, 141)
+        val secondVault = "f1".repeat(32)
+        fixture.addVault(secondVault, 142)
+        fixture.commit(height = 143, sourceVaultId = secondVault)
+        assertEquals(listOf("COMMIT", "OPEN_DISPUTE", "COMMIT"), fixture.store.allEvents().filter { it.dealId != null }.map { it.type })
     }
 
     @Test

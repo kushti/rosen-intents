@@ -163,7 +163,7 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         }
         val serviceSignature = tx.context[0]?.get(2) ?: return false
         if (tx.context[0]?.get(5) == null) return false
-        if (!RosenSchnorr.verify(input.group(4), RosenProtocol.serviceMessage(termsBytes), serviceSignature)) return false
+        if (!RosenSchnorr.verifyConfirmed(input.group(4), RosenProtocol.serviceMessage(termsBytes), serviceSignature)) return false
         val indices = tx.context[0]?.get(3) ?: return false
         val signatures = tx.signatureLists[0]?.get(4) ?: return false
         if (!validQuorum(indices, signatures, attestation.byteLists(4), RosenProtocol.preDealMessage(attestationId.hexToBytes(), terms.dealId))) return false
@@ -174,7 +174,7 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         val dealOut = tx.outputs.firstOrNull { it.scriptHash == manifest.dealScriptHash && it.bytes(4).contentEquals(terms.dealId) } ?: return false
         val dealErg = manifest.dealMinNanoErg + terms.maxDisputeNanoErg + manifest.settlementReserve
         val expectedRefs = listOf(terms.vaultId, terms.sourcePoolId, terms.destinationPoolId, attestationId.hexToBytes(), manifest.uiRecipientHash)
-        val expectedNumbers = listOf(terms.nonce, terms.payoutAmount, dealOut.creationHeight.toLong(), 0, 0, terms.maxDisputeNanoErg, 0)
+        val expectedNumbers = listOf(terms.nonce, terms.payoutAmount, tx.height.toLong(), 0, 0, terms.maxDisputeNanoErg, 0)
         val validVault = vaultOut.scriptHash == input.scriptHash && vaultOut.value == input.value - dealErg &&
             vaultOut.token(0) == input.token(0) && vaultOut.token(1).id == input.token(1).id &&
             vaultOut.token(1).amount == input.token(1).amount - terms.payoutAmount && vaultOut.token(2).id == input.token(2).id &&
@@ -202,7 +202,10 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         val signatures = tx.signatureLists[0]?.get(5) ?: return false
         val poolId = input.byteLists(6)[1].toHex()
         val tracker = tx.dataInputs.firstOrNull { pools[it.token(0).id]?.formed == true && it.token(0).id == poolId } ?: return false
-        if (!ReportHeightPolicy.acceptableForContract(height, output.creationHeight.toLong(), input.longs(7)[2], manifest.timing.reportMaxAge) ||
+        // The contract bounds the report height against the chain height, not against the deal output's
+        // creation height, which a box may legally set below the block height. Use the transaction height,
+        // matching applyServiceMerge, so a contract-valid report is not dropped as the spent deal.
+        if (!ReportHeightPolicy.acceptableForContract(height, tx.height.toLong(), input.longs(7)[2], manifest.timing.reportMaxAge) ||
             !validQuorum(indices, signatures, tracker.byteLists(4), RosenProtocol.paymentMessage(poolId.hexToBytes(), input.bytes(4), 0, digest, height)) ||
             !preserveAction(tx, action, 1)
         ) return false
@@ -492,12 +495,14 @@ class RosenIndexer(val manifest: DeploymentManifest) {
             box.bytes(8).toHex() == manifest.rsnTokenId && box.byteLists(9) sameBytes listOf(box.token(2).id.hexToBytes(), box.token(1).id.hexToBytes())
     }.getOrDefault(false)
 
-    private fun validVaultGenesis(box: RosenBox): Boolean {
+    /** Anyone can send a box to the vault address, so tokens and registers may be missing or have another type. */
+    private fun validVaultGenesis(box: RosenBox): Boolean = runCatching {
         if (box.scriptHash != manifest.vaultScriptHash || box.value < manifest.vaultMinNanoErg) return false
         if (box.token(0).amount != 1L || box.token(1).amount <= 0 || box.token(2).amount <= 1) return false
+        if (box.registers[4] !is GroupValue || box.registers[7] !is LongValue) return false
         if (!box.tree(5).contentEquals(manifest.vaultEmptyTree) || box.long(6) != -1L || box.longs(8) != listOf(0L, 0L)) return false
-        return pools[box.bytes(9).toHex()]?.formed == true
-    }
+        pools[box.bytes(9).toHex()]?.formed == true
+    }.getOrDefault(false)
 
     private fun applyDissolve(tx: ChainTransaction, action: RosenBox): Boolean = runCatching {
         if (tx.inputs.size != 11 || tx.outputs.size < 9) return false
@@ -553,7 +558,7 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         val indices = tx.context[0]?.get(1) ?: return false
         val signatures = tx.signatureLists[0]?.get(2) ?: return false
         val message = RosenProtocol.dissolveMessage(poolNftBytes, trackerIdBytes)
-        if (!validQuorum(indices, signatures, keys, message)) return false
+        if (signatures.any { it.size != 65 } || !validQuorum(indices, signatures, keys, message)) return false
 
         val burnedIds = setOf(poolNftId, operatorTokenId, disputeTokenId)
         if (tx.outputs.any { output -> output.tokens.any { it.id in burnedIds } }) return false
@@ -570,7 +575,7 @@ class RosenIndexer(val manifest: DeploymentManifest) {
     }.getOrDefault(false)
 
     private fun validQuorum(indices: ByteArray, signatures: List<ByteArray>, keys: List<ByteArray>, message: ByteArray): Boolean =
-        RosenSchnorr.verifyQuorum(indices, signatures, keys, message)
+        RosenSchnorr.verifyQuorum(indices, signatures, keys, message, RosenSchnorr::verifyConfirmed)
 
     private fun preserveAction(tx: ChainTransaction, action: RosenBox, outputIndex: Int): Boolean = tx.outputs.getOrNull(outputIndex)?.let {
         it.scriptHash == action.scriptHash && it.value >= action.value && it.tokens == action.tokens

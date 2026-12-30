@@ -66,6 +66,8 @@ Unauthenticated process endpoints:
 - `GET /health/ready`
 - `GET /metrics`
 
+Readiness fails when the last chain synchronization of a deployment did not succeed, for example because the Ergo node is unreachable, or when the monitor is more than two blocks behind the node.
+
 Detailed JSON endpoints require `Authorization: Bearer $MONITOR_READ_TOKEN`:
 
 - `GET /v1/monitor/overview?deploymentId=...`
@@ -82,7 +84,7 @@ Detailed JSON endpoints require `Authorization: Bearer $MONITOR_READ_TOKEN`:
 
 Deal states are `ACTIVE`, `USER_PAID`, `SETTLED`, `REFUNDED`, and `PAID_OUT`. Responses include redacted terms, state transitions, disputes, issues, runtime samples, and trace summaries where available. Lists are bounded and deal pages use numeric cursor tokens.
 
-The dashboard at `/` provides deployment overviews, active/past deals and filters, service and asset statistics, disputes, and issues. The `/traces` tab lists cached traces across deployments with deal and source links. Deal pages combine canonical and off-chain timelines. Trace pages show actor flow graphs, phase timelines, message status, retries/errors, quorum-message progress, payload hashes, and latency. Dashboard URLs are `/deals/{deploymentId}/{dealId}` and `/traces/{deploymentId}/{traceId}`.
+The dashboard at `/` provides deployment overviews, active/past deals and filters, service and asset statistics, disputes, and issues. The `/traces` tab lists cached traces across deployments with deal and source links. Deal pages combine canonical and off-chain timelines. Trace pages show actor flow graphs, phase timelines, message status, retries/errors, quorum-message progress, payload hashes, and latency. Dashboard URLs are `/?deployment={deploymentId}`, `/deals/{deploymentId}/{dealId}`, and `/traces/{deploymentId}/{traceId}`.
 
 Amount statistics are committed source volume, minimum destination receive volume, and collateral reserved/released. Ergo confirmations do not reveal actual foreign-chain paid amounts, so the monitor does not label minimum receive totals as actual destination volume. Aggregate amounts use decimal strings.
 
@@ -94,7 +96,7 @@ Amount statistics are committed source volume, minimum destination receive volum
 - `GET /v1/traces/{id}?redacted=true` requires the read token and removes message payloads and redacts observation errors.
 - Existing trace HTML, flow, and JSONL export routes remain available for current deployments.
 
-The monitor discovers traces by confirmed deal id, caches redacted flows, and refreshes them idempotently. Multiple traces for a deal retain separate ids and source collectors. Missing, incomplete, retrying, and erroring flows are diagnostics rather than canonical protocol outcomes.
+The monitor discovers traces by confirmed deal id, caches redacted flows, and refreshes them idempotently. Multiple traces for a deal retain separate ids and source collectors. A trace whose id is not 32-byte hex is skipped. Missing, incomplete, retrying, and erroring flows are diagnostics rather than canonical protocol outcomes.
 
 ## Issues
 

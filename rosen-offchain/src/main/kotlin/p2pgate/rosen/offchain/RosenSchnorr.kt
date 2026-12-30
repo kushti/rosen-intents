@@ -49,7 +49,28 @@ object RosenSchnorr {
         }.getOrDefault(false)
     }
 
-    internal fun verifyQuorum(indices: ByteArray, signatures: List<ByteArray>, keys: List<ByteArray>, message: ByteArray): Boolean {
+    /**
+     * Verifies a signature of a confirmed transaction the way the deal contracts do, which accept more than [verify]. They read the nonce
+     * point from the first 33 bytes and the response from up to 32 bytes after it, and a point that starts with a zero byte is the identity.
+     */
+    internal fun verifyConfirmed(publicKey: ByteArray, message: ByteArray, signature: ByteArray): Boolean {
+        if (publicKey.size != 33 || signature.size < 33) return false
+        fun decode(point: ByteArray) = if (point[0] == 0.toByte()) curve.curve.infinity else curve.curve.decodePoint(point)
+        return runCatching {
+            val nonce = signature.copyOf(33)
+            val z = BigInteger(1, signature.copyOfRange(33, minOf(signature.size, 65)))
+            val e = BigInteger(1, Blake2b256.digest(nonce, message, publicKey))
+            curve.g.multiply(z.mod(order)).normalize() == decode(nonce).add(decode(publicKey).multiply(e.mod(order))).normalize()
+        }.getOrDefault(false)
+    }
+
+    internal fun verifyQuorum(
+        indices: ByteArray,
+        signatures: List<ByteArray>,
+        keys: List<ByteArray>,
+        message: ByteArray,
+        verify: (ByteArray, ByteArray, ByteArray) -> Boolean = this::verify,
+    ): Boolean {
         if (indices.size != 5 || signatures.size != 5 || (0 until 4).any { indices[it] >= indices[it + 1] }) return false
         return indices.indices.all { i ->
             val index = indices[i].toInt()

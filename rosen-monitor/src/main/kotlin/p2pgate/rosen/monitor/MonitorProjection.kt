@@ -18,10 +18,13 @@ class MonitorProjection(val manifest: DeploymentManifest, private val startHeigh
     private val deploymentId = manifest.deploymentId.toHex()
 
     fun apply(transaction: ChainTransaction, position: Int) {
-        val dealsBefore = indexer.deals.mapValues { it.value.box }
-        val disputesBefore = indexer.disputes.mapValues { it.value.box }
-        val vaultsBefore = indexer.vaults.mapValues { it.value.box }
-        val poolsBefore = indexer.pools.mapValues { it.value.box }
+        // Events belong to the tracked boxes this transaction spends, not to everything tracked at the time.
+        val spentIds = transaction.inputs.mapTo(mutableSetOf()) { it.id }
+        val dealsBefore = indexer.deals.filterKeys { it in spentIds }.mapValues { it.value.box }
+        val disputesBefore = indexer.disputes.filterKeys { it in spentIds }.mapValues { it.value.box }
+        val vaultsBefore = indexer.vaults.filterValues { it.box.id in spentIds }.mapValues { it.value.box }
+        val poolsBefore = indexer.pools.filterValues { it.box.id in spentIds }.mapValues { it.value.box }
+        val permitPoolId = indexer.pools.entries.firstOrNull { (_, pool) -> pool.permits.values.any { it.id in spentIds } }?.key
         val actionNft = transaction.inputs.firstNotNullOfOrNull { input -> indexer.actions[input.id]?.token(0)?.id }
         transaction.outputs.forEach { output ->
             val token = output.tokens.firstOrNull() ?: return@forEach
@@ -31,12 +34,11 @@ class MonitorProjection(val manifest: DeploymentManifest, private val startHeigh
         }
         val recognized = indexer.apply(transaction)
         if (!recognized) {
-            if (dealsBefore.isNotEmpty() || disputesBefore.isNotEmpty() || vaultsBefore.isNotEmpty() || poolsBefore.isNotEmpty()) {
-                val dealId = dealsBefore.values.firstOrNull()?.bytes(4)?.toHex()
-                val objectId = dealId ?: disputesBefore.values.firstOrNull()?.bytes(4)?.toHex()
-                    ?: vaultsBefore.keys.firstOrNull() ?: poolsBefore.keys.firstOrNull() ?: transaction.id
-                event(transaction, position, dealId, objectId, "UNRECOGNIZED_TRACKED_SPEND")
-            }
+            val dealId = dealsBefore.values.firstOrNull()?.bytes(4)?.toHex()
+            val dispute = disputesBefore.values.firstOrNull()
+            val objectId = dealId ?: dispute?.bytes(4)?.toHex() ?: vaultsBefore.keys.firstOrNull()
+                ?: poolsBefore.keys.firstOrNull() ?: permitPoolId ?: actionNft ?: return
+            event(transaction, position, dealId ?: dispute?.byteLists(7)?.get(1)?.toHex(), objectId, "UNRECOGNIZED_TRACKED_SPEND")
             return
         }
 

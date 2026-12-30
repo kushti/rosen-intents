@@ -82,7 +82,7 @@ class OperatorConfigTest {
         }
     }
 
-    private fun requiredEnv() = mapOf(
+    internal fun requiredEnv() = mapOf(
         "ROSEN_DESCRIPTOR" to "build/test-descriptor.json",
         "CHAIN_START_HEIGHT" to "1",
         "ERGO_NODE_URL" to "http://ergo:9053",

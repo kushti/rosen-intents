@@ -143,6 +143,27 @@ class RosenIndexerTest {
     }
 
     @Test
+    fun `ignores stray boxes at the vault address`() {
+        val indexer = RosenIndexer(manifest)
+        indexer.apply(ChainTransaction("genesis", 1, listOf(funding()), emptyList(), listOf(poolGenesis())))
+        indexer.registerActionGenesis(actionBox("admit", "admitScript", "admit0"), "admit")
+        repeat(8) { index -> indexer.apply(admitTransaction(indexer, index)) }
+        val vault = vaultGenesis()
+        val others = listOf(
+            vault.copy(id = "payment", tokens = emptyList(), registers = emptyMap()),
+            vault.copy(id = "twoTokens", tokens = vault.tokens.take(2)),
+            vault.copy(id = "noRegisters", registers = emptyMap()),
+            vault.copy(id = "ownerAsBytes", registers = vault.registers + (4 to BytesValue(RosenSchnorr.publicKey(owner)))),
+            vault.copy(id = "announcementAsList", registers = vault.registers + (7 to LongsValue(listOf(0)))),
+        )
+
+        others.forEach { assertFalse(indexer.apply(ChainTransaction(it.id, 20, listOf(funding()), emptyList(), listOf(it))), it.id) }
+        assertTrue(indexer.vaults.isEmpty())
+        assertTrue(indexer.apply(ChainTransaction("vaultGenesis", 20, listOf(funding()), emptyList(), others + vault)))
+        assertEquals(vault, indexer.vaults.getValue(vaultId).box)
+    }
+
+    @Test
     fun `rejects directly formed pool and ends unrecognized vault lineage`() {
         val malformed = poolGenesis().copy(registers = poolGenesis().registers + (6 to LongsValue(listOf(8, 5, 180, 50_000, 500_000_000))))
         val indexer = RosenIndexer(manifest)
@@ -159,6 +180,32 @@ class RosenIndexerTest {
         }
         assertFalse(indexer.apply(badCommit))
         assertNull(indexer.vaults[vaultId])
+    }
+
+    @Test
+    fun `indexes a source report whose deal output keeps an earlier creation height`() {
+        val indexer = RosenIndexer(manifest)
+        indexer.apply(ChainTransaction("genesis", 1, listOf(funding()), emptyList(), listOf(poolGenesis())))
+        indexer.registerActionGenesis(actionBox("admit", "admitScript", "admit0"), "admit")
+        indexer.registerActionGenesis(actionBox("report", "reportScript", "report0"), "report")
+        repeat(8) { index -> indexer.apply(admitTransaction(indexer, index)) }
+        indexer.apply(ChainTransaction("vaultGenesis", 20, listOf(funding()), emptyList(), listOf(vaultGenesis())))
+        indexer.apply(commitTransaction(indexer))
+        val deal = indexer.deals.values.single().box
+
+        // The source_report contract bounds the report height against the chain height, not against the
+        // deal output's creation height. An operator may carry the deal's original creation height onto
+        // the report output, which is a legal box in a block at the report height. The indexer must index
+        // such a report instead of failing to recognize it and dropping the live deal as a spent input.
+        val report = reportTransaction(indexer, deal)
+        val mutated = report.copy(
+            outputs = report.outputs.map {
+                if (it.scriptHash == manifest.dealScriptHash) it.copy(creationHeight = deal.creationHeight) else it
+            },
+        )
+
+        assertTrue(indexer.apply(mutated))
+        assertEquals(1, indexer.deals.values.single().box.longs(7)[3])
     }
 
     private fun poolGenesis(): RosenBox = RosenBox(
