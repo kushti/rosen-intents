@@ -1,5 +1,7 @@
 package p2pgate.rosen.operator
 
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -25,7 +27,11 @@ class OperatorDaemon(
     private val executor: TransactionExecutor,
     private val operatorPublicKey: ByteArray,
 ) {
+    private val unresolvedSignedIds = ConcurrentHashMap.newKeySet<String>()
+    private var startupSignedCaptured = false
+
     fun start(scope: CoroutineScope) {
+        captureStartupSigned()
         scope.launch { chainLoop() }
         scope.launch { evidenceLoop() }
         nostr.start(scope)
@@ -41,11 +47,14 @@ class OperatorDaemon(
         if (pool == null) {
             require(config.poolId in indexer.dissolvedPools) { "configured pool is not tracked at chain start height" }
             runtime.poolDissolved = true
+            recoverStartupActions(status.reorged)
             return
         }
         require(pool.formed) { "configured pool is not formed" }
         val secretKey = pool.box.byteLists(4)[config.operatorIndex]
         require(secretKey.contentEquals(operatorPublicKey)) { "operator key does not match registered pool slot" }
+        runtime.poolDissolved = false
+        recoverStartupActions(status.reorged)
     }
 
     private suspend fun chainLoop() {
@@ -56,7 +65,7 @@ class OperatorDaemon(
                 runtime.nodeHeight = status.nodeHeight
                 runtime.ergoNodeUp = true
                 runtime.poolDissolved = config.poolId in indexer.dissolvedPools
-                reconcileBroadcasts(status.reorged)
+                reconcileOutbox(status.reorged)
                 if (!store.isAutomationPaused() && !config.readOnly && !runtime.poolDissolved) automateDisputes()
             } catch (error: Throwable) {
                 runtime.ergoNodeUp = false
@@ -79,13 +88,76 @@ class OperatorDaemon(
         }
     }
 
-    private suspend fun reconcileBroadcasts(reorged: Boolean) {
-        store.listActions(1000, 0).filter { it.state == OutboxState.BROADCAST }.forEach { action ->
-            val id = action.broadcastId ?: return@forEach
-            val confirmed = runCatching { node.transactionById(id) != null }.getOrDefault(false)
-            if (confirmed) outbox.markConfirmed(action.id)
-            else if (reorged) outbox.markReorged(action.id)
+    private suspend fun recoverStartupActions(reorged: Boolean) {
+        captureStartupSigned()
+        reconcileOutbox(reorged)
+    }
+
+    @Synchronized
+    private fun captureStartupSigned() {
+        if (startupSignedCaptured) return
+        store.unsettledActions().filter { it.state == OutboxState.SIGNED }.forEach { unresolvedSignedIds += it.id }
+        startupSignedCaptured = true
+    }
+
+    private suspend fun reconcileOutbox(reorged: Boolean) {
+        val unsettled = store.unsettledActions()
+        if (unresolvedSignedIds.isNotEmpty()) {
+            val stillSigned = unsettled.asSequence().filter { it.state == OutboxState.SIGNED }.map { it.id }.toSet()
+            unresolvedSignedIds.retainAll(stillSigned)
         }
+        unsettled.forEach { action ->
+            if (action.state == OutboxState.BROADCAST) reconcileBroadcast(action, reorged)
+            else if (action.id in unresolvedSignedIds) reconcileStartupSigned(action)
+        }
+    }
+
+    private suspend fun reconcileBroadcast(action: ActionRecord, reorged: Boolean) {
+        val id = action.broadcastId ?: return
+        // The outputs have at least the height stateVersion, so no earlier block can contain the transaction.
+        val confirmed = store.journalAfter(action.stateVersion - 1).any { it.id == id }
+        if (confirmed) outbox.markConfirmed(action.id)
+        else if (mempoolStatus(id) == MempoolStatus.LOST) {
+            if (reorged) outbox.markReorged(action.id)
+            else outbox.markFailed(action.id, "transaction is neither in a block nor in the mempool")
+        }
+    }
+
+    private suspend fun reconcileStartupSigned(action: ActionRecord) {
+        val id = action.broadcastId?.takeIf { it.isNotBlank() } ?: return
+        // The outputs have at least the height stateVersion, so no earlier block can contain the transaction.
+        if (store.journalAfter(action.stateVersion - 1).any { it.id == id }) {
+            outbox.markConfirmed(action.id)
+            unresolvedSignedIds.remove(action.id)
+            return
+        }
+        when (mempoolStatus(id)) {
+            MempoolStatus.PRESENT -> {
+                outbox.markBroadcast(action.id, id)
+                unresolvedSignedIds.remove(action.id)
+            }
+            MempoolStatus.LOST -> {
+                outbox.markFailed(action.id, "signed transaction is neither in a block nor in the mempool")
+                unresolvedSignedIds.remove(action.id)
+            }
+            MempoolStatus.UNKNOWN -> Unit
+        }
+    }
+
+    private enum class MempoolStatus { PRESENT, LOST, UNKNOWN }
+
+    /** A transaction also leaves the mempool with its block. The last block is read after that, to wait until it is synchronized. */
+    private suspend fun mempoolStatus(transactionId: String): MempoolStatus = try {
+        if (node.unconfirmedTransactionById(transactionId) != null) MempoolStatus.PRESENT
+        else {
+            val cursor = store.cursorHeaderId()
+            if (cursor != null && node.bestFullHeaderId() == cursor) MempoolStatus.LOST
+            else MempoolStatus.UNKNOWN
+        }
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Throwable) {
+        MempoolStatus.UNKNOWN
     }
 
     private suspend fun automateDisputes() {
@@ -102,8 +174,9 @@ class OperatorDaemon(
             if (dispute.byteLists(7)[0].toHex() != config.poolId || runtime.chainHeight >= dispute.longs(6)[1]) return@forEach
             if (dispute.byteLists(8)[config.operatorIndex].isNotEmpty()) return@forEach
             val digest = watch.eventDigest?.hexToBytes() ?: return@forEach
-            val transaction = transactions.vote(watch.dealId, watch.reportKind, digest, runtime.chainHeight)
-            executeAutomatic(OperatorActionType.VOTE, transaction, "auto:vote:${dispute.id}:${digest.toHex()}")
+            executeAutomatic(OperatorActionType.VOTE, "auto:vote:${dispute.id}:${digest.toHex()}") {
+                transactions.vote(watch.dealId, watch.reportKind, digest, runtime.chainHeight)
+            }
         }
     }
 
@@ -117,16 +190,20 @@ class OperatorDaemon(
             val expired = runtime.chainHeight >= dispute.longs(6)[1]
             if (winning == null && !expired) return@forEach
             val dealId = dispute.byteLists(7)[1].toHex()
-            val transaction = transactions.finalizeDispute(dealId, dispute.longs(6)[2].toInt(), winning, runtime.chainHeight)
-            executeAutomatic(OperatorActionType.FINALIZE_DISPUTE, transaction, "auto:finalize:${dispute.id}:${winning?.toHex()}")
+            executeAutomatic(OperatorActionType.FINALIZE_DISPUTE, "auto:finalize:${dispute.id}:${winning?.toHex()}") {
+                transactions.finalizeDispute(dealId, dispute.longs(6)[2].toInt(), winning, runtime.chainHeight)
+            }
         }
     }
 
-    private suspend fun executeAutomatic(type: OperatorActionType, transaction: ChainTransaction, key: String) {
-        val action = outbox.prepare(type, transaction, runtime.chainHeight, key)
-        if (action.state == OutboxState.PREPARED) outbox.approve(action.id, action.requestHash, runtime.chainHeight)
-        val current = store.findAction(action.id) ?: action
-        if (current.state == OutboxState.APPROVED) executor.execute(current)
+    /** Tries an action at most once per block and waits while another action uses one of its boxes. */
+    private suspend fun executeAutomatic(type: OperatorActionType, key: String, build: suspend () -> ChainTransaction) {
+        val blockKey = "$key:${runtime.chainHeight}"
+        if (outbox.find(type, blockKey) != null) return
+        val transaction = build()
+        if (store.conflictingActiveInputs(transaction.inputs.map { it.id }.toSet()).isNotEmpty()) return
+        val action = outbox.prepare(type, transaction, runtime.chainHeight, blockKey)
+        executor.execute(outbox.approve(action.id, action.requestHash, runtime.chainHeight))
     }
 
     private fun workerError(worker: String, error: Throwable) {

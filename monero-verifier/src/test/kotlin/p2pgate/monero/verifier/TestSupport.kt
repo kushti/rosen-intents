@@ -7,6 +7,11 @@ object TestSupport {
     const val TESTNET_1 = "9ujeXrjzf7bfeK3KZdCqnYaMwZVFuXemPU8Ubw335rj2FN1CdMiWNyFV3ksEfMFvRp9L9qum5UxkP5rN9aLcPxbH1au4WAB"
 }
 
+/** Says every output of a transaction pays the address; the proof was made by the payer unless it starts with `InProofV2`. */
+val AllOutputsPaid = p2pgate.monero.verifier.PaidOutputFinder { tx, _, _, proof ->
+    p2pgate.monero.verifier.PaidOutputs(byPayer = !proof.startsWith("InProofV2"), keys = tx.outputKeys)
+}
+
 class FakeDaemonRpc(
     var height: Long = 2_000,
     var targetHeight: Long = 2_000,
@@ -14,10 +19,19 @@ class FakeDaemonRpc(
     val txs = mutableMapOf<String, DaemonTx>()
     val headers = mutableMapOf<Long, DaemonBlockHeader>()
 
+    /** Blocks set by a test; a height without one is built from [headers] and the mined [txs] at that height. */
+    val blocks = mutableMapOf<Long, DaemonBlock>()
+
     override suspend fun getTransactions(txids: List<String>): List<DaemonTx> = txids.mapNotNull { txs[it] }
     override suspend fun getInfo(): DaemonInfo = DaemonInfo(height, targetHeight)
     override suspend fun getBlockHeaderByHeight(height: Long): DaemonBlockHeader =
         headers[height] ?: throw MoneroRpcException("no block header at height $height")
+
+    override suspend fun getBlockByHeight(height: Long): DaemonBlock = blocks[height] ?: DaemonBlock(
+        height,
+        getBlockHeaderByHeight(height).hash,
+        txs.values.filter { it.blockHeight == height && !it.inPool }.map { it.txHash.lowercase() },
+    )
 }
 
 class FakeWalletRpc(
@@ -25,7 +39,10 @@ class FakeWalletRpc(
 ) : MoneroWalletRpc {
     var alive = true
 
-    override suspend fun checkTxProof(txid: String, address: String, message: String, proof: String): TxProofResult = result
+    /** Per-txid verdicts; a txid without one gets [result]. */
+    val results = mutableMapOf<String, TxProofResult>()
+
+    override suspend fun checkTxProof(txid: String, address: String, message: String, proof: String): TxProofResult = results[txid] ?: result
     override suspend fun getHeight(): Long =
         if (alive) 2_000L else throw MoneroRpcException("wallet rpc down")
 }

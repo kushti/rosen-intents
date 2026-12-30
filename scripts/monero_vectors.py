@@ -160,6 +160,7 @@ def decode_address(address: str) -> dict:
 
 ADDRESS_DOMAIN = b"ergo-intent/monero-address/v1"
 EVENT_DOMAIN = b"ergo-intent/monero-event/v1"
+EVENT_SET_DOMAIN = b"ergo-intent/monero-event-set/v1"
 INTENT_PREFIX = "ergo-intent/monero-payment/v1:"
 
 INVOICE = bytes(range(32))
@@ -183,6 +184,25 @@ def event_bytes(network: str, ah: bytes, invoice: bytes, txid: bytes, amount: in
         + txid
         + amount.to_bytes(8, "big")
         + height.to_bytes(8, "big")
+    )
+
+
+def event_set_bytes(network: str, ah: bytes, invoice: bytes, amount: int, payments: list[tuple[bytes, int]]) -> bytes:
+    """A deal paid by 2 to 4 transactions (`monero-implementation.md` §3.3); payments are (txid, height)."""
+    if amount <= 0:
+        raise ValueError("amount must be positive")
+    if not 2 <= len(payments) <= 4:
+        raise ValueError("a payment set has 2 to 4 payments")
+    ordered = sorted(payments, key=lambda payment: payment[0])
+    if any(a[0] == b[0] for a, b in zip(ordered, ordered[1:])):
+        raise ValueError("duplicate txid in payment set")
+    return (
+        EVENT_SET_DOMAIN
+        + bytes([len(ordered), NETWORK_CODES[network]])
+        + ah
+        + invoice
+        + amount.to_bytes(8, "big")
+        + b"".join(txid + height.to_bytes(8, "big") for txid, height in ordered)
     )
 
 
@@ -232,6 +252,28 @@ def build_vectors() -> dict:
             "id": blake2b256(body).hex(),
         })
 
+    # Payment-set vectors: payments are listed in request order, which is not the encoded order.
+    set_specs = [
+        ("set-testnet-two", "testnet-standard-1", 500_000_000_000, [(b"\xaa" * 32, 3_000_005), (b"\x33" * 32, 3_000_001)]),
+        ("set-mainnet-three", "mainnet-standard-1", AMOUNT, [(b"\x80" + b"\x00" * 31, 3_000_002), (b"\x7f" + b"\xff" * 31, 3_000_001), (TXID, HEIGHT)]),
+        ("set-stagenet-subaddress-four", "stagenet-subaddress-1", 1 << 63, [(bytes([n]) * 32, 3_100_000 + n) for n in (4, 2, 255, 1)]),
+    ]
+    event_sets = []
+    for name, address_name, amount, payments in set_specs:
+        info = decoded[address_name]
+        ah = address_hash(bytes.fromhex(info["bytes"]))
+        body = event_set_bytes(info["network"], ah, INVOICE, amount, payments)
+        event_sets.append({
+            "name": name,
+            "address": info["address"],
+            "invoice": INVOICE.hex(),
+            "amount": str(amount),
+            "payments": [{"txid": txid.hex(), "height": str(height)} for txid, height in payments],
+            "addressHash": ah.hex(),
+            "bytes": body.hex(),
+            "id": blake2b256(body).hex(),
+        })
+
     messages = [
         {
             "name": "intent-invoice",
@@ -248,6 +290,7 @@ def build_vectors() -> dict:
         "hashes": hash_vectors,
         "messages": messages,
         "events": events,
+        "eventSets": event_sets,
     }
 
 

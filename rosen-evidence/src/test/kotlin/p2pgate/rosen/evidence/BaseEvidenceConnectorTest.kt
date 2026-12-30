@@ -32,6 +32,10 @@ class BaseEvidenceConnectorTest {
         val connector = TestConnector(terms, store)
         connector.register(watchRequest(terms, ADDRESS))
         val request = evidenceRequest(terms, LOCATOR)
+        // Only connectors that say so take several payments for one deal.
+        val set = request.copy(payments = listOf(EvidenceProof(LOCATOR, null), EvidenceProof(LOCATOR.copy(eventIndex = 2), null)))
+        assertEquals("multi_payment_unsupported", (connector.attest(set) as AttestOutcome.Rejected).reason)
+        assertEquals("multi_payment_unsupported", (connector.collect(set) as Evaluation.Rejected).reason)
         assertEquals("bad_locator", (connector.attest(evidenceRequest(terms, LOCATOR.copy(transactionId = "01"))) as AttestOutcome.Rejected).reason)
         assertEquals(AttestOutcome.Pending(0, 1), connector.attest(request))
         assertEquals("locator_conflict", (connector.attest(evidenceRequest(terms, LOCATOR.copy(eventIndex = 2))) as AttestOutcome.Rejected).reason)

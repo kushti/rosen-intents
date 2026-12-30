@@ -92,6 +92,77 @@
       "network": "stagenet"
     }
   ],
+  "eventSets": [
+    {
+      "address": "9ujeXrjzf7bfeK3KZdCqnYaMwZVFuXemPU8Ubw335rj2FN1CdMiWNyFV3ksEfMFvRp9L9qum5UxkP5rN9aLcPxbH1au4WAB",
+      "addressHash": "bf484293d9aef9768bd1d1bf809923ab8dfb173bd50666392cc9b73a6d03ba51",
+      "amount": "500000000000",
+      "bytes": "6572676f2d696e74656e742f6d6f6e65726f2d6576656e742d7365742f76310202bf484293d9aef9768bd1d1bf809923ab8dfb173bd50666392cc9b73a6d03ba51000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f000000746a528800333333333333333333333333333333333333333333333333333333333333333300000000002dc6c1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa00000000002dc6c5",
+      "id": "88233c3bab4d1ed556efaf586378d79d7ef685bb99a272eebaf342b065d82634",
+      "invoice": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "name": "set-testnet-two",
+      "payments": [
+        {
+          "height": "3000005",
+          "txid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "height": "3000001",
+          "txid": "3333333333333333333333333333333333333333333333333333333333333333"
+        }
+      ]
+    },
+    {
+      "address": "42ey1afDFnn4886T7196doS9GPMzexD9gXpsZJDwVjeRVdFCSoHnv7KPbBeGpzJBzHRCAs9UxqeoyFQMYbqSWYTfJJQAWDm",
+      "addressHash": "27ef9196006d5c3e6b96f594228f6127ab2ebbbaaca93b4fb997ff7b1882a650",
+      "amount": "1000000000000",
+      "bytes": "6572676f2d696e74656e742f6d6f6e65726f2d6576656e742d7365742f7631030027ef9196006d5c3e6b96f594228f6127ab2ebbbaaca93b4fb997ff7b1882a650000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f000000e8d4a51000111111111111111111111111111111111111111111111111111111111111111100000000002dc6c07fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00000000002dc6c1800000000000000000000000000000000000000000000000000000000000000000000000002dc6c2",
+      "id": "bf97149f32ac9cb462ff402d8a94c6277fd258feac1bbcdcc7c613484447c17d",
+      "invoice": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "name": "set-mainnet-three",
+      "payments": [
+        {
+          "height": "3000002",
+          "txid": "8000000000000000000000000000000000000000000000000000000000000000"
+        },
+        {
+          "height": "3000001",
+          "txid": "7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        },
+        {
+          "height": "3000000",
+          "txid": "1111111111111111111111111111111111111111111111111111111111111111"
+        }
+      ]
+    },
+    {
+      "address": "73LhUiix4DVFMcKhsPRG51QmCsv8dYYbL6GcQoLwEEFvPvkVvc7BhebfA4pnEFF9Lq66hwvLqBvpHjTcqvpJMHmmNjPPBqa",
+      "addressHash": "3a20d8477018e5fb5d9646589a0d122872ba1bf059825a224b3299b8ca463b3d",
+      "amount": "9223372036854775808",
+      "bytes": "6572676f2d696e74656e742f6d6f6e65726f2d6576656e742d7365742f763104013a20d8477018e5fb5d9646589a0d122872ba1bf059825a224b3299b8ca463b3d000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f8000000000000000010101010101010101010101010101010101010101010101010101010101010100000000002f4d61020202020202020202020202020202020202020202020202020202020202020200000000002f4d62040404040404040404040404040404040404040404040404040404040404040400000000002f4d64ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00000000002f4e5f",
+      "id": "08f06b5cdbdb7f89ed1de120f1b63516a4eb0b22ab9929c67cf5171a4d0bf8de",
+      "invoice": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "name": "set-stagenet-subaddress-four",
+      "payments": [
+        {
+          "height": "3100004",
+          "txid": "0404040404040404040404040404040404040404040404040404040404040404"
+        },
+        {
+          "height": "3100002",
+          "txid": "0202020202020202020202020202020202020202020202020202020202020202"
+        },
+        {
+          "height": "3100255",
+          "txid": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        },
+        {
+          "height": "3100001",
+          "txid": "0101010101010101010101010101010101010101010101010101010101010101"
+        }
+      ]
+    }
+  ],
   "events": [
     {
       "address": "42ey1afDFnn4886T7196doS9GPMzexD9gXpsZJDwVjeRVdFCSoHnv7KPbBeGpzJBzHRCAs9UxqeoyFQMYbqSWYTfJJQAWDm",

@@ -104,6 +104,7 @@ private class RealMoneroNegativeRunner(
         val actual = when (outcome) {
             is RosenMoneroPipeline.AttestOutcome.Accepted -> "accepted"
             is RosenMoneroPipeline.AttestOutcome.Pending -> "pending:${outcome.confirmations}/${outcome.required}"
+            is RosenMoneroPipeline.AttestOutcome.Short -> "wrong_amount"
             is RosenMoneroPipeline.AttestOutcome.Rejected -> outcome.reason
         }
         val passed = actual == expectedOutcome && signingRequests == if (expectedOutcome == "accepted") 1 else 0

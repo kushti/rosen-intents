@@ -52,6 +52,7 @@ abstract class BaseEvidenceConnector(
     }
 
     override suspend fun attest(request: EvidenceRequest): AttestOutcome {
+        if (request.payments.isNotEmpty()) return AttestOutcome.Rejected("multi_payment_unsupported")
         val watch = watches.find(chainKey, request.dealId, request.reportKind) ?: return AttestOutcome.Rejected("unknown_deal")
         if (watch.status == EvidenceWatchStatus.EXPIRED || request.now >= watch.expiresAt) {
             watches.update(watch.copy(status = EvidenceWatchStatus.EXPIRED))
@@ -99,6 +100,7 @@ abstract class BaseEvidenceConnector(
     }
 
     override suspend fun collect(request: EvidenceRequest): Evaluation {
+        if (request.payments.isNotEmpty()) return Evaluation.Rejected("multi_payment_unsupported")
         val watch = watches.find(chainKey, request.dealId, request.reportKind) ?: return Evaluation.Rejected("unknown_deal")
         if (watch.status == EvidenceWatchStatus.EXPIRED || request.now >= watch.expiresAt) {
             watches.update(watch.copy(status = EvidenceWatchStatus.EXPIRED))

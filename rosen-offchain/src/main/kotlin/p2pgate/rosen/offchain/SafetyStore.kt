@@ -10,6 +10,12 @@ interface SafetyStore {
     fun reserveNonce(vaultId: ByteArray, nonce: Long, dealId: ByteArray, expiresAt: Long, now: Long): ReservationResult
     fun confirmNonce(vaultId: ByteArray, nonce: Long, dealId: ByteArray)
     fun reserveTxid(txid: String, dealId: ByteArray, expiresAt: Long, now: Long): ReservationResult
+
+    /**
+     * Reserves every txid of one payment set, or none of them. CONFLICT if any
+     * is held by another deal, ALREADY_RESERVED if this deal holds them all.
+     */
+    fun reserveTxids(txids: List<String>, dealId: ByteArray, expiresAt: Long, now: Long): ReservationResult
 }
 
 /** Thread-safe in-memory reservation store for local and test use. */
@@ -36,6 +42,20 @@ class InMemorySafetyStore : SafetyStore {
     override fun reserveTxid(txid: String, dealId: ByteArray, expiresAt: Long, now: Long): ReservationResult {
         require(txid.length == 64)
         return reserve(txids, txid.lowercase(), dealId, expiresAt, now)
+    }
+
+    @Synchronized
+    override fun reserveTxids(txids: List<String>, dealId: ByteArray, expiresAt: Long, now: Long): ReservationResult {
+        require(txids.isNotEmpty() && txids.all { it.length == 64 })
+        val keys = txids.map { it.lowercase() }.distinct()
+        require(keys.size == txids.size) { "duplicate txid in payment set" }
+        if (expiresAt <= now) return ReservationResult.EXPIRED
+        val id = dealId.toHex()
+        val live = keys.associateWith { key -> this.txids[key]?.takeUnless { !it.confirmed && it.expiresAt <= now } }
+        if (live.values.any { it != null && it.dealId != id }) return ReservationResult.CONFLICT
+        if (live.values.all { it != null }) return ReservationResult.ALREADY_RESERVED
+        live.forEach { (key, existing) -> if (existing == null) this.txids[key] = Entry(id, expiresAt) }
+        return ReservationResult.ACCEPTED
     }
 
     private fun reserve(store: MutableMap<String, Entry>, key: String, dealId: ByteArray, expiresAt: Long, now: Long): ReservationResult {
@@ -92,6 +112,29 @@ class PostgresSafetyStore(private val jdbcUrl: String, private val properties: P
     override fun reserveTxid(txid: String, dealId: ByteArray, expiresAt: Long, now: Long): ReservationResult {
         require(txid.length == 64)
         return reserve("txid", txid.lowercase(), dealId, expiresAt, now)
+    }
+
+    override fun reserveTxids(txids: List<String>, dealId: ByteArray, expiresAt: Long, now: Long): ReservationResult {
+        require(txids.isNotEmpty() && txids.all { it.length == 64 })
+        // Sorted, so two operators' processes always take the row locks in the same order.
+        val keys = txids.map { it.lowercase() }.distinct().sorted()
+        require(keys.size == txids.size) { "duplicate txid in payment set" }
+        if (expiresAt <= now) return ReservationResult.EXPIRED
+        val id = dealId.toHex()
+        return transaction {
+            val live = keys.associateWith { key ->
+                lock("txid", key)
+                read("txid", key)?.takeUnless { !it.confirmed && it.expiresAt <= now }
+            }
+            when {
+                live.values.any { it != null && it.dealId != id } -> ReservationResult.CONFLICT
+                live.values.all { it != null } -> ReservationResult.ALREADY_RESERVED
+                else -> {
+                    live.forEach { (key, existing) -> if (existing == null) update("txid", key, id, expiresAt, false) }
+                    ReservationResult.ACCEPTED
+                }
+            }
+        }
     }
 
     private fun reserve(kind: String, key: String, dealId: ByteArray, expiresAt: Long, now: Long): ReservationResult {

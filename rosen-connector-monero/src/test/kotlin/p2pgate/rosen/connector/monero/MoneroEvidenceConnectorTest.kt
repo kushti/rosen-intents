@@ -31,6 +31,7 @@ private object FakeDaemon : MoneroDaemonRpc {
     override suspend fun getTransactions(txids: List<String>): List<DaemonTx> = emptyList()
     override suspend fun getInfo(): DaemonInfo = DaemonInfo(100, 100)
     override suspend fun getBlockHeaderByHeight(height: Long): DaemonBlockHeader = DaemonBlockHeader(height, "block")
+    override suspend fun getBlockByHeight(height: Long): DaemonBlock = DaemonBlock(height, "block", emptyList())
 }
 
 private object FakeWallet : MoneroWalletRpc {

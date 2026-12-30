@@ -4,6 +4,18 @@ import java.sql.DriverManager
 import java.sql.PreparedStatement
 import java.sql.ResultSet
 import java.util.Properties
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import kotlinx.serialization.json.put
 import p2pgate.rosen.offchain.hexToBytes
 import p2pgate.rosen.offchain.toHex
 
@@ -27,6 +39,20 @@ class PostgresEvidenceWatchStore(jdbcUrl: String, properties: Properties = Prope
                     """.trimIndent(),
                 )
                 it.executeUpdate("CREATE UNIQUE INDEX IF NOT EXISTS evidence_locator_unique ON evidence_watches(chain_id,transaction_id,event_index) WHERE transaction_id IS NOT NULL")
+                // All payments of a bound watch, as JSON. NULL for unbound watches and for rows from before payment sets.
+                it.executeUpdate("ALTER TABLE evidence_watches ADD COLUMN IF NOT EXISTS payments TEXT")
+                // One row per locator or output key that a bound watch has reserved. The primary key is what
+                // stops two watches from holding the same payment or the same one-time output. The holder
+                // is a deal and a report kind: the two report kinds of one deal are two watches.
+                it.executeUpdate(
+                    """
+                    CREATE TABLE IF NOT EXISTS evidence_claims(
+                      chain_id TEXT NOT NULL, claim_kind TEXT NOT NULL, claim_key TEXT NOT NULL,
+                      deal_id TEXT NOT NULL, report_kind INTEGER NOT NULL,
+                      PRIMARY KEY(chain_id,claim_kind,claim_key)
+                    )
+                    """.trimIndent(),
+                )
                 migrateMoneroWatches()
             }
         }
@@ -42,14 +68,15 @@ class PostgresEvidenceWatchStore(jdbcUrl: String, properties: Properties = Prope
         existing
     }
 
-    override fun find(chainId: String, dealId: String, reportKind: Int): EvidenceWatch? = transaction {
+    override fun find(chainId: String, dealId: String, reportKind: Int): EvidenceWatch? = transaction { select(chainId, dealId, reportKind) }
+
+    private fun select(chainId: String, dealId: String, reportKind: Int): EvidenceWatch? =
         connection.prepareStatement("SELECT * FROM evidence_watches WHERE chain_id=? AND deal_id=? AND report_kind=?").use {
             it.setString(1, chainId)
             it.setString(2, dealId)
             it.setInt(3, reportKind)
             it.executeQuery().use { rs -> if (rs.next()) read(rs) else null }
         }
-    }
 
     override fun findByDeal(dealId: String): List<EvidenceWatch> = transaction {
         connection.prepareStatement("SELECT * FROM evidence_watches WHERE deal_id=? ORDER BY chain_id,report_kind").use {
@@ -67,28 +94,136 @@ class PostgresEvidenceWatchStore(jdbcUrl: String, properties: Properties = Prope
         }
     }
 
-    override fun update(entry: EvidenceWatch) = transaction {
+    override fun update(entry: EvidenceWatch) = transaction { write(entry) }
+
+    private fun write(entry: EvidenceWatch) {
         connection.prepareStatement(
             """
             UPDATE evidence_watches SET encoded_terms=?,address=?,recipient_commitment=?,asset_id=?,amount=?,expires_at=?,
               min_confirmations=?,status=?,transaction_id=?,event_index=?,proof=?,inclusion_height=?,inclusion_block_hash=?,
-              event_digest=?,reject_reason=? WHERE chain_id=? AND deal_id=? AND report_kind=?
+              event_digest=?,reject_reason=?,payments=? WHERE chain_id=? AND deal_id=? AND report_kind=?
             """.trimIndent(),
         ).use {
             bind(it, entry, update = true)
             check(it.executeUpdate() == 1) { "unknown watch" }
         }
-        Unit
     }
 
-    override fun dealForLocator(chainId: String, locator: EventLocator): String? = transaction {
-        connection.prepareStatement("SELECT deal_id FROM evidence_watches WHERE chain_id=? AND transaction_id=? AND event_index=?").use {
-            it.setString(1, chainId)
-            it.setString(2, locator.transactionId)
-            it.setLong(3, locator.eventIndex)
-            it.executeQuery().use { rs -> if (rs.next()) rs.getString(1) else null }
+    /**
+     * One binding change at a time per database: bind, unbind and transition each
+     * read the stored watch and write it under this lock, held to the end of the
+     * transaction, so none of them can act on a row another one is changing.
+     */
+    private fun lockBindings() {
+        connection.createStatement().use { it.executeQuery("SELECT pg_advisory_xact_lock(hashtext('evidence_watches_bind'))").use { rs -> check(rs.next()) } }
+    }
+
+    private fun setStatus(entry: EvidenceWatch, status: EvidenceWatchStatus) {
+        connection.prepareStatement("UPDATE evidence_watches SET status=? WHERE chain_id=? AND deal_id=? AND report_kind=?").use {
+            it.setString(1, status.name)
+            it.setString(2, entry.chainId)
+            it.setString(3, entry.dealId)
+            it.setInt(4, entry.reportKind)
+            check(it.executeUpdate() == 1) { "unknown watch" }
         }
     }
+
+    override fun bind(entry: EvidenceWatch): EvidenceBindResult = transaction {
+        lockBindings()
+        val stored = select(entry.chainId, entry.dealId, entry.reportKind) ?: return@transaction EvidenceBindResult.AlreadyBound
+        val digest = entry.eventDigest ?: return@transaction EvidenceBindResult.AlreadyBound
+        if (stored.status == EvidenceWatchStatus.REJECTED || stored.status == EvidenceWatchStatus.REORGED || stored.status == EvidenceWatchStatus.EXPIRED) {
+            return@transaction EvidenceBindResult.AlreadyBound
+        }
+        if (stored.eventDigest != null) {
+            if (stored.eventDigest != digest) return@transaction EvidenceBindResult.AlreadyBound
+            // Same digest: the stored payments stay; CONFIRMING may become SIGNED, SIGNED never changes.
+            if (entry.status == EvidenceWatchStatus.SIGNED && stored.status == EvidenceWatchStatus.CONFIRMING) {
+                setStatus(stored, EvidenceWatchStatus.SIGNED)
+            }
+            return@transaction EvidenceBindResult.Bound
+        }
+        val payments = entry.boundPayments()
+        val me = Owner(entry.dealId, entry.reportKind)
+        for (payment in payments) {
+            val owner = locatorOwner(entry.chainId, payment.locator)
+            if (owner != null && owner != me) return@transaction EvidenceBindResult.LocatorTaken
+        }
+        for (key in payments.flatMap { it.outputKeys.orEmpty() }) {
+            val owner = claimOwner(entry.chainId, OUTPUT_KEY, key)
+            if (owner != null && owner != me) return@transaction EvidenceBindResult.OutputKeyTaken
+        }
+        write(entry)
+        payments.forEach { payment ->
+            claim(entry, LOCATOR, locatorKey(payment.locator))
+            if (payment.reservesOutputs) payment.outputKeys.orEmpty().forEach { claim(entry, OUTPUT_KEY, it) }
+        }
+        EvidenceBindResult.Bound
+    }
+
+    override fun unbind(entry: EvidenceWatch) = transaction {
+        lockBindings()
+        val stored = select(entry.chainId, entry.dealId, entry.reportKind)
+        if (stored != null && stored.eventDigest != null && stored.eventDigest == entry.eventDigest && stored.status == EvidenceWatchStatus.CONFIRMING) {
+            connection.prepareStatement("DELETE FROM evidence_claims WHERE chain_id=? AND deal_id=? AND report_kind=?").use {
+                it.setString(1, entry.chainId)
+                it.setString(2, entry.dealId)
+                it.setInt(3, entry.reportKind)
+                it.executeUpdate()
+            }
+            write(stored.unboundCopy())
+        }
+    }
+
+    override fun transition(entry: EvidenceWatch, status: EvidenceWatchStatus): Boolean = transaction {
+        require(status == EvidenceWatchStatus.REORGED || status == EvidenceWatchStatus.EXPIRED) { "not a final status" }
+        lockBindings()
+        val stored = select(entry.chainId, entry.dealId, entry.reportKind) ?: return@transaction false
+        if (stored.eventDigest != entry.eventDigest) return@transaction false
+        if (stored.status == EvidenceWatchStatus.REJECTED || stored.status == EvidenceWatchStatus.REORGED || stored.status == EvidenceWatchStatus.EXPIRED) {
+            return@transaction false
+        }
+        if (status == EvidenceWatchStatus.EXPIRED && stored.status == EvidenceWatchStatus.SIGNED) return@transaction false
+        setStatus(stored, status)
+        true
+    }
+
+    override fun dealForLocator(chainId: String, locator: EventLocator): String? = transaction { locatorOwner(chainId, locator)?.dealId }
+
+    /** Who holds a locator or an output key: a deal and a report kind. */
+    private data class Owner(val dealId: String, val reportKind: Int)
+
+    /** The watch holding [locator]: as a reserved payment of a set, or as the single locator of a watch row. */
+    private fun locatorOwner(chainId: String, locator: EventLocator): Owner? =
+        claimOwner(chainId, LOCATOR, locatorKey(locator))
+            ?: connection.prepareStatement("SELECT deal_id,report_kind FROM evidence_watches WHERE chain_id=? AND transaction_id=? AND event_index=?").use {
+                it.setString(1, chainId)
+                it.setString(2, locator.transactionId)
+                it.setLong(3, locator.eventIndex)
+                it.executeQuery().use { rs -> if (rs.next()) Owner(rs.getString(1), rs.getInt(2)) else null }
+            }
+
+    private fun claimOwner(chainId: String, kind: String, key: String): Owner? =
+        connection.prepareStatement("SELECT deal_id,report_kind FROM evidence_claims WHERE chain_id=? AND claim_kind=? AND claim_key=?").use {
+            it.setString(1, chainId)
+            it.setString(2, kind)
+            it.setString(3, key)
+            it.executeQuery().use { rs -> if (rs.next()) Owner(rs.getString(1), rs.getInt(2)) else null }
+        }
+
+    private fun claim(entry: EvidenceWatch, kind: String, key: String) {
+        connection.prepareStatement("INSERT INTO evidence_claims VALUES(?,?,?,?,?) ON CONFLICT(chain_id,claim_kind,claim_key) DO NOTHING").use {
+            it.setString(1, entry.chainId)
+            it.setString(2, kind)
+            it.setString(3, key)
+            it.setString(4, entry.dealId)
+            it.setInt(5, entry.reportKind)
+            it.executeUpdate()
+        }
+        check(claimOwner(entry.chainId, kind, key) == Owner(entry.dealId, entry.reportKind)) { "evidence claim is held by another watch" }
+    }
+
+    private fun locatorKey(locator: EventLocator) = "${locator.transactionId}:${locator.eventIndex}"
 
     override fun byStatus(chainId: String?, vararg statuses: EvidenceWatchStatus): List<EvidenceWatch> = transaction {
         val chainFilter = if (chainId == null) "" else " AND chain_id='$chainId'"
@@ -145,6 +280,7 @@ class PostgresEvidenceWatchStore(jdbcUrl: String, properties: Properties = Prope
         statement.setString(index++, entry.eventDigest)
         statement.setString(index++, entry.rejectReason)
         if (update) {
+            statement.setString(index++, encodePayments(entry.payments))
             statement.setString(index++, entry.chainId)
             statement.setString(index++, entry.dealId)
             statement.setInt(index, entry.reportKind)
@@ -169,7 +305,47 @@ class PostgresEvidenceWatchStore(jdbcUrl: String, properties: Properties = Prope
         inclusionBlockHash = rs.getString("inclusion_block_hash"),
         eventDigest = rs.getString("event_digest"),
         rejectReason = rs.getString("reject_reason"),
+        payments = decodePayments(rs.getString("payments")),
     )
+
+    private fun encodePayments(payments: List<EvidencePayment>): String? {
+        if (payments.isEmpty()) return null
+        return buildJsonArray {
+            payments.forEach { payment ->
+                add(
+                    buildJsonObject {
+                        put("transactionId", payment.locator.transactionId)
+                        put("eventIndex", payment.locator.eventIndex)
+                        put("proof", payment.proof)
+                        put("inclusionHeight", payment.inclusionHeight)
+                        put("inclusionBlockHash", payment.inclusionBlockHash)
+                        payment.outputKeys?.let { keys -> put("outputKeys", JsonArray(keys.map { key -> JsonPrimitive(key) })) }
+                        if (payment.reservesOutputs) put("reservesOutputs", true)
+                    },
+                )
+            }
+        }.toString()
+    }
+
+    private fun decodePayments(text: String?): List<EvidencePayment> {
+        if (text == null) return emptyList()
+        return Json.parseToJsonElement(text).jsonArray.map { element ->
+            val item = element.jsonObject
+            EvidencePayment(
+                locator = EventLocator(item.getValue("transactionId").jsonPrimitive.content, item.getValue("eventIndex").jsonPrimitive.long),
+                proof = (item["proof"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content,
+                inclusionHeight = item.getValue("inclusionHeight").jsonPrimitive.long,
+                inclusionBlockHash = item.getValue("inclusionBlockHash").jsonPrimitive.content,
+                outputKeys = (item["outputKeys"] as? JsonArray)?.map { it.jsonPrimitive.content },
+                reservesOutputs = (item["reservesOutputs"] as? JsonPrimitive)?.content == "true",
+            )
+        }
+    }
+
+    private companion object {
+        const val LOCATOR = "locator"
+        const val OUTPUT_KEY = "output_key"
+    }
 
     private fun <T> transaction(block: () -> T): T = synchronized(connection) {
         try {

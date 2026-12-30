@@ -14,6 +14,9 @@ data class WatchRequest(
     val minConfirmations: Int?,
     val now: Long,
 )
+/** One payment of a request that pays a deal in several transactions. */
+data class EvidenceProof(val locator: EventLocator, val proof: String?)
+
 data class EvidenceRequest(
     val dealId: String,
     val encodedTerms: ByteArray,
@@ -23,6 +26,12 @@ data class EvidenceRequest(
     val reportHeight: Long,
     val currentHeight: Long,
     val now: Long,
+    /**
+     * Empty for a request with one payment, which is [locator] and [proof].
+     * Otherwise the complete set of two or more payments, and [locator] and
+     * [proof] repeat its first entry. Only connectors that say so accept a set.
+     */
+    val payments: List<EvidenceProof> = emptyList(),
 )
 
 sealed interface RegisterResult {
@@ -103,4 +112,5 @@ class EvidenceCoordinator(
 fun PaymentStamp.toPaymentRequest(watch: EvidenceWatch, reportHeight: Long, currentHeight: Long, now: Long) = PaymentRequest(
     dealId.hexToBytes(), reportKind, eventDigest.hexToBytes(), reportHeight, currentHeight, now,
     watch.locator?.transactionId ?: error("watch has no transaction"), watch.expiresAt,
+    watch.boundPayments().drop(1).map { it.locator.transactionId },
 )
