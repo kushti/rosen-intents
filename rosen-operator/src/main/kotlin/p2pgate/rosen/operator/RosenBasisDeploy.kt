@@ -11,6 +11,7 @@ import p2pgate.contracts.SigmaBridge
 import p2pgate.dealprotocol.Blake2b256
 import p2pgate.rosen.offchain.*
 import p2pgate.rosen.offchain.nostr.QuorumStamp
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 
@@ -84,7 +85,7 @@ class BasisDriver(
         val tree = Address.create(address).ergoAddress.script()
         val candidates = node.unconfirmedOutputsByErgoTree(tree.bytes().toHex())
             .map { chain.parseBox(it.jsonObject, it.jsonObject["transactionId"]?.jsonPrimitive?.content ?: "") } +
-            node.unspentByAddress(address).map { chain.parseBox(it.jsonObject, it.jsonObject["transactionId"]?.jsonPrimitive?.content ?: "") }
+            node.unspentByAddress(address).toList().map { chain.parseBox(it.jsonObject, it.jsonObject["transactionId"]?.jsonPrimitive?.content ?: "") }
         return candidates.firstOrNull { it.value >= 1_000_000L && node.unconfirmedInputByBoxId(it.id) == null }
             ?: error("no free basis funding box")
     }
@@ -93,7 +94,7 @@ class BasisDriver(
         val tree = Address.create(address).ergoAddress.script()
         val candidates = node.unconfirmedOutputsByErgoTree(tree.bytes().toHex())
             .map { chain.parseBox(it.jsonObject, it.jsonObject["transactionId"]?.jsonPrimitive?.content ?: "") } +
-            node.unspentByAddress(address).map { chain.parseBox(it.jsonObject, it.jsonObject["transactionId"]?.jsonPrimitive?.content ?: "") }
+            node.unspentByAddress(address).toList().map { chain.parseBox(it.jsonObject, it.jsonObject["transactionId"]?.jsonPrimitive?.content ?: "") }
         return candidates.firstOrNull { box ->
             box.value >= 1_000_000L && box.tokens.any { it.id == tokenId && it.amount >= amount } &&
                 node.unconfirmedInputByBoxId(box.id) == null
@@ -103,7 +104,7 @@ class BasisDriver(
     suspend fun confirmedFunding(address: String, tokenId: String, amount: Long): RosenBox {
         repeat(60) {
             try {
-                val candidates = node.unspentByAddress(address).map {
+                val candidates = node.unspentByAddress(address).toList().map {
                     chain.parseBox(it.jsonObject, it.jsonObject["transactionId"]?.jsonPrimitive?.content ?: "")
                 }
                 return candidates.firstOrNull { box ->

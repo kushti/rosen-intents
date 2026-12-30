@@ -7,6 +7,8 @@ import p2pgate.rosen.offchain.RosenContextTypes
 import p2pgate.rosen.offchain.RosenNodeChainGateway
 import p2pgate.rosen.offchain.RosenErgoNode
 import p2pgate.rosen.offchain.toHex
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import sigma.ast.ErgoTree
