@@ -30,6 +30,7 @@ class ActionOutbox(
 
     fun find(type: OperatorActionType, idempotencyKey: String): ActionRecord? = store.findAction(actionId(type, idempotencyKey))
 
+    @Synchronized
     fun approve(id: String, expectedHash: String, expectedStateVersion: Int): ActionRecord {
         val action = required(id)
         require(action.state == OutboxState.PREPARED) { "action is not prepared" }
@@ -39,6 +40,7 @@ class ActionOutbox(
         return update(action.copy(state = OutboxState.APPROVED, updatedAt = clockSeconds()))
     }
 
+    @Synchronized
     fun markSigned(id: String, signedBytes: String, signedJson: String, broadcastId: String): ActionRecord {
         val action = required(id)
         require(action.state == OutboxState.APPROVED) { "action is not approved" }
@@ -71,6 +73,7 @@ class ActionOutbox(
         return update(action.copy(state = OutboxState.REORGED, updatedAt = clockSeconds()))
     }
 
+    @Synchronized
     fun cancel(id: String, expectedHash: String): ActionRecord {
         val action = required(id)
         require(action.requestHash == expectedHash) { "prepared action hash does not match" }

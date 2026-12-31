@@ -117,7 +117,7 @@ Example request:
 {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_operator_status","arguments":{}}}
 ```
 
-Control is separately opt-in. Available tools are `pause_automation`, `resume_automation`, `prepare_dispute_action`, `sign_pool_dissolution`, `prepare_pool_dissolution`, `execute_prepared_action`, `cancel_prepared_action`, and `retry_broadcast`.
+Control is separately opt-in. Available tools are `pause_automation`, `resume_automation`, `prepare_dispute_action`, `sign_pool_dissolution`, `prepare_pool_dissolution`, `execute_prepared_action`, `cancel_prepared_action`, and `retry_broadcast`. Within one operator process, approving, cancelling and marking an action signed are serialized: a cancelled action is never submitted, and a signed action can no longer be cancelled.
 
 `pause_automation` immediately stops new automatic signatures and broadcasts while synchronization and monitoring continue. Resume uses `prepare=true` and a current `stateVersion`, followed by `execute_prepared_action` with `kind=resume`.
 
