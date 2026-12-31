@@ -506,7 +506,7 @@ class RosenIndexer(val manifest: DeploymentManifest) {
     }.getOrDefault(false)
 
     private fun applyDissolve(tx: ChainTransaction, action: RosenBox): Boolean = runCatching {
-        if (tx.inputs.size != 11 || tx.outputs.size < 9) return false
+        if (tx.inputs.size != 11 || tx.outputs.size < 10) return false
         if (action.tokens != listOf(RosenToken(manifest.dissolveActionNft, 1L))) return false
         if (tx.inputs[2].id != action.id) return false
         if (tx.inputs[1].scriptHash == manifest.permitScriptHash) return false
@@ -567,11 +567,14 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         val residual = tx.outputs[8]
         if (residual.scriptHash != tracker.bytes(7).toHex() || residual.value != tracker.value || residual.tokens.isNotEmpty()) return false
 
-        // All checks passed; apply the terminal pool dissolution and retire the action.
+        if (!preserveAction(tx, action, 9)) return false
+        if (tx.outputs.count { output -> output.tokens.any { it.id == manifest.dissolveActionNft } } != 1) return false
+
+        // All checks passed; apply the terminal pool dissolution and follow the recreated action.
         pools.remove(poolNftId)
         pool.permits.clear()
         dissolvedPools += poolNftId
-        actions.remove(action.id)
+        replaceAction(action, tx)
         true
     }.getOrDefault(false)
 

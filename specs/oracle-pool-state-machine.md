@@ -55,13 +55,17 @@ remain impossible.
   `30`, var 1 is the index collection, and var 2 is the signature collection.
 - Outputs `0..7` return each permit's exact ERG and RSN stake to its registered
   owner's P2PK script. Output 8 returns the tracker ERG to the tracker R7
-  recipient without tokens. The dissolve action is spent without required
-  recreation. Fee change and miner-fee outputs may follow.
+  recipient without tokens. Output 9 recreates the dissolve action at its
+  original script with the same full token collection and at least its input
+  ERG; no other output may hold the action NFT. Fee change and miner-fee
+  outputs may follow.
 - The pool NFT, all eight operator tokens, and the tracker's remaining dispute
   tokens are burned. No output may contain any of those token ids.
 - A confirmed valid transition removes the active pool and permits from the
-  indexer, retires the dissolve action, and persists a terminal dissolved-pool
-  marker. Snapshots and reorg replay restore that marker with chain state.
+  indexer and persists a terminal dissolved-pool marker. The indexer follows
+  the recreated dissolve action, so other pools of the deployment can dissolve
+  later. Snapshots and reorg replay restore the marker and the action with
+  chain state.
 
 Dissolution does not prove that all deals or disputes are settled. Remaining
 disputes cannot receive new votes after their permits are destroyed; their

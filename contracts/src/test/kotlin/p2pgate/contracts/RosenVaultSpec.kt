@@ -1129,7 +1129,7 @@ private class RosenMergeFixture(
             dataInputs = dataInputs,
             outputs = outputs,
             height = 1000,
-            vars = mapOf(0 to SigmaBridge.byteConst(20 + actionOutputIndex)),
+            vars = mapOf(0 to SigmaBridge.byteConst(20 + actionOutputIndex), 1 to SigmaBridge.byteConst(trackerOutputIndex)),
         )
         val disputeOk = trackerOutputIndex == null || driver.verifySpend(
             disputeTree,

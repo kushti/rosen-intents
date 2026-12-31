@@ -1,5 +1,5 @@
-// This box: Rosen pool tracker core. It authenticates the action and preserves
-// its box; action-specific contracts validate the specific transition.
+// This box: Rosen pool tracker core. It authenticates the action. For
+// CloseDispute it also checks the returned pool state independently.
 //
 // TOKENS
 //   tokens(0): pool NFT identifying the pool and its source/destination role.
@@ -19,10 +19,12 @@
 // TRANSACTIONS
 //   Action box is always INPUTS(2). AdmitOperator and DissolvePool bind this
 //     tracker at INPUTS(0). CreateDispute and CloseDispute bind it at INPUTS(3),
-//     alongside their deal/dispute inputs. The core reads no data-inputs,
-//     registers, or tokens; it checks the selected output for the recreated
-//     action box except for DissolvePool, whose action is destroyed.
-//   Context var 0: Byte actionCode*10 + actionOutputIndex (zero when destroyed).
+//     alongside their deal/dispute inputs. For CloseDispute, INPUTS(4) is the
+//     finalized dispute and pool var 1 selects the recreated tracker. The core
+//     checks the action output except for DissolvePool, whose action script
+//     recreates itself at OUTPUTS(9).
+//   Context var 0: Byte actionCode*10 + actionOutputIndex (30 for DissolvePool,
+//     where the core does not read the output digit).
 //     The core uses the action code and output index; action-specific scripts
 //     interpret their own variables.
 //     0=AdmitOperator, 1=CreateDispute (OpenDispute NFT), 2=CloseDispute
@@ -53,7 +55,7 @@
       false
     }
 
-  // Bind the tracker and authenticate recreation except for terminal DissolvePool.
+  // Bind the tracker and authenticate recreation; DissolvePool recreates its own action.
   val actionPreserved = if (action == dissolvePool) {
     true
   } else {
@@ -61,5 +63,30 @@
     actionOut.propositionBytes == actionBox.propositionBytes &&
     actionOut.value >= actionBox.value && actionOut.tokens == actionBox.tokens
   }
-  sigmaProp(tracker.id == SELF.id && actionValid && actionPreserved)
+
+  val closeDisputePreserved = if (action == closeDispute) {
+    val dispute = INPUTS(4)
+    val trackerOut = OUTPUTS(getVar[Byte](1).get)
+    val disputeTokenId = SELF.tokens(1)._1
+    val disputeRefs = dispute.R7[Coll[Coll[Byte]]].get
+    val disputeValid =
+      SELF.tokens(0)._2 == 1L &&
+      blake2b256(dispute.propositionBytes) == %%DISPUTE_SCRIPT_HASH%% &&
+      dispute.tokens.size == 1 && dispute.tokens(0)._1 == disputeTokenId && dispute.tokens(0)._2 == 1L &&
+      disputeRefs.size == 2 && disputeRefs(0) == SELF.tokens(0)._1
+    val trackerValid =
+      trackerOut.propositionBytes == SELF.propositionBytes &&
+      trackerOut.value == SELF.value + dispute.value &&
+      trackerOut.tokens == SELF.tokens.updated(1, (disputeTokenId, SELF.tokens(1)._2 + 1L)) &&
+      trackerOut.R4[Coll[Coll[Byte]]].get == SELF.R4[Coll[Coll[Byte]]].get &&
+      trackerOut.R5[AvlTree].get == SELF.R5[AvlTree].get &&
+      trackerOut.R6[Coll[Long]].get == SELF.R6[Coll[Long]].get &&
+      trackerOut.R7[Coll[Byte]].get == SELF.R7[Coll[Byte]].get &&
+      trackerOut.R8[Coll[Byte]].get == SELF.R8[Coll[Byte]].get &&
+      trackerOut.R9[Coll[Coll[Byte]]].get == SELF.R9[Coll[Coll[Byte]]].get
+    disputeValid && trackerValid
+  } else {
+    true
+  }
+  sigmaProp(tracker.id == SELF.id && actionValid && actionPreserved && closeDisputePreserved)
 }

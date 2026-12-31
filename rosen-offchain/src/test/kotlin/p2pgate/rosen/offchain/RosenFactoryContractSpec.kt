@@ -15,6 +15,24 @@ import sigmastate.crypto.SigmaProtocolPrivateInput
 
 class RosenFactoryContractSpec {
     @Test
+    fun `factory dispute-backed ServiceMerge binds the pool successor`() {
+        val env = FactoryEnvironment()
+        val deal = env.withDisputeFlag(env.deal(status = 1), 2)
+        val digest = ByteArray(32) { 9 }
+        val dispute = env.finalizedDispute(deal, result = 1, kind = 1).let {
+            it.copy(registers = it.registers + (9 to BytesValue(digest)))
+        }
+        val tx = RosenTransactionFactory.serviceMergeDispute(env.indexer, deal, dispute, env.feeInput(), "mergeDispute", 1000)
+        assertTrue(env.verifyServiceMerge(tx))
+        assertTrue(env.verifyAction(env.vaultTree(), 0, tx, byteVars = setOf(0)))
+        assertTrue(env.verifyAction(env.disputeTree(), 4, tx, byteVars = setOf(0, 1)))
+        assertTrue(env.verifyAction(env.poolTree(), 3, tx, byteVars = setOf(0, 1)))
+
+        val wrongPoolSelector = tx.copy(context = tx.context + (3 to (tx.context.getValue(3) + (1 to byteArrayOf(1)))))
+        assertFalse(env.verifyAction(env.poolTree(), 3, wrongPoolSelector, byteVars = setOf(0, 1)))
+    }
+
+    @Test
     fun `factory ServiceMerge passes contract and rejects fee mutation`() {
         val env = FactoryEnvironment()
         val deal = env.deal(status = 1)
@@ -300,7 +318,7 @@ class RosenFactoryContractSpec {
         ).let { tx ->
             val (dealOut, actionOut, trackerOut) = tx.outputs
             tx.copy(outputs = listOf(plainBox(), actionOut, strayBox("deal"), dealOut, trackerOut))
-                .withVariables(0, 6 to 3).withVariables(4, 1 to 4).withVariablesOnActionInput()
+                .withVariables(0, 6 to 3).withVariables(3, 1 to 4).withVariables(4, 1 to 4).withVariablesOnActionInput()
         }
         assertTrue(env.verifySourceDisputeReport(report))
         assertTrue(env.indexer.apply(report))
@@ -380,7 +398,7 @@ class RosenFactoryContractSpec {
             env.indexer, env.sourceIdHex, env.feeInput(), quorum, "dissolve", 1001,
         )
         assertTrue(env.verifyDissolve(tx))
-        assertEquals(9, tx.outputs.size)
+        assertEquals(10, tx.outputs.size)
         val snapshot = env.indexer.snapshot()
         val onActionInput = tx.withVariablesOnActionInput()
         assertTrue(env.verifyDissolve(onActionInput))
@@ -393,11 +411,68 @@ class RosenFactoryContractSpec {
         assertTrue(env.sourceIdHex in env.indexer.dissolvedPools)
         val restored = RosenIndexer(env.indexer.manifest).also { it.restore(env.indexer.snapshot()) }
         assertTrue(env.sourceIdHex in restored.dissolvedPools)
-        assertEquals(0, restored.actions.values.count { it.token(0).id == restored.manifest.dissolveActionNft })
-        assertEquals(0, env.indexer.actions.values.count { it.token(0).id == env.indexer.manifest.dissolveActionNft })
+        assertEquals(tx.outputs[9].id, restored.actions.values.single { it.token(0).id == restored.manifest.dissolveActionNft }.id)
+        assertEquals(tx.outputs[9].id, env.indexer.actions.values.single { it.token(0).id == env.indexer.manifest.dissolveActionNft }.id)
         assertTrue(tx.outputs.none { output ->
             output.tokens.any { it.id == env.sourceIdHex || it.id == "cd".repeat(32) || it.id == "ab".repeat(32) }
         })
+    }
+
+    @Test
+    fun `a second pool dissolves with the action recreated by the first dissolution`() {
+        val env = FactoryEnvironment()
+        env.installPermits()
+        env.installPermits(env.destinationId)
+        val sourceTracker = env.formedPoolWithRealId()
+        val destinationTracker = env.formedPoolWithRealId(env.destinationId)
+        val destinationIdHex = env.destinationId.toHex()
+        val first = RosenTransactionFactory.dissolvePool(
+            env.indexer, env.sourceIdHex, env.feeInput(),
+            env.quorum(RosenProtocol.dissolveMessage(env.sourcePoolIdBytes(), sourceTracker.id.hexToBytes())), "dissolveFirst", 1001,
+        ).let { env.withRealBoxIds(it) }
+        assertTrue(env.verifyDissolve(first))
+        assertTrue(env.indexer.apply(first))
+        assertTrue(env.indexer.pools.containsKey(destinationIdHex))
+
+        val second = RosenTransactionFactory.dissolvePool(
+            env.indexer, destinationIdHex, env.feeInput().copy(id = "fee2"),
+            env.quorum(RosenProtocol.dissolveMessage(env.destinationId, destinationTracker.id.hexToBytes())), "dissolveSecond", 1002,
+        )
+        assertEquals(first.outputs[9].id, second.inputs[2].id)
+        assertTrue(env.verifyDissolve(second))
+        assertTrue(env.indexer.apply(second))
+        assertEquals(setOf(env.sourceIdHex, destinationIdHex), env.indexer.dissolvedPools)
+        assertEquals(second.outputs[9].id, env.indexer.actions.values.single { it.token(0).id == env.indexer.manifest.dissolveActionNft }.id)
+    }
+
+    @Test
+    fun `DissolvePool that burns or moves the action NFT is rejected by the contract and the indexer`() {
+        val env = FactoryEnvironment()
+        env.installPermits()
+        val tracker = env.formedPoolWithRealId()
+        val quorum = env.quorum(RosenProtocol.dissolveMessage(env.sourcePoolIdBytes(), tracker.id.hexToBytes()))
+        val tx = RosenTransactionFactory.dissolvePool(
+            env.indexer, env.sourceIdHex, env.feeInput(), quorum, "dissolveCustody", 1001,
+        )
+        assertTrue(env.verifyDissolve(tx))
+        val snapshot = env.indexer.snapshot()
+        val action = tx.outputs[9]
+        val change = RosenBox("dissolveCustody:change", env.operatorP2pkHash(0), 1_000_000, 1001, emptyList(), emptyMap())
+        listOf(
+            "burned" to tx.outputs.dropLast(1),
+            "burned with change at 9" to tx.outputs.dropLast(1) + change,
+            "moved to a key" to tx.outputs.dropLast(1) + action.copy(scriptHash = env.operatorP2pkHash(0)),
+            "after output 9" to tx.outputs.dropLast(1) + change + action,
+            "less ERG" to tx.outputs.dropLast(1) + action.copy(value = action.value - 1),
+            "extra token" to tx.outputs.dropLast(1) + action.copy(tokens = action.tokens + RosenToken("ee".repeat(32), 1L)),
+        ).forEach { (name, outputs) ->
+            val mutated = tx.copy(outputs = outputs)
+            assertFalse(env.verifyDissolve(mutated), name)
+            env.indexer.restore(snapshot)
+            assertFalse(env.indexer.apply(mutated), name)
+        }
+        env.indexer.restore(snapshot)
+        assertTrue(env.indexer.apply(tx.copy(outputs = tx.outputs + change)))
     }
 
     @Test
@@ -444,7 +519,7 @@ class RosenFactoryContractSpec {
         assertRejected(tx.copy(outputs = tx.outputs.mapIndexed { index, output ->
             if (index == 8) output.copy(value = output.value - 1) else output
         }))
-        assertRejected(tx.copy(outputs = tx.outputs.dropLast(1)))
+        assertRejected(tx.copy(outputs = tx.outputs.take(8)))
     }
 
     internal inner class FactoryEnvironment(private val timing: RosenTiming = RosenTiming.DEFAULT) {

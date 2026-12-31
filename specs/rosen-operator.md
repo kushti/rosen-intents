@@ -136,7 +136,7 @@ Example sequence:
 Pool dissolution uses the same prepared-outbox execution but requires five explicit operator approvals:
 
 1. Each of five operators calls `sign_pool_dissolution` with its current `stateVersion`. The daemon checks the configured pool, registered slot/key, and current tracker, then returns a `DissolveStamp` over `"RPD1" || poolNftId || trackerBoxId`.
-2. The coordinator supplies five stamps to `prepare_pool_dissolution` on one operator. The daemon validates deployment, pool, tracker, distinct sorted slots, and every signature, then creates a deterministic `DISSOLVE_POOL` outbox action with eight owner refunds, tracker residual, and one funding change/fee path. The dissolve action is spent without recreation.
+2. The coordinator supplies five stamps to `prepare_pool_dissolution` on one operator. The daemon validates deployment, pool, tracker, distinct sorted slots, and every signature, then creates a deterministic `DISSOLVE_POOL` outbox action with eight owner refunds, tracker residual, the recreated dissolve action, and one funding change/fee path.
 3. Execute the returned id/hash with `execute_prepared_action` as above. AppKit receives every operator P2PK tree and declares the pool/operator/dispute token burns explicitly.
 
 Dissolution is never triggered automatically by Nostr or dispute automation. Stale trackers, duplicate signers, wrong signatures, conflicting active inputs, and already dissolved pools are rejected.

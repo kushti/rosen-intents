@@ -327,7 +327,7 @@ class RosenPoolSpec {
         )
         val inputs = listOf(tracker, feeInput, env.dissolveBox) + permits
         val outputs = (0..7).map { env.refundCandidate(it) } +
-            listOf(env.trackerResidualCandidate())
+            listOf(env.trackerResidualCandidate(), env.dissolveOut())
         val indices = listOf(0, 1, 2, 3, 4)
         val signatures = env.dissolveSignatures(indices)
         val vars = env.dissolveVars(indices, signatures)
@@ -351,7 +351,7 @@ class RosenPoolSpec {
         val indices = listOf(0, 1, 2, 3, 4)
         val vars = env.dissolveVars(indices, env.dissolveSignatures(indices))
         val outputs = (0..7).map { env.refundCandidate(it) } +
-            listOf(env.trackerResidualCandidate())
+            listOf(env.trackerResidualCandidate(), env.dissolveOut())
 
         val missingPermit = listOf(tracker, env.feeInput, env.dissolveBox) + permits.dropLast(1)
         assertFalse(env.verifyDissolve(missingPermit, outputs, vars))
@@ -388,7 +388,7 @@ class RosenPoolSpec {
         val indices = listOf(0, 1, 2, 3, 4)
         val vars = env.dissolveVars(indices, env.dissolveSignatures(indices))
         val outputs = (0..7).map { env.refundCandidate(it) } +
-            listOf(env.trackerResidualCandidate())
+            listOf(env.trackerResidualCandidate(), env.dissolveOut())
 
         val wrongOwner = outputs.toMutableList().also { it[0] = env.refundCandidate(0, ownerIndex = 1) }
         assertFalse(env.verifyDissolve(inputs, wrongOwner, vars))
@@ -420,7 +420,7 @@ class RosenPoolSpec {
         val permits = (0..7).map { env.permit(it) }
         val inputs = listOf(tracker, env.feeInput, env.dissolveBox) + permits
         val outputs = (0..7).map { env.refundCandidate(it) } +
-            listOf(env.trackerResidualCandidate())
+            listOf(env.trackerResidualCandidate(), env.dissolveOut())
 
         val four = listOf(0, 1, 2, 3)
         assertFalse(env.verifyDissolve(inputs, outputs, env.dissolveVars(four, env.dissolveSignatures(four))))
@@ -449,7 +449,7 @@ class RosenPoolSpec {
     }
 
     @Test
-    fun `DissolvePool burns pool operator and dispute tokens without action preservation`() {
+    fun `DissolvePool burns pool operator and dispute tokens and recreates its action`() {
         val env = PoolEnvironment()
         val tracker = env.tracker()
         val permits = (0..7).map { env.permit(it) }
@@ -457,7 +457,7 @@ class RosenPoolSpec {
         val indices = listOf(0, 1, 2, 3, 4)
         val vars = env.dissolveVars(indices, env.dissolveSignatures(indices))
         val base = (0..7).map { env.refundCandidate(it) } +
-            listOf(env.trackerResidualCandidate())
+            listOf(env.trackerResidualCandidate(), env.dissolveOut())
 
         for (tokenId in listOf(env.poolId, env.operatorTokenId, env.disputeTokenId)) {
             val leaked = base + SigmaBridge.candidate(
@@ -477,13 +477,38 @@ class RosenPoolSpec {
             )
         }
         assertFalse(env.verifyDissolve(inputs, residualWithToken, vars))
-        assertTrue(env.verifyDissolve(inputs, base + env.dissolveOut(), vars), "optional action recreation rejected")
+        assertTrue(env.verifyDissolve(inputs, base, vars), "action recreation rejected")
+        assertFalse(env.verifyDissolve(inputs, base.dropLast(1), vars), "burned action NFT")
+        val change = SigmaBridge.candidate(1_000_000L, env.driver.p2pkTree, 1000, SigmaBridge.emptyTokens(), SigmaBridge.emptyRegs())
+        assertTrue(env.verifyDissolve(inputs, base + change, vars), "change after the action rejected")
+        assertFalse(env.verifyDissolve(inputs, base.dropLast(1) + change + env.dissolveOut(), vars), "action successor after output 9")
+
+        val escapedAction = SigmaBridge.candidate(
+            env.dissolveBox.value(), env.p2pkTreeForOperator(0), 1000,
+            SigmaBridge.tokens(listOf(poolT(env.dissolveNft, 1L))), SigmaBridge.emptyRegs(),
+        )
+        val extraActionToken = SigmaBridge.candidate(
+            env.dissolveBox.value(), env.dissolveTree, 1000,
+            SigmaBridge.tokens(listOf(poolT(env.dissolveNft, 1L), poolT(ByteArray(32) { 99 }, 1L))), SigmaBridge.emptyRegs(),
+        )
+        val underfundedAction = SigmaBridge.candidate(
+            env.dissolveBox.value() - 1L, env.dissolveTree, 1000,
+            SigmaBridge.tokens(listOf(poolT(env.dissolveNft, 1L))), SigmaBridge.emptyRegs(),
+        )
+        for ((name, output) in listOf(
+            "action script" to escapedAction,
+            "action token vector" to extraActionToken,
+            "action value" to underfundedAction,
+        )) {
+            assertFalse(env.verifyDissolve(inputs, base.dropLast(1) + output, vars), name)
+        }
+        assertFalse(env.verifyDissolve(inputs, base + env.dissolveOut(), vars), "two action successors")
 
         val wrongRecipient = base.toMutableList().also {
             it[8] = SigmaBridge.candidate(10_000_000L, env.driver.p2pkTree, 1000, SigmaBridge.emptyTokens(), SigmaBridge.emptyRegs())
         }
         assertFalse(env.verifyDissolve(inputs, wrongRecipient, vars))
-        assertFalse(env.verifyDissolve(inputs, base.dropLast(1), vars))
+        assertFalse(env.verifyDissolve(inputs, base.take(8), vars))
     }
 
     @Test

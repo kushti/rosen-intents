@@ -24,8 +24,11 @@ class ControlTransactionFactoryTest {
         assertEquals(first.id, second.id)
         assertContentEquals(byteArrayOf(0, 1, 2, 3, 4), first.context.getValue(0).getValue(1))
         assertEquals(11, first.inputs.size)
-        assertEquals(11, first.outputs.size)
+        assertEquals(12, first.outputs.size)
         assertEquals(first.inputs.sumOf { it.value }, first.outputs.sumOf { it.value })
+        assertEquals(first.inputs[2].scriptHash, first.outputs[9].scriptHash)
+        assertEquals(first.inputs[2].tokens, first.outputs[9].tokens)
+        assertEquals(first.inputs[2].value, first.outputs[9].value)
         assertTrue(first.outputs.take(8).all { it.tokens == listOf(RosenToken(env.manifest.rsnTokenId, 50_000)) })
 
         assertFailsWith<IllegalArgumentException> { env.factory.dissolveStamp(11) }
