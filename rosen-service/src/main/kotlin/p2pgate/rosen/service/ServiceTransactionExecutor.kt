@@ -79,14 +79,17 @@ class AppkitServiceTransactionExecutor(
     }
 
     override suspend fun reconcile(action: ServiceActionRecord): ServiceActionRecord {
-        val journal = store.journalAfter(-1)
         val broadcastId = action.broadcastId
-        if (broadcastId != null && journal.any { it.id == broadcastId }) {
-            return update(action.copy(state = ServiceOutboxState.CONFIRMED, error = null, updatedAt = now()))
-        }
-        val inputIds = action.transaction.inputs.map { it.id }.toSet()
-        if (inputIds.isNotEmpty() && journal.any { tx -> tx.id != broadcastId && tx.inputs.any { it.id in inputIds } }) {
-            return update(action.copy(state = ServiceOutboxState.CANCELLED, error = "input_spent", updatedAt = now()))
+        // Same lock as rollbackTo: a rollback between reading the journal and writing the state would be lost.
+        synchronized(store) {
+            val journal = store.journalAfter(-1)
+            if (broadcastId != null && journal.any { it.id == broadcastId }) {
+                return update(action.copy(state = ServiceOutboxState.CONFIRMED, error = null, updatedAt = now()))
+            }
+            val inputIds = action.transaction.inputs.map { it.id }.toSet()
+            if (inputIds.isNotEmpty() && journal.any { tx -> tx.id != broadcastId && tx.inputs.any { it.id in inputIds } }) {
+                return update(action.copy(state = ServiceOutboxState.CANCELLED, error = "input_spent", updatedAt = now()))
+            }
         }
         if (broadcastId == null) return execute(action)
         val confirmed = runNodeQuery { node.transactionById(broadcastId) }
@@ -103,6 +106,9 @@ class AppkitServiceTransactionExecutor(
         if (action.stateVersion < indexer.snapshot().lastHeight && originalInputAvailable) {
             return update(action.copy(state = ServiceOutboxState.REORGED, error = "not_on_canonical_chain", updatedAt = now()))
         }
+        if (action.state == ServiceOutboxState.FAILED && hasRolledBackInput(action)) {
+            return update(action.copy(state = ServiceOutboxState.REORGED, error = "not_on_canonical_chain", updatedAt = now()))
+        }
         val signedJson = action.signedJson ?: return execute(action)
         return try {
             val nodeId = node.submitTransaction(signedJson)
@@ -112,6 +118,24 @@ class AppkitServiceTransactionExecutor(
             throw error
         } catch (error: Throwable) {
             update(action.copy(state = ServiceOutboxState.FAILED, error = error.message?.take(500) ?: "reconciliation_failed", updatedAt = now()))
+        }
+    }
+
+    /**
+     * Checks for a missing non-funding input when the cursor matches the sampled node tip.
+     * Assumes complete journal coverage from the first transaction height.
+     * The parent transaction can still return later.
+     */
+    private suspend fun hasRolledBackInput(action: ServiceActionRecord): Boolean {
+        val tip = runNodeQuery { node.bestFullHeaderId() } ?: return false
+        val fundingScriptHash = SigmaBridge.blake2b256(fundingTree.bytes()).toHex()
+        return synchronized(store) {
+            val journal = store.journalAfter(-1)
+            val firstHeight = journal.firstOrNull()?.height
+            firstHeight != null && store.cursorHeaderId() == tip && action.transaction.inputs.any { input ->
+                input.scriptHash != fundingScriptHash && input.creationHeight >= firstHeight &&
+                    journal.none { tx -> tx.outputs.any { it.id == input.id } }
+            }
         }
     }
 
