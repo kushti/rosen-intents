@@ -32,13 +32,14 @@ class OperatorNostrWorker(
     private val paymentStamps = mutableMapOf<String, PaymentStamp>()
     private val preDealStamps = mutableMapOf<String, PreDealStamp>()
     private val proofChunks = PaymentProofChunkAssembler()
+    private val ownPubkey = Bip340.publicKey(nostrSecret).toHex()
     private val jobs = mutableListOf<Job>()
 
     fun start(scope: CoroutineScope) {
         relays.forEach { relay ->
             jobs += scope.launch {
                 relay.subscribe(setOf(RosenEventKinds.PRE_DEAL_STAMP, RosenEventKinds.PAYMENT_STAMP, RosenEventKinds.GIFT_WRAP, RosenEventKinds.EPHEMERAL_GIFT_WRAP))
-                    .collect { event -> gateway.accept(relay.url, event) }
+                    .collect { event -> gateway.acceptOrSkip(relay.url, event) }
             }
         }
         runtime.relaysUp = jobs.count { it.isActive }
@@ -87,6 +88,8 @@ class OperatorNostrWorker(
     }
 
     private suspend fun handlePrivate(event: NostrEvent): String {
+        // The relay delivers the private messages of every operator.
+        event.tag("p")?.let { if (it != ownPubkey) return "not_addressed" }
         if (runtime.readOnly || store.isAutomationPaused()) return "paused"
         val envelope = messenger.receive(event, nostrSecret)
         if (envelope.deploymentId != runtime.deploymentId) return "wrong_deployment"
