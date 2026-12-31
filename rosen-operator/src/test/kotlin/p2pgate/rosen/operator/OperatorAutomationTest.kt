@@ -344,8 +344,8 @@ class OperatorAutomationTest {
 
         private val transactions = object : ControlTransactionFactory {
             override suspend fun openDispute(dealId: String, reportKind: Int, stateVersion: Int) = error("not automatic")
-            override suspend fun vote(dealId: String, eventDigest: ByteArray, stateVersion: Int) = spend(stateVersion, "permit")
-            override suspend fun finalizeDispute(dealId: String, paidDigest: ByteArray?, stateVersion: Int) = spend(stateVersion)
+            override suspend fun vote(dealId: String, reportKind: Int, eventDigest: ByteArray, stateVersion: Int) = spend(stateVersion, "permit")
+            override suspend fun finalizeDispute(dealId: String, reportKind: Int, paidDigest: ByteArray?, stateVersion: Int) = spend(stateVersion)
             override suspend fun dissolveStamp(stateVersion: Int) = error("not automatic")
             override suspend fun dissolvePool(stamps: List<DissolveStamp>, stateVersion: Int) = error("not automatic")
 

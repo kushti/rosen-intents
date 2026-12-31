@@ -10,8 +10,8 @@ class MoneroEvidencePolicy(
     private val store: RosenWatchStore,
     private val daemon: MoneroDaemonRpc,
 ) : EvidencePolicy {
-    override suspend fun requireCurrent(dealId: String, eventDigest: ByteArray) {
-        val watch = store.find(dealId) ?: error("payment evidence is not registered")
+    override suspend fun requireCurrent(dealId: String, reportKind: Int, eventDigest: ByteArray) {
+        val watch = store.find(dealId, reportKind) ?: error("payment evidence is not registered")
         require(watch.status == RosenWatchStatus.SIGNED && watch.eventDigest == eventDigest.toHex()) { "payment evidence is not signed for this digest" }
         val inclusionHeight = watch.inclusionHeight ?: error("payment has no inclusion height")
         val inclusionHash = watch.inclusionBlockHash ?: error("payment has no inclusion hash")

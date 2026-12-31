@@ -40,20 +40,21 @@ class OperatorControlService(
         "prepare_dispute_action" -> {
             val stateVersion = arguments.stateVersion()
             val dealId = arguments.requiredString("dealId")
+            val reportKind = arguments.requiredInt("reportKind")
             when (val type = arguments.requiredString("actionType").uppercase()) {
                 "OPEN_DISPUTE" -> {
-                    val transaction = transactions.openDispute(dealId, arguments.requiredInt("reportKind"), stateVersion)
-                    prepared(OperatorActionType.OPEN_DISPUTE, transaction, stateVersion, "$type:$dealId:${arguments.requiredInt("reportKind")}:$stateVersion")
+                    val transaction = transactions.openDispute(dealId, reportKind, stateVersion)
+                    prepared(OperatorActionType.OPEN_DISPUTE, transaction, stateVersion, "$type:$dealId:$reportKind:$stateVersion")
                 }
                 "VOTE" -> {
                     val digest = arguments.requiredString("eventDigest").hexToBytes()
-                    val transaction = transactions.vote(dealId, digest, stateVersion)
-                    prepared(OperatorActionType.VOTE, transaction, stateVersion, "$type:$dealId:${digest.toHex()}:$stateVersion")
+                    val transaction = transactions.vote(dealId, reportKind, digest, stateVersion)
+                    prepared(OperatorActionType.VOTE, transaction, stateVersion, "$type:$dealId:$reportKind:${digest.toHex()}:$stateVersion")
                 }
                 "FINALIZE_DISPUTE" -> {
                     val digest = arguments["paidDigest"]?.jsonPrimitive?.contentOrNull?.hexToBytes()
-                    val transaction = transactions.finalizeDispute(dealId, digest, stateVersion)
-                    prepared(OperatorActionType.FINALIZE_DISPUTE, transaction, stateVersion, "$type:$dealId:${digest?.toHex()}:$stateVersion")
+                    val transaction = transactions.finalizeDispute(dealId, reportKind, digest, stateVersion)
+                    prepared(OperatorActionType.FINALIZE_DISPUTE, transaction, stateVersion, "$type:$dealId:$reportKind:${digest?.toHex()}:$stateVersion")
                 }
                 else -> throw IllegalArgumentException("unknown dispute actionType")
             }

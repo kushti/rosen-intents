@@ -13,14 +13,14 @@ fun interface FundingProvider {
 }
 
 fun interface EvidencePolicy {
-    suspend fun requireCurrent(dealId: String, eventDigest: ByteArray)
+    suspend fun requireCurrent(dealId: String, reportKind: Int, eventDigest: ByteArray)
 }
 
 /** Builds transactions for the block after [stateVersion], the height of the last synchronized block. */
 interface ControlTransactionFactory {
     suspend fun openDispute(dealId: String, reportKind: Int, stateVersion: Int): ChainTransaction
-    suspend fun vote(dealId: String, eventDigest: ByteArray, stateVersion: Int): ChainTransaction
-    suspend fun finalizeDispute(dealId: String, paidDigest: ByteArray?, stateVersion: Int): ChainTransaction
+    suspend fun vote(dealId: String, reportKind: Int, eventDigest: ByteArray, stateVersion: Int): ChainTransaction
+    suspend fun finalizeDispute(dealId: String, reportKind: Int, paidDigest: ByteArray?, stateVersion: Int): ChainTransaction
     suspend fun dissolveStamp(stateVersion: Int): DissolveStamp
     suspend fun dissolvePool(stamps: List<DissolveStamp>, stateVersion: Int): ChainTransaction
 }
@@ -58,11 +58,11 @@ class DefaultControlTransactionFactory(
         return withFeeAndChange(transaction, fundingBox)
     }
 
-    override suspend fun vote(dealId: String, eventDigest: ByteArray, stateVersion: Int): ChainTransaction {
+    override suspend fun vote(dealId: String, reportKind: Int, eventDigest: ByteArray, stateVersion: Int): ChainTransaction {
         require(stateVersion == indexer.snapshot().lastHeight) { "chain state changed since preparation" }
         require(eventDigest.size == 32) { "eventDigest must be 32 bytes" }
-        evidencePolicy.requireCurrent(dealId, eventDigest)
-        val dispute = dispute(dealId)
+        evidencePolicy.requireCurrent(dealId, reportKind, eventDigest)
+        val dispute = dispute(dealId, reportKind)
         require(dispute.longs(6)[3] == 0L && stateVersion < dispute.longs(6)[1]) { "dispute is not open for voting" }
         val pool = indexer.pools[dispute.byteLists(7)[0].toHex()] ?: error("untracked pool")
         require(pool.box.token(0).id == poolId) { "dispute belongs to another pool" }
@@ -72,9 +72,9 @@ class DefaultControlTransactionFactory(
         return withFeeAndChange(transaction + fundingBox, fundingBox)
     }
 
-    override suspend fun finalizeDispute(dealId: String, paidDigest: ByteArray?, stateVersion: Int): ChainTransaction {
+    override suspend fun finalizeDispute(dealId: String, reportKind: Int, paidDigest: ByteArray?, stateVersion: Int): ChainTransaction {
         require(stateVersion == indexer.snapshot().lastHeight) { "chain state changed since preparation" }
-        val dispute = dispute(dealId)
+        val dispute = dispute(dealId, reportKind)
         require(dispute.longs(6)[3] == 0L) { "dispute is already finalized" }
         if (paidDigest != null) {
             require(paidDigest.size == 32 && dispute.byteLists(8).count { it.contentEquals(paidDigest) } >= 5) { "paid digest has no quorum" }
@@ -135,8 +135,9 @@ class DefaultControlTransactionFactory(
         return pool
     }
 
-    private fun dispute(dealId: String): RosenBox = indexer.disputes.values.firstOrNull {
-        it.box.byteLists(7)[1].toHex() == dealId
+    /** A deal has at most one dispute of each report kind. */
+    private fun dispute(dealId: String, reportKind: Int): RosenBox = indexer.disputes.values.firstOrNull {
+        it.box.byteLists(7)[1].toHex() == dealId && it.box.longs(6)[2] == reportKind.toLong()
     }?.box ?: error("untracked dispute")
 
     /** The change of the funding box must stay above the minimum box value of the node. */

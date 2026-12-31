@@ -123,13 +123,13 @@ Control is separately opt-in. Available tools are `pause_automation`, `resume_au
 
 Dispute execution is two-step:
 
-1. Prepare receives a tracked action and current `stateVersion`. The result contains an id, exact request hash, policy result, and expiry.
+1. Prepare receives a tracked action, its `reportKind` (0 for the source payment, 1 for the destination payment), and current `stateVersion`. The result contains an id, exact request hash, policy result, and expiry.
 2. Execute supplies `kind=outbox`, that id/hash, and the same state version. The daemon rechecks current inputs, policy, and AppKit validation before signing/broadcasting.
 
 Example sequence:
 
 ```json
-{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"prepare_dispute_action","arguments":{"actionType":"VOTE","dealId":"<tracked-deal-id>","eventDigest":"<32-byte-hex>","stateVersion":123456}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"prepare_dispute_action","arguments":{"actionType":"VOTE","dealId":"<tracked-deal-id>","reportKind":0,"eventDigest":"<32-byte-hex>","stateVersion":123456}}}
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"execute_prepared_action","arguments":{"kind":"outbox","id":"returned-id","requestHash":"returned-hash","stateVersion":123456}}}
 ```
 

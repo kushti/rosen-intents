@@ -155,7 +155,7 @@ fun main() = runBlocking<Unit> {
             }
         }
         val evidenceCoordinator = EvidenceCoordinator(connectors, watchStore, loaded.manifest.disputeMinNanoErg)
-        val evidence = EvidencePolicy { dealId, digest -> evidenceCoordinator.requireCurrent(dealId, digest) }
+        val evidence = EvidencePolicy(evidenceCoordinator::requireCurrent)
         val funding = NodeFundingProvider(chain, fundingAddress.toString())
         val transactionFactory = DefaultControlTransactionFactory(
             indexer, config.poolId, config.operatorIndex, funding, evidence, avlRegistry, operatorSecret,

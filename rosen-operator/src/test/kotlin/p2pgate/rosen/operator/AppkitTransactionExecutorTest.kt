@@ -32,19 +32,35 @@ class AppkitTransactionExecutorTest {
 
     @Test
     fun `vote is accepted until the voting deadline`() = runTest {
-        ActionEnvironment(lastHeight = 1079, votes = 4).execute(OperatorActionType.VOTE) { vote(dealId, digest, it) }
-        assertFailsWith<IllegalArgumentException> { ActionEnvironment(lastHeight = 1080, votes = 4).factory.vote(dealId, digest, 1080) }
+        ActionEnvironment(lastHeight = 1079, votes = 4).execute(OperatorActionType.VOTE) { vote(dealId, 0, digest, it) }
+        assertFailsWith<IllegalArgumentException> { ActionEnvironment(lastHeight = 1080, votes = 4).factory.vote(dealId, 0, digest, 1080) }
     }
 
     @Test
     fun `dispute is finalized as paid with a quorum`() = runTest {
-        ActionEnvironment(lastHeight = 1000, votes = 5).execute(OperatorActionType.FINALIZE_DISPUTE) { finalizeDispute(dealId, digest, it) }
+        ActionEnvironment(lastHeight = 1000, votes = 5).execute(OperatorActionType.FINALIZE_DISPUTE) { finalizeDispute(dealId, 0, digest, it) }
     }
 
     @Test
     fun `dispute is finalized as not paid after the voting deadline`() = runTest {
-        assertFailsWith<IllegalArgumentException> { ActionEnvironment(lastHeight = 1079, votes = 4).factory.finalizeDispute(dealId, null, 1079) }
-        ActionEnvironment(lastHeight = 1080, votes = 4).execute(OperatorActionType.FINALIZE_DISPUTE) { finalizeDispute(dealId, null, it) }
+        assertFailsWith<IllegalArgumentException> { ActionEnvironment(lastHeight = 1079, votes = 4).factory.finalizeDispute(dealId, 0, null, 1079) }
+        ActionEnvironment(lastHeight = 1080, votes = 4).execute(OperatorActionType.FINALIZE_DISPUTE) { finalizeDispute(dealId, 0, null, it) }
+    }
+
+    @Test
+    fun `source and destination disputes of one deal in the same pool are kept apart`() = runTest {
+        // The destination dispute is tracked after the source dispute, which is open or already finalized.
+        listOf(0L, 1L).forEach { sourceResult ->
+            val voting = ActionEnvironment(lastHeight = 1000, votes = 4, sourceResult = sourceResult, paidKind = 1)
+            voting.execute(OperatorActionType.VOTE) { vote(dealId, 1, digest, it) }
+            assertEquals(listOf(voting.destinationDispute!!.id), voting.spentDisputes)
+            val finalizing = ActionEnvironment(lastHeight = 1000, votes = 5, sourceResult = sourceResult, paidKind = 1)
+            finalizing.execute(OperatorActionType.FINALIZE_DISPUTE) { finalizeDispute(dealId, 1, digest, it) }
+            assertEquals(listOf(finalizing.destinationDispute!!.id), finalizing.spentDisputes)
+        }
+        // The evidence of the source payment is no evidence for the destination dispute.
+        val sourcePaid = ActionEnvironment(lastHeight = 1000, votes = 4, sourceResult = 0, paidKind = 0)
+        assertFailsWith<IllegalArgumentException> { sourcePaid.factory.vote(dealId, 1, digest, 1000) }
     }
 
     @Test
@@ -71,8 +87,13 @@ private val manifest = liveManifest(
 )
 private val adapter = RosenRuntimeContracts(manifest, "mainnet").adapter(operatorTrees)
 
-/** A pool with one deal committed at height 900 and one dispute with its voting deadline at height 1080. */
-private class ActionEnvironment(private val lastHeight: Int, dealStatus: Long = 0, votes: Int = 0) {
+/**
+ * A pool with one deal committed at height 900 and one source dispute with its voting deadline at height 1080.
+ * With [sourceResult] the pool also has a destination dispute, and the votes are in that one.
+ */
+private class ActionEnvironment(
+    private val lastHeight: Int, dealStatus: Long = 0, votes: Int = 0, sourceResult: Long? = null, paidKind: Int = 0,
+) {
     private val boxes = mutableMapOf<String, ErgoBox>()
     private val poolRegisters = mapOf(
         4 to BytesListValue(keys), 5 to TreeValue(manifest.emptyTree), 6 to LongsValue(listOf(8, 5, 180, 1, 10_000_000)),
@@ -101,10 +122,14 @@ private class ActionEnvironment(private val lastHeight: Int, dealStatus: Long = 
             7 to LongsValue(listOf(1, 100_000, 900, dealStatus, 2000, 2_000_000, 0)), 8 to BytesValue(ByteArray(0)),
         ),
     )
-    private val dispute = box(
+    private val sourceDispute = dispute(0, sourceResult ?: 0, if (sourceResult == null) votes else 0)
+    val destinationDispute = sourceResult?.let { dispute(1, 0, votes) }
+    var spentDisputes = emptyList<String>()
+
+    private fun dispute(reportKind: Long, result: Long, votes: Int) = box(
         manifest.disputeScriptHash, 1_000_000, listOf(RosenToken(disputeToken, 1)),
         mapOf(
-            4 to BytesValue(ByteArray(32)), 5 to BytesValue(ByteArray(40)), 6 to LongsValue(listOf(900, 1080, 0, 0, 0)),
+            4 to BytesValue(ByteArray(32)), 5 to BytesValue(ByteArray(40)), 6 to LongsValue(listOf(900, 1080, reportKind, result, 0)),
             7 to BytesListValue(listOf(poolId.hexToBytes(), dealId.hexToBytes())),
             8 to BytesListValue(List(8) { if (it in 1..votes) digest else ByteArray(0) }), 9 to BytesValue(ByteArray(0)),
         ),
@@ -113,7 +138,7 @@ private class ActionEnvironment(private val lastHeight: Int, dealStatus: Long = 
         indexer.restore(RosenIndexerSnapshot(
             pools = mapOf(poolId to TrackedPool(tracker, permits.withIndex().associate { it.index to it.value }.toMutableMap())),
             vaults = mapOf(vaultId to TrackedVault(vault)), deals = mapOf(deal.id to TrackedDeal(deal)),
-            disputes = mapOf(dispute.id to TrackedDispute(dispute)), actions = emptyMap(), lastHeight = lastHeight,
+            disputes = listOfNotNull(sourceDispute, destinationDispute).associate { it.id to TrackedDispute(it) }, actions = emptyMap(), lastHeight = lastHeight,
         ))
         listOf(manifest.openDisputeActionNft, manifest.dissolveActionNft).forEach { nft ->
             indexer.registerActionGenesis(box(manifest.actionScripts.getValue(nft), 1_000_000, listOf(RosenToken(nft, 1)), emptyMap()), nft)
@@ -128,7 +153,7 @@ private class ActionEnvironment(private val lastHeight: Int, dealStatus: Long = 
     }
     val factory = DefaultControlTransactionFactory(
         indexer, poolId, 0, FundingProvider { minimum -> box(operatorTrees.keys.first(), minimum, emptyList(), emptyMap()) },
-        EvidencePolicy { _, _ -> }, avlRegistry, secrets[0],
+        EvidencePolicy { _, reportKind, _ -> require(reportKind == paidKind) { "payment evidence is not registered for this digest" } }, avlRegistry, secrets[0],
     )
 
     fun stamp(index: Int) = DissolveStamp(
@@ -169,6 +194,7 @@ private class ActionEnvironment(private val lastHeight: Int, dealStatus: Long = 
             )
             assertEquals("OK true", SigmaBridge.verifyDetail(input.ergoTree(), context, proof, transaction.messageToSign()), "script of input $index")
         }
+        spentDisputes = inputs.map { it.id().toHex() }.filter { it == sourceDispute.id || it == destinationDispute?.id }
         return transaction.id()
     }
 
