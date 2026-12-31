@@ -7,6 +7,10 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import java.math.BigInteger
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -151,10 +155,14 @@ class ServiceCommitExecutorTest {
                 registers = tracker.registers + (4 to BytesListValue(List(8) { ByteArray(0) })) + (6 to LongsValue(listOf(0, 5, 180, 50_000, 500_000_000))),
             )))))
             val planner = ServiceActionPlanner(
-                store, indexer, poolAvl, vaultAvl, { _, _ -> nextFunding() }, executor, evidence,
+                store, indexer, poolAvl, vaultAvl, { _, _ -> delay(1); nextFunding() }, executor, evidence,
                 clockSeconds = { 100 },
             )
-            val action = assertNotNull(planner.commitReady(terms.dealId.toHex()))
+            // The work loop and the relay listener can ask for the same commit at the same time.
+            val (action, second) = coroutineScope {
+                listOf(async { planner.commitReady(terms.dealId.toHex()) }, async { planner.commitReady(terms.dealId.toHex()) }).awaitAll().map { assertNotNull(it) }
+            }
+            assertEquals(action.id, second.id)
             assertEquals(ServiceOutboxState.BROADCAST, action.state, action.error)
             assertNotNull(action.signedJson)
             assertNotNull(action.broadcastId)

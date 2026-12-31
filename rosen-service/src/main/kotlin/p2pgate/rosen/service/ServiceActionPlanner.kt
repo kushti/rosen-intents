@@ -23,6 +23,8 @@ import p2pgate.rosen.offchain.nostr.QuorumStamp
 import p2pgate.rosen.offchain.originId
 import p2pgate.rosen.offchain.toHex
 import p2pgate.rosen.offchain.trackedDeal
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class ServiceActionPlanner(
     private val store: ServiceStore,
@@ -35,7 +37,12 @@ class ServiceActionPlanner(
     private val clockSeconds: () -> Long = { System.currentTimeMillis() / 1000 },
     private val minerFeeNanoErg: Long = 1_000_000L,
 ) {
-    suspend fun commitReady(dealId: String): ServiceActionRecord? {
+    private val commits = Mutex()
+
+    /** One at a time: the work loop, the relay listener and an accepted quote can all ask for the same commit at once. */
+    suspend fun commitReady(dealId: String): ServiceActionRecord? = commits.withLock { commit(dealId) }
+
+    private suspend fun commit(dealId: String): ServiceActionRecord? {
         if (terminalDeal(dealId)) return null
         store.actions(dealId).firstOrNull { it.type == ServiceActionType.COMMIT && it.state !in terminalStates }?.let { return it }
         if (indexer.trackedDeal(dealId) != null) return null
