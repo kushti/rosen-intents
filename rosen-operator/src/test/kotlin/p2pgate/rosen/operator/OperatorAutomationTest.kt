@@ -150,6 +150,40 @@ class OperatorAutomationTest {
     }
 
     @Test
+    fun `startup cancels an approved vote and allows a vote at the next tested height`() = runTest {
+        val operator = Operator(this, startImmediately = false)
+        operator.recordBlock(1000)
+        val stuck = operator.seedApprovedVote(stateVersion = 999, txId = "unsigned-vote-999")
+
+        operator.initialize()
+        assertEquals(OutboxState.CANCELLED, operator.actionState(stuck.id))
+        assertEquals(emptySet(), operator.conflictingInputs(stuck))
+
+        operator.start()
+        operator.block(1001)
+        assertEquals(listOf(OperatorActionType.VOTE to OutboxState.BROADCAST, OperatorActionType.VOTE to OutboxState.CANCELLED), operator.actions())
+        assertEquals(emptyList(), operator.errors())
+    }
+
+    @Test
+    fun `a prepared vote survives startup and is cancelled once it has expired`() = runTest {
+        val operator = Operator(this, startImmediately = false)
+        operator.recordBlock(1000)
+        val stuck = operator.seedPreparedVote(stateVersion = 999, txId = "unapproved-vote-999")
+
+        operator.initialize()
+        operator.start()
+        operator.block(1001)
+        assertEquals(listOf(OperatorActionType.VOTE to OutboxState.PREPARED), operator.actions())
+
+        operator.expirePrepared()
+        operator.block(1002)
+        assertEquals(OutboxState.CANCELLED, operator.actionState(stuck.id))
+        assertEquals(listOf(OperatorActionType.VOTE to OutboxState.BROADCAST, OperatorActionType.VOTE to OutboxState.CANCELLED), operator.actions())
+        assertEquals(emptyList(), operator.errors())
+    }
+
+    @Test
     fun `startup promotes a signed vote in the mempool to broadcast without duplicating it`() = runTest {
         val operator = Operator(this, startImmediately = false)
         operator.recordBlock(1000)
@@ -387,13 +421,19 @@ class OperatorAutomationTest {
         fun conflictingInputs(action: ActionRecord) = store.conflictingActiveInputs(action.transaction.inputs.map { it.id }.toSet())
         fun signedJsonForRetry(id: String) = outbox.signedJsonForRetry(id)
 
-        fun seedSignedVote(stateVersion: Int, txId: String, disputeId: String = "dispute-1"): ActionRecord {
+        fun seedSignedVote(stateVersion: Int, txId: String, disputeId: String = "dispute-1"): ActionRecord =
+            outbox.markSigned(seedApprovedVote(stateVersion, txId, disputeId).id, "00", """{"id":"$txId"}""", txId)
+
+        fun seedApprovedVote(stateVersion: Int, txId: String, disputeId: String = "dispute-1"): ActionRecord =
+            seedPreparedVote(stateVersion, txId, disputeId).let { outbox.approve(it.id, it.requestHash, stateVersion) }
+
+        fun seedPreparedVote(stateVersion: Int, txId: String, disputeId: String = "dispute-1"): ActionRecord {
             val base = operatorEmptyTransaction(stateVersion + 1, txId)
             val tx = base.copy(inputs = listOf(disputeBox(disputeId, 0), base.inputs.single().copy(id = "permit"), base.inputs.single()))
-            val prepared = outbox.prepare(OperatorActionType.VOTE, tx, stateVersion, "auto:vote:$disputeId:${"09".repeat(32)}:$stateVersion")
-            outbox.approve(prepared.id, prepared.requestHash, stateVersion)
-            return outbox.markSigned(prepared.id, "00", """{"id":"$txId"}""", txId)
+            return outbox.prepare(OperatorActionType.VOTE, tx, stateVersion, "auto:vote:$disputeId:${"09".repeat(32)}:$stateVersion")
         }
+
+        fun expirePrepared() { clock += 60 }
 
         fun seedSignedAction(
             type: OperatorActionType,

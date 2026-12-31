@@ -81,6 +81,14 @@ class ActionOutbox(
         return update(action.copy(state = OutboxState.CANCELLED, updatedAt = clockSeconds()))
     }
 
+    /** Cancels prepared actions that can no longer be approved, so that they release their boxes. */
+    @Synchronized
+    fun cancelExpired() {
+        val now = clockSeconds()
+        store.unsettledActions().filter { it.state == OutboxState.PREPARED && it.expiresAt <= now }
+            .forEach { update(it.copy(state = OutboxState.CANCELLED, updatedAt = now)) }
+    }
+
     fun signedJsonForRetry(id: String): String {
         val action = required(id)
         require(action.state == OutboxState.BROADCAST || action.state == OutboxState.FAILED) { "action cannot retry broadcast" }
