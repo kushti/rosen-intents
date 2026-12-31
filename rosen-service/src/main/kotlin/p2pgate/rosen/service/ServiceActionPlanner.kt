@@ -121,7 +121,7 @@ class ServiceActionPlanner(
         return when (type) {
             ServiceActionType.COMMIT -> commitReady(record.dealId) ?: error("pre-deal quorum is not ready")
             ServiceActionType.SOURCE_REPORT -> directPayment(record.dealId, 0, request.paidDigest)
-            ServiceActionType.SERVICE_MERGE -> directPayment(record.dealId, 1, request.paidDigest)
+            ServiceActionType.SERVICE_MERGE -> if (disputePaid(record.dealId)) disputeMerge(record.dealId) else directPayment(record.dealId, 1, request.paidDigest)
             ServiceActionType.OPEN_DISPUTE -> openDispute(record.dealId, request.reportKind ?: error("reportKind is required"))
             ServiceActionType.FINALIZE_DISPUTE -> finalizeDispute(record.dealId, request.paidDigest)
             ServiceActionType.SOURCE_DISPUTE_REPORT -> sourceDisputeReport(record.dealId)
@@ -142,7 +142,7 @@ class ServiceActionPlanner(
             if (height >= deal.longs(7)[2] + indexer.manifest.timing.sourceDisputeOpenDelay && height <= deal.longs(7)[2] + indexer.manifest.timing.sourceTimeout && dispute(dealId, 0) == null) result += "OPEN_DISPUTE:0"
             if (height > deal.longs(7)[2] + indexer.manifest.timing.sourceTimeout && dispute(dealId, 0)?.let { it.longs(6)[3] == 2L } != false) result += "NO_DEAL_MERGE"
         } else if (status == 1L) {
-            if (store.paymentStamps(dealId, 1).isNotEmpty()) result += "SERVICE_MERGE"
+            if (store.paymentStamps(dealId, 1).isNotEmpty() || disputePaid(dealId)) result += "SERVICE_MERGE"
             if (height <= deal.longs(7)[4] && dispute(dealId, 1) == null) result += "OPEN_DISPUTE:1"
             if (height > deal.longs(7)[4] && dispute(dealId, 1)?.let { it.longs(6)[3] == 2L } != false) result += "USER_PAYOUT"
         }
@@ -173,6 +173,7 @@ class ServiceActionPlanner(
                         when (next) {
                             "FINALIZE_DISPUTE" -> finalizeDispute(record.dealId, null)
                             "SOURCE_DISPUTE_REPORT" -> sourceDisputeReport(record.dealId)
+                            "SERVICE_MERGE" -> if (disputePaid(record.dealId)) disputeMerge(record.dealId)
                             "NO_DEAL_MERGE" -> noDealMerge(record.dealId)
                             "USER_PAYOUT" -> userPayout(record.dealId)
                         }
@@ -272,6 +273,19 @@ class ServiceActionPlanner(
         val base = RosenTransactionFactory.sourceDisputeReport(indexer, deal, dispute, fundingPlaceholder(), "service:source-dispute:$dealId:$stateVersion", stateVersion + 1)
         return submit(ServiceActionType.SOURCE_DISPUTE_REPORT, dealId, replaceFunding(base), stateVersion, 0, dispute.bytes(9).toHex())
     }
+
+    /** The oracles voted that the service has paid. The contract needs no payment stamps then, and the ones from before the vote are too old. */
+    private suspend fun disputeMerge(dealId: String): ServiceActionRecord {
+        store.actions(dealId).firstOrNull { it.type == ServiceActionType.SERVICE_MERGE && it.state !in terminalStates }?.let { return it }
+        val deal = requiredDeal(dealId)
+        val dispute = dispute(dealId, 1) ?: error("destination dispute does not exist")
+        require(deal.longs(7)[3] == 1L && dispute.longs(6)[3] == 1L) { "destination dispute is not finalized paid" }
+        val stateVersion = indexer.snapshot().lastHeight
+        val base = RosenTransactionFactory.serviceMergeDispute(indexer, deal, dispute, fundingPlaceholder(), "service:merge:$dealId:$stateVersion", maxOf(stateVersion + 1, deal.creationHeight))
+        return submit(ServiceActionType.SERVICE_MERGE, dealId, replaceFunding(base), stateVersion, 1, dispute.bytes(9).toHex())
+    }
+
+    private fun disputePaid(dealId: String): Boolean = dispute(dealId, 1)?.longs(6)?.get(3) == 1L
 
     private suspend fun noDealMerge(dealId: String): ServiceActionRecord {
         val deal = requiredDeal(dealId)

@@ -324,7 +324,10 @@ class ServiceCommitExecutorTest {
                     confirm(finalized)
                     if (outcome == LifecycleOutcome.DESTINATION_PAID_DISPUTE) {
                         registerAction(manifest.serviceMergeActionNft, 3)
-                        val merge = assertNotNull(planner.paymentReady(terms.dealId.toHex(), 1, destinationDigest, 103))
+                        // Advance beyond the direct report age limit before running the worker.
+                        advance(150)
+                        planner.work()
+                        val merge = assertNotNull(store.actions(terms.dealId.toHex()).firstOrNull { it.type == ServiceActionType.SERVICE_MERGE })
                         assertEquals(ServiceOutboxState.BROADCAST, merge.state, merge.error)
                         confirm(merge)
                     } else {
