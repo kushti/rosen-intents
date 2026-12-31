@@ -38,6 +38,22 @@ interface ServiceStore : ChainStore, AutoCloseable {
     override fun close() {}
 }
 
+/**
+ * Reopens confirmed actions whose transactions a rollback is about to remove, so that reconciliation settles them again.
+ * When another active action already uses one of the boxes, the old action becomes REORGED instead.
+ */
+internal fun ServiceStore.reopenRolledBackActions(removedTransactionIds: Set<String>) {
+    if (removedTransactionIds.isEmpty()) return
+    actions().filter { it.state == ServiceOutboxState.CONFIRMED && it.broadcastId in removedTransactionIds }.forEach { action ->
+        val replaced = conflictingActiveInputs(action.transaction.inputs.map { it.id }.toSet()).isNotEmpty()
+        updateAction(action.copy(
+            state = if (replaced) ServiceOutboxState.REORGED else ServiceOutboxState.BROADCAST,
+            error = if (replaced) "not_on_canonical_chain" else null,
+            updatedAt = System.currentTimeMillis() / 1000,
+        ))
+    }
+}
+
 class InMemoryServiceStore : ServiceStore {
     private val quotes = mutableMapOf<String, QuoteRecord>()
     private val deals = mutableMapOf<String, DealRecord>()
@@ -173,6 +189,7 @@ class InMemoryServiceStore : ServiceStore {
 
     @Synchronized
     override fun rollbackTo(height: Int, snapshot: RosenIndexerSnapshot) {
+        reopenRolledBackActions(journal.filter { it.height > height }.map { it.id }.toSet())
         journal.removeAll { it.height > height }
         snapshots.keys.removeAll { it > height }
         snapshots[height] = snapshot

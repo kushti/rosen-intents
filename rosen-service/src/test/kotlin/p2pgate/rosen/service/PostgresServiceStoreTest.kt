@@ -85,4 +85,60 @@ class PostgresServiceStoreTest {
             postgres.close()
         }
     }
+
+    @Test
+    fun `rollback reopens confirmed actions whose transactions it removes`() {
+        checkRollbackReopensActions(InMemoryServiceStore()) { it }
+        val postgres = EmbeddedPostgres.builder().start()
+        val jdbc = postgres.getJdbcUrl("postgres", "postgres")
+        try {
+            checkRollbackReopensActions(PostgresServiceStore(jdbc)) { store ->
+                store.close()
+                PostgresServiceStore(jdbc)
+            }
+        } finally {
+            postgres.close()
+        }
+    }
+
+    private fun checkRollbackReopensActions(initial: ServiceStore, reopen: (ServiceStore) -> ServiceStore) {
+        fun box(byte: String) = RosenBox(byte.repeat(32), "funding", 3_000_000, 99, emptyList(), emptyMap(), "bc".repeat(32), 0)
+        fun action(byte: String, state: ServiceOutboxState, vararg inputs: RosenBox) = ServiceActionRecord(
+            byte.repeat(32), "05".repeat(32), ServiceActionType.SERVICE_MERGE, state = ServiceOutboxState.PREPARED,
+            transaction = ChainTransaction("model-$byte", 100, inputs.toList(), emptyList(), emptyList()),
+            requestHash = "12".repeat(32), stateVersion = 100, createdAt = 100, updatedAt = 100,
+        ).also {
+            initial.insertAction(it)
+            initial.updateAction(it.copy(state = state, signedJson = "signed-$byte", broadcastId = "tx-$byte"))
+        }
+        fun block(height: Int, vararg ids: String) = initial.recordBlock(
+            ChainBlock("block-$height", "block-${height - 1}", height, ids.map { ChainTransaction(it, height, emptyList(), emptyList(), emptyList()) }), null,
+        )
+        val kept = action("a1", ServiceOutboxState.CONFIRMED, box("b1"))
+        val dropped = action("a2", ServiceOutboxState.CONFIRMED, box("b2"))
+        val replaced = action("a3", ServiceOutboxState.CONFIRMED, box("b3"), box("b4"))
+        val replacement = action("a4", ServiceOutboxState.BROADCAST, box("b3"), box("b5"))
+        block(101, "tx-a1")
+        block(102, "tx-a2", "other")
+        block(103, "tx-a3")
+
+        initial.rollbackTo(101, serviceTestIndexer(101).snapshot())
+
+        val store = reopen(initial)
+        try {
+            assertEquals(101, store.cursorHeight())
+            assertEquals(ServiceOutboxState.CONFIRMED, store.action(kept.id)?.state)
+            val reopened = assertNotNull(store.action(dropped.id))
+            assertEquals(ServiceOutboxState.BROADCAST, reopened.state)
+            assertEquals("signed-a2", reopened.signedJson)
+            assertEquals(ServiceOutboxState.REORGED, store.action(replaced.id)?.state)
+            assertEquals(ServiceOutboxState.BROADCAST, store.action(replacement.id)?.state)
+            assertEquals(
+                setOf(box("b2").id, box("b3").id, box("b5").id),
+                store.conflictingActiveInputs((1..5).map { box("b$it").id }.toSet()),
+            )
+        } finally {
+            store.close()
+        }
+    }
 }

@@ -356,6 +356,7 @@ class PostgresServiceStore(jdbcUrl: String, properties: Properties = Properties(
         }
     }
 
+    @Synchronized
     override fun recordBlock(block: ChainBlock, snapshot: RosenIndexerSnapshot?) = transaction {
         connection.prepareStatement("DELETE FROM service_chain_transactions WHERE height=?").use {
             it.setInt(1, block.height)
@@ -402,7 +403,10 @@ class PostgresServiceStore(jdbcUrl: String, properties: Properties = Properties(
         }
     }
 
+    @Synchronized
     override fun rollbackTo(height: Int, snapshot: RosenIndexerSnapshot) = transaction {
+        // Before the journal rows go: if this is interrupted, the repeated rollback still finds the removed transactions.
+        reopenRolledBackActions(transactionIdsAfter(height))
         connection.prepareStatement("DELETE FROM service_chain_transactions WHERE height>?").use { it.setInt(1, height); it.executeUpdate() }
         connection.prepareStatement("DELETE FROM service_snapshots WHERE height>?").use { it.setInt(1, height); it.executeUpdate() }
         connection.prepareStatement("DELETE FROM service_chain_blocks WHERE height>?").use { it.setInt(1, height); it.executeUpdate() }
@@ -454,6 +458,12 @@ class PostgresServiceStore(jdbcUrl: String, properties: Properties = Properties(
         createdAt = rs.getLong("created_at"),
         updatedAt = rs.getLong("updated_at"),
     )
+
+    private fun transactionIdsAfter(height: Int): Set<String> =
+        connection.prepareStatement("SELECT tx_id FROM service_chain_transactions WHERE height>?").use {
+            it.setInt(1, height)
+            it.executeQuery().use { rs -> generateSequence { if (rs.next()) rs.getString(1) else null }.toSet() }
+        }
 
     private fun readBlockId(height: Int): String? = connection.prepareStatement("SELECT block_id FROM service_chain_blocks WHERE height=?").use {
         it.setInt(1, height)
