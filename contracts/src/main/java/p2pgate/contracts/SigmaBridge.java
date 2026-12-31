@@ -130,11 +130,31 @@ public final class SigmaBridge {
 
     public static final class AvlInsertHelper {
         private final sigma.AvlTree tree;
-        private final scorex.crypto.authds.avltree.batch.BatchAVLProver prover;
+        private final int keyLength;
+        private final scala.Option<Object> valueLengthOpt;
+        private final Object treeLock;
+        private scorex.crypto.authds.avltree.batch.ProverNodes baseTopNode;
+        private int baseRootNodeHeight;
+        private byte[] baseDigest;
+        private final java.util.List<scorex.crypto.authds.avltree.batch.Operation> pendingOps =
+                new java.util.ArrayList<>();
+        private byte[] pendingDigest;
 
-        AvlInsertHelper(sigma.AvlTree tree, scorex.crypto.authds.avltree.batch.BatchAVLProver prover) {
+        AvlInsertHelper(
+                sigma.AvlTree tree,
+                int keyLength,
+                scala.Option<Object> valueLengthOpt,
+                scorex.crypto.authds.avltree.batch.ProverNodes baseTopNode,
+                int baseRootNodeHeight,
+                byte[] baseDigest,
+                Object treeLock) {
             this.tree = tree;
-            this.prover = prover;
+            this.keyLength = keyLength;
+            this.valueLengthOpt = valueLengthOpt;
+            this.baseTopNode = baseTopNode;
+            this.baseRootNodeHeight = baseRootNodeHeight;
+            this.baseDigest = baseDigest;
+            this.treeLock = treeLock;
         }
 
         public sigma.AvlTree tree() {
@@ -142,25 +162,163 @@ public final class SigmaBridge {
         }
 
         public void insert(byte[] key, byte[] value) {
-            prover.performOneOperation(new scorex.crypto.authds.avltree.batch.Insert(key, value));
+            synchronized (treeLock) {
+                pendingOps.add(new scorex.crypto.authds.avltree.batch.Insert(key.clone(), value.clone()));
+                pendingDigest = null;
+            }
         }
 
         public void lookup(byte[] key) {
-            prover.performOneOperation(new scorex.crypto.authds.avltree.batch.Lookup(key));
+            synchronized (treeLock) {
+                pendingOps.add(new scorex.crypto.authds.avltree.batch.Lookup(key.clone()));
+                pendingDigest = null;
+            }
         }
 
         public byte[] lookupValue(byte[] key) {
-            scala.util.Try<scala.Option<byte[]>> result = prover.performOneOperation(
-                    new scorex.crypto.authds.avltree.batch.Lookup(key));
-            return result.isSuccess() && result.get().isDefined() ? result.get().get() : null;
+            synchronized (treeLock) {
+                if (!isValidKey(key)) {
+                    return null;
+                }
+                byte[] keyCopy = key.clone();
+                byte[] found;
+                if (!hasPendingInsert()) {
+                    scala.Option<byte[]> result = newProver().unauthenticatedLookup(keyCopy);
+                    found = result.isDefined() ? result.get().clone() : null;
+                } else {
+                    scorex.crypto.authds.avltree.batch.BatchAVLProver tmp = newProver();
+                    try {
+                        applyPending(tmp);
+                        scala.Option<byte[]> result = tmp.unauthenticatedLookup(keyCopy);
+                        found = result.isDefined() ? result.get().clone() : null;
+                    } finally {
+                        tmp.generateProof();
+                    }
+                }
+                pendingOps.add(new scorex.crypto.authds.avltree.batch.Lookup(keyCopy));
+                return found;
+            }
         }
 
         public byte[] proof() {
-            return prover.generateProof();
+            synchronized (treeLock) {
+                scorex.crypto.authds.avltree.batch.BatchAVLProver tmp = newProver();
+                boolean committed = false;
+                try {
+                    applyPending(tmp);
+                    byte[] proof = tmp.generateProof();
+                    byte[] digest = tmp.digest();
+                    baseTopNode = tmp.topNode();
+                    baseRootNodeHeight = tmp.rootNodeHeight();
+                    baseDigest = digest;
+                    pendingOps.clear();
+                    pendingDigest = null;
+                    committed = true;
+                    return proof;
+                } finally {
+                    if (!committed) {
+                        tmp.generateProof();
+                    }
+                }
+            }
         }
 
         public byte[] digest() {
-            return prover.digest();
+            synchronized (treeLock) {
+                if (pendingOps.isEmpty()) {
+                    return baseDigest.clone();
+                }
+                if (pendingDigest != null) {
+                    return pendingDigest.clone();
+                }
+                scorex.crypto.authds.avltree.batch.BatchAVLProver tmp = newProver();
+                try {
+                    applyPending(tmp);
+                    pendingDigest = tmp.digest();
+                    return pendingDigest.clone();
+                } finally {
+                    tmp.generateProof();
+                }
+            }
+        }
+
+        /**
+         * An independent helper whose operations and proofs start from the current tree.
+         * Snapshots share the frozen persistent scrypto tree root in O(1) without replaying
+         * history, and serialize proof generation on {@code treeLock} so scrypto's mutable
+         * {@code visited} flags on shared nodes never race or leak across snapshots.
+         */
+        public AvlInsertHelper copy() {
+            synchronized (treeLock) {
+                if (pendingOps.isEmpty()) {
+                    return new AvlInsertHelper(
+                            tree.updateDigest(collFrom(baseDigest.clone())),
+                            keyLength, valueLengthOpt,
+                            baseTopNode, baseRootNodeHeight, baseDigest,
+                            treeLock);
+                }
+                scorex.crypto.authds.avltree.batch.BatchAVLProver tmp = newProver();
+                boolean committed = false;
+                try {
+                    applyPending(tmp);
+                    tmp.generateProof();
+                    byte[] digest = tmp.digest();
+                    committed = true;
+                    return new AvlInsertHelper(
+                            tree.updateDigest(collFrom(digest.clone())),
+                            keyLength, valueLengthOpt,
+                            tmp.topNode(), tmp.rootNodeHeight(), digest,
+                            treeLock);
+                } finally {
+                    if (!committed) {
+                        tmp.generateProof();
+                    }
+                }
+            }
+        }
+
+        private scorex.crypto.authds.avltree.batch.BatchAVLProver newProver() {
+            return new scorex.crypto.authds.avltree.batch.BatchAVLProver(
+                    keyLength,
+                    valueLengthOpt,
+                    scala.Option.apply(scala.Tuple2.apply(baseTopNode, (Object) Integer.valueOf(baseRootNodeHeight))),
+                    false,
+                    scorex.crypto.hash.Blake2b256$.MODULE$);
+        }
+
+        private boolean hasPendingInsert() {
+            for (scorex.crypto.authds.avltree.batch.Operation op : pendingOps) {
+                if (op instanceof scorex.crypto.authds.avltree.batch.Insert) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private boolean isValidKey(byte[] key) {
+            if (key == null || key.length != keyLength) {
+                return false;
+            }
+            boolean allZero = true;
+            boolean allOnes = true;
+            for (byte b : key) {
+                if (b != 0) allZero = false;
+                if (b != (byte) 0xff) allOnes = false;
+            }
+            return !allZero && !allOnes;
+        }
+
+        private void applyPending(scorex.crypto.authds.avltree.batch.BatchAVLProver tmp) {
+            for (scorex.crypto.authds.avltree.batch.Operation op : pendingOps) {
+                scala.util.Try<scala.Option<byte[]>> result = tmp.performOneOperation(op);
+                if (result.isFailure()) {
+                    Throwable cause = result.failed().get();
+                    if (cause instanceof RuntimeException) {
+                        throw (RuntimeException) cause;
+                    }
+                    throw new IllegalArgumentException("AVL operation failed", cause);
+                }
+            }
         }
     }
 
@@ -177,10 +335,13 @@ public final class SigmaBridge {
                 new scorex.crypto.authds.avltree.batch.BatchAVLProver(
                         keyLength, valueLength, scala.Option.empty(), false,
                         scorex.crypto.hash.Blake2b256$.MODULE$);
+        byte[] digest = prover.digest();
         sigma.AvlTree tree = new sigma.data.CAvlTree(new sigma.data.AvlTreeData(
-                collFrom(prover.digest()), sigma.data.AvlTreeFlags.InsertOnly(), keyLength,
+                collFrom(digest.clone()), sigma.data.AvlTreeFlags.InsertOnly(), keyLength,
                 valueLength));
-        return new AvlInsertHelper(tree, prover);
+        return new AvlInsertHelper(
+                tree, keyLength, valueLength,
+                prover.topNode(), prover.rootNodeHeight(), digest, new Object());
     }
 
     /** Byte constant for the FUNDED box's context-var-0 action code. */
