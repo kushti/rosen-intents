@@ -406,8 +406,11 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         if (kind == 1 && (numbers[3] != 1L || numbers[6] >= 2L || height > numbers[4])) return false
         val selectedPool = deal.byteLists(6)[if (kind == 0) 1 else 2].toHex()
         if (tracker.box.token(0).id != selectedPool || !tracker.formed) return false
-        val vault = tx.dataInputs.firstOrNull { vaults.values.any { v -> v.box.id == it.id } } ?: return false
-        if (vault.token(0).id != deal.byteLists(6)[0].toHex() || vault.token(2).id != deal.token(0).id) return false
+        // By its NFT, not by its box id: an earlier transaction of the same block can have moved the vault to a newer box.
+        val vault = tx.dataInputs.firstOrNull() ?: return false
+        if (vault.scriptHash != manifest.vaultScriptHash ||
+            vault.tokens.firstOrNull()?.id != deal.byteLists(6)[0].toHex() ||
+            vault.tokens.getOrNull(2)?.id != deal.token(0).id) return false
         val origin = deal.originId()
         val flag = if (kind == 0) 1L else 2L
         val dealOut = selectedOutput(tx, ACTION_INPUT, 6)?.takeIf { it.scriptHash == manifest.dealScriptHash && it.bytes(4).contentEquals(deal.bytes(4)) } ?: return false
