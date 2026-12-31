@@ -21,11 +21,13 @@ data class VaultAvlUpdate(val digest: ByteArray, val proof: ByteArray)
 class VaultAvlRegistry(private val manifest: DeploymentManifest) : ChainAvlRegistry {
     private val provers = mutableMapOf<String, SigmaBridge.AvlInsertHelper>()
 
+    @Synchronized
     override fun rebuild(transactions: List<ChainTransaction>) {
         provers.clear()
         transactions.forEach(::apply)
     }
 
+    @Synchronized
     override fun apply(transaction: ChainTransaction) {
         transaction.outputs.forEach { output ->
             if (output.scriptHash == manifest.vaultScriptHash && output.long(6) == -1L) {
@@ -42,18 +44,28 @@ class VaultAvlRegistry(private val manifest: DeploymentManifest) : ChainAvlRegis
         if (!terms.vaultId.contentEquals(vault.token(0).id.hexToBytes()) || terms.nonce != vault.long(6) + 1) return
         val helper = provers[terms.vaultId.toHex()] ?: error("vault AVL prover is not tracked")
         val key = nonceKey(terms.nonce)
-        val existing = helper.lookupValue(key)
-        if (existing == null) helper.insert(key, terms.dealId) else require(existing.contentEquals(terms.dealId)) { "vault AVL nonce conflict" }
+        val candidate = helper.copy()
+        val existing = candidate.lookupValue(key)
+        val mutated = if (existing == null) {
+            candidate.insert(key, terms.dealId)
+            candidate.proof()
+            true
+        } else {
+            require(existing.contentEquals(terms.dealId)) { "vault AVL nonce conflict" }
+            false
+        }
         val output = transaction.outputs.firstOrNull {
             it.scriptHash == manifest.vaultScriptHash && it.tokens.firstOrNull()?.id == terms.vaultId.toHex()
         } ?: error("missing vault output")
-        require(currentDigest(helper).contentEquals(output.tree(5))) { "vault AVL transition does not match confirmed output" }
+        val next = if (mutated) candidate else helper
+        require(currentDigest(next).contentEquals(output.tree(5))) { "vault AVL transition does not match confirmed output" }
+        if (mutated) provers[terms.vaultId.toHex()] = candidate
     }
 
     fun prepareCommit(vault: RosenBox, terms: RosenDealTerms): VaultAvlUpdate {
         require(vault.scriptHash == manifest.vaultScriptHash && terms.vaultId.contentEquals(vault.token(0).id.hexToBytes()))
         require(terms.nonce == vault.long(6) + 1) { "vault nonce is not current" }
-        val helper = provers[terms.vaultId.toHex()] ?: error("vault AVL prover is not tracked")
+        val helper = helper(terms.vaultId.toHex())
         val key = nonceKey(terms.nonce)
         require(helper.lookupValue(key) == null) { "vault nonce is already present in the AVL tree" }
         helper.insert(key, terms.dealId)
@@ -65,7 +77,9 @@ class VaultAvlRegistry(private val manifest: DeploymentManifest) : ChainAvlRegis
         return VaultAvlUpdate(digest, proof)
     }
 
-    fun helper(vaultId: String): SigmaBridge.AvlInsertHelper = provers[vaultId] ?: error("vault AVL prover is not tracked")
+    /** Prover for the next update of the confirmed tree. The tracked tree changes only through confirmed transactions. */
+    @Synchronized
+    fun helper(vaultId: String): SigmaBridge.AvlInsertHelper = provers[vaultId]?.copy() ?: error("vault AVL prover is not tracked")
 
     private fun currentDigest(helper: SigmaBridge.AvlInsertHelper): ByteArray =
         SigmaBridge.avlDigest(helper.tree().updateDigest(SigmaBridge.collFrom(helper.digest())))
