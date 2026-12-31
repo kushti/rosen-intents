@@ -12,14 +12,23 @@ import kotlinx.serialization.json.jsonPrimitive
 import sigma.ast.ErgoTree
 
 object ServiceTransactionSupport {
+    const val MIN_CHANGE_NANOERG: Long = 1_000_000L
+
     val minerFeeTree: ErgoTree = ErgoTree.fromHex("1005040004000e36100204a00b08cd0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798ea02d192a39a8cc7a701730073011001020402d19683030193a38cc7b2a57300000193c2b2a57301007473027303830108cdeeac93b1a57304")
     val minerFeeScriptHash: String = SigmaBridge.blake2b256(minerFeeTree.bytes()).toHex()
 
-    fun withFunding(transaction: ChainTransaction, funding: RosenBox, minerFeeNanoErg: Long): ChainTransaction {
+    fun withFunding(
+        transaction: ChainTransaction,
+        funding: RosenBox,
+        minerFeeNanoErg: Long,
+        minChangeNanoErg: Long = MIN_CHANGE_NANOERG,
+    ): ChainTransaction {
+        require(minerFeeNanoErg > 0 && minChangeNanoErg > 0) { "miner fee and minimum change must be positive" }
         require(funding.tokens.isEmpty() && funding.value >= minerFeeNanoErg) { "funding input is insufficient or contains tokens" }
+        val change = funding.value - minerFeeNanoErg
+        require(change == 0L || change >= minChangeNanoErg) { "funding change $change is below minimum box value $minChangeNanoErg" }
         val inputs = if (transaction.inputs.any { it.id == funding.id }) transaction.inputs else transaction.inputs + funding
         val minerFee = RosenBox("${transaction.id}:fee", minerFeeScriptHash, minerFeeNanoErg, transaction.height, emptyList(), emptyMap(), transaction.id)
-        val change = funding.value - minerFeeNanoErg
         val outputs = transaction.outputs + minerFee + if (change > 0) {
             listOf(RosenBox("${transaction.id}:change", funding.scriptHash, change, transaction.height, emptyList(), emptyMap(), transaction.id))
         } else emptyList()
@@ -77,8 +86,15 @@ class NodeServiceFundingProvider(
     private val chain: RosenNodeChainGateway,
     private val address: String,
 ) : ServiceFundingProvider {
-    override suspend fun fundingBox(minimumNanoErg: Long, excludedBoxIds: Set<String>): RosenBox = node.unspentByAddress(address)
-        .map { chain.parseBox(it.jsonObject, it.jsonObject["transactionId"]?.jsonPrimitive?.content ?: "") }
-        .firstOrNull { it.id !in excludedBoxIds && it.value >= minimumNanoErg && it.tokens.isEmpty() }
-        ?: error("no suitable unused funding box with at least $minimumNanoErg nanoERG")
+    override suspend fun fundingBox(minimumNanoErg: Long, excludedBoxIds: Set<String>): RosenBox {
+        require(minimumNanoErg > 0) { "minimum funding must be positive" }
+        val minChange = ServiceTransactionSupport.MIN_CHANGE_NANOERG
+        return node.unspentByAddress(address)
+            .map { chain.parseBox(it.jsonObject, it.jsonObject["transactionId"]?.jsonPrimitive?.content ?: "") }
+            .firstOrNull {
+                it.id !in excludedBoxIds && it.tokens.isEmpty() && it.value >= minimumNanoErg &&
+                    (it.value == minimumNanoErg || it.value - minimumNanoErg >= minChange)
+            }
+            ?: error("no suitable unused funding box with exact $minimumNanoErg nanoERG or change of at least $minChange nanoERG")
+    }
 }
