@@ -42,9 +42,11 @@ class MonitorProjection(val manifest: DeploymentManifest, private val startHeigh
             return
         }
 
-        if (actionNft == null && vaultsBefore.isNotEmpty() &&
-            transaction.context[0]?.get(0)?.firstOrNull()?.toInt()?.and(0xff)?.div(10) == 0
-        ) recordCommit(transaction, position)
+        // A vault that no action box settles may be spent at any input and reads its own variables.
+        val vaultInput = transaction.inputs.indexOfFirst { input -> vaultsBefore.values.any { it.id == input.id } }
+        val vaultVariables = if (vaultInput < 0) emptyMap() else transaction.variables(vaultInput)
+        val vaultAction = vaultVariables[0]?.firstOrNull()?.toInt()?.and(0xff)?.div(10)
+        if (actionNft == null && vaultAction == 0) recordCommit(transaction, position, vaultVariables[1])
         synchronizeDeals()
         when (actionNft) {
             manifest.serviceMergeActionNft -> closeDeal(dealsBefore, transaction, position, MonitorDealState.SETTLED, "SERVICE_MERGE")
@@ -75,7 +77,7 @@ class MonitorProjection(val manifest: DeploymentManifest, private val startHeigh
         }
         if (actionNft == null && vaultsBefore.isNotEmpty() && dealsBefore.isEmpty()) {
             val vaultId = vaultsBefore.keys.first()
-            when (transaction.context[0]?.get(0)?.firstOrNull()?.toInt()?.and(0xff)?.div(10)) {
+            when (vaultAction) {
                 6 -> event(transaction, position, null, vaultId, "ANNOUNCE_WITHDRAWAL")
                 7 -> event(transaction, position, null, vaultId, "COMPLETE_WITHDRAWAL")
             }
@@ -85,8 +87,8 @@ class MonitorProjection(val manifest: DeploymentManifest, private val startHeigh
         synchronizePools(poolsBefore, transaction)
     }
 
-    private fun recordCommit(transaction: ChainTransaction, position: Int) {
-        val termsBytes = transaction.context[0]?.get(1) ?: return
+    private fun recordCommit(transaction: ChainTransaction, position: Int, termsBytes: ByteArray?) {
+        if (termsBytes == null) return
         val terms = runCatching { RosenDealTerms.decode(termsBytes, manifest.disputeMinNanoErg, manifest.minimumPayoutAmount) }.getOrNull() ?: return
         val dealId = terms.dealId.toHex()
         val box = indexer.deals.values.firstOrNull { it.box.bytes(4).contentEquals(terms.dealId) }?.box ?: return

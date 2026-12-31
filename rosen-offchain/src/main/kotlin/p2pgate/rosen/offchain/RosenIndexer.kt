@@ -75,12 +75,16 @@ class RosenIndexer(val manifest: DeploymentManifest) {
             }
         } else if (transaction.inputs.any { disputes.containsKey(it.id) }) {
             recognized = applyDisputeTransition(transaction)
-        } else if (transaction.inputs.any { input -> vaults.values.any { it.box.id == input.id } }) {
-            recognized = when (transaction.context[0]?.get(0)?.firstOrNull()?.toInt()?.and(0xff)?.div(10)) {
-                0 -> applyCommit(transaction)
-                6 -> applyWithdrawalAnnouncement(transaction)
-                7 -> applyWithdrawalCompletion(transaction)
-                else -> false
+        } else {
+            // Only settlements require the vault at input 0. The owner actions and Commit may spend it at any input.
+            val vaultInput = transaction.inputs.indexOfFirst { input -> vaults.values.any { it.box.id == input.id } }
+            if (vaultInput >= 0) {
+                recognized = when (transaction.variables(vaultInput)[0]?.firstOrNull()?.toInt()?.and(0xff)?.div(10)) {
+                    0 -> applyCommit(transaction, vaultInput)
+                    6 -> applyWithdrawalAnnouncement(transaction, vaultInput)
+                    7 -> applyWithdrawalCompletion(transaction, vaultInput)
+                    else -> false
+                }
             }
         }
 
@@ -124,21 +128,21 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         return true
     }
 
-    private fun applyWithdrawalAnnouncement(tx: ChainTransaction): Boolean = runCatching {
-        val input = tx.inputs.firstOrNull() ?: return false
+    private fun applyWithdrawalAnnouncement(tx: ChainTransaction, vaultInput: Int): Boolean = runCatching {
+        val input = tx.inputs[vaultInput]
         val vault = vaults[input.token(0).id]?.takeIf { it.box.id == input.id } ?: return false
         if (input.long(7) != 0L) return false
-        val selector = tx.context[0]?.get(0)?.firstOrNull()?.toInt()?.and(0xff) ?: return false
+        val selector = tx.variables(vaultInput)[0]?.firstOrNull()?.toInt()?.and(0xff) ?: return false
         val output = tx.outputs.getOrNull(selector % 10) ?: return false
-        if (output.scriptHash != input.scriptHash || output.value != input.value || output.tokens != input.tokens ||
+        if (output.scriptHash != input.scriptHash || output.value < input.value || output.tokens != input.tokens ||
             output.long(7) < tx.height.toLong() || !registerValuesEqual(output.registers - 7, input.registers - 7)
         ) return false
         vault.box = output
         true
     }.getOrDefault(false)
 
-    private fun applyWithdrawalCompletion(tx: ChainTransaction): Boolean = runCatching {
-        val input = tx.inputs.firstOrNull() ?: return false
+    private fun applyWithdrawalCompletion(tx: ChainTransaction, vaultInput: Int): Boolean = runCatching {
+        val input = tx.inputs[vaultInput]
         val vaultId = input.token(0).id
         val vault = vaults[vaultId]?.takeIf { it.box.id == input.id } ?: return false
         val announcedHeight = input.long(7)
@@ -147,10 +151,11 @@ class RosenIndexer(val manifest: DeploymentManifest) {
         true
     }.getOrDefault(false)
 
-    private fun applyCommit(tx: ChainTransaction): Boolean {
-        val vault = trackedVaultInput(tx) ?: return false
+    private fun applyCommit(tx: ChainTransaction, vaultInput: Int): Boolean {
+        val vault = vaults.values.firstOrNull { it.box.id == tx.inputs[vaultInput].id } ?: return false
         val input = vault.box
-        val termsBytes = tx.context[0]?.get(1) ?: return false
+        val variables = tx.variables(vaultInput)
+        val termsBytes = variables[1] ?: return false
         val terms = runCatching { RosenDealTerms.decode(termsBytes, manifest.disputeMinNanoErg, manifest.minimumPayoutAmount) }.getOrElse { return false }
         if (!terms.vaultId.contentEquals(input.token(0).id.hexToBytes()) || terms.nonce != input.long(6) + 1) return false
         val source = tx.dataInputs.firstOrNull { pools[it.token(0).id]?.formed == true && it.token(0).id == terms.sourcePoolId.toHex() } ?: return false
@@ -161,17 +166,17 @@ class RosenIndexer(val manifest: DeploymentManifest) {
             destination.token(0).id -> destination
             else -> tx.dataInputs.firstOrNull { pools[it.token(0).id]?.formed == true && it.token(0).id == attestationId } ?: return false
         }
-        val serviceSignature = tx.context[0]?.get(2) ?: return false
-        if (tx.context[0]?.get(5) == null) return false
+        val serviceSignature = variables[2] ?: return false
+        if (variables[5] == null) return false
         if (!RosenSchnorr.verifyConfirmed(input.group(4), RosenProtocol.serviceMessage(termsBytes), serviceSignature)) return false
-        val indices = tx.context[0]?.get(3) ?: return false
-        val signatures = tx.signatureLists[0]?.get(4) ?: return false
+        val indices = variables[3] ?: return false
+        val signatures = tx.signatures(vaultInput)[4] ?: return false
         if (!validQuorum(indices, signatures, attestation.byteLists(4), RosenProtocol.preDealMessage(attestationId.hexToBytes(), terms.dealId))) return false
         if (input.longs(8)[1] != 0L || terms.payoutAmount >= input.token(1).amount || input.token(2).amount <= 1) return false
         val announcedHeight = input.long(7)
         if (announcedHeight != 0L && tx.height.toLong() > announcedHeight + manifest.timing.withdrawalCommitGrace) return false
         val vaultOut = outputWithToken(tx, input.token(0).id) ?: return false
-        val dealOut = selectedOutput(tx, 0, 7)?.takeIf { it.scriptHash == manifest.dealScriptHash && it.bytes(4).contentEquals(terms.dealId) } ?: return false
+        val dealOut = selectedOutput(tx, vaultInput, 7)?.takeIf { it.scriptHash == manifest.dealScriptHash && it.bytes(4).contentEquals(terms.dealId) } ?: return false
         val dealErg = manifest.dealMinNanoErg + terms.maxDisputeNanoErg + manifest.settlementReserve
         val expectedRefs = listOf(terms.vaultId, terms.sourcePoolId, terms.destinationPoolId, attestationId.hexToBytes(), manifest.uiRecipientHash)
         val expectedNumbers = listOf(terms.nonce, terms.payoutAmount, tx.height.toLong(), 0, 0, terms.maxDisputeNanoErg, 0)
