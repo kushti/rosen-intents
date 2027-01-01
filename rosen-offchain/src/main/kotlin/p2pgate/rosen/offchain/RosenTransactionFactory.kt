@@ -506,7 +506,7 @@ object RosenTransactionFactory {
         if (!disputeForm) context[4] = quorum!!.indices
         val inputContexts = mutableMapOf(0 to context, 2 to mapOf(0 to byteArrayOf(35)))
         if (disputeForm) {
-            inputContexts[3] = mapOf(0 to byteArrayOf(25), 1 to byteArrayOf(1))
+            inputContexts[3] = mapOf(0 to byteArrayOf(25), 1 to byteArrayOf(6))
             inputContexts[4] = mapOf(0 to byteArrayOf(30), 1 to byteArrayOf(6))
         }
         val transaction = ChainTransaction(

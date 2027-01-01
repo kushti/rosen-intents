@@ -104,7 +104,7 @@ class RosenRuntimeContractsTest {
     }
 
     @Test
-    fun `default live manifest has current fee-output safety hashes and grace profile only changes the vault`() {
+    fun `predeployment manifest follows the current contract family and grace changes only the vault`() {
         val actionIds = listOf(
             "a727e720fce7d52dd6429db7d727de090a4bb0c3f0857c7c03c33416d5694df6",
             "0d4b5d8392f3626b88c1e25020b7776abe45a0178b5b704ae5ab3b49a44784d2",
@@ -123,20 +123,20 @@ class RosenRuntimeContractsTest {
             actionIds,
         )
         RosenRuntimeContracts(manifest, "mainnet")
-        assertEquals("701a180ebdb121451b9cbf7f35e77c520b7b4e89a3efdf9a60654db2ab92c301", manifest.poolScriptHash)
-        assertEquals("ff486e021cba8299750d4deacf925828b72e78aaa730deaff0a2ea4e07a0350f", manifest.vaultScriptHash)
+        assertEquals("d6f844232772375f93579a319008b1a034b6493ca350470064a6118680803f6b", manifest.poolScriptHash)
+        assertEquals("ca76efe656c572ca8582a23fc00fae047d6cc9c90414b2ae3487ba742bff80cd", manifest.vaultScriptHash)
         assertEquals("c0756a1ea558b0cf70ad6c3a2cf91d248dacc9ae640b19468e710f1a81ba9bd0", manifest.dealScriptHash)
         assertEquals("c0da0a70917d698af7d7eaef7ee59ad806c90118c7465fe7fa5ba854149053c3", manifest.disputeScriptHash)
         assertEquals("013b4270360333daa529fbf8d740c7b5327793c6a33c9f8734daebc10ad3470d", manifest.permitScriptHash)
         assertEquals(
             mapOf(
                 actionIds[0] to "92cb905c7d2fb51b9f8511baa1d5e4b91f4191e8cad38fdcd58e5eb74ed97631",
-                actionIds[1] to "4806cadec59cafa490663c0aafc8d5032ad54451236dbfa4dc262f68d01d6bc7",
-                actionIds[2] to "7e77f941d6e030a15273bde842321580e35287565616f0d7565ae8584ec7eb4e",
-                actionIds[3] to "6e5cffd7230981f7fb87f87996f2984ee4e2f58b62fd5de76a67114c7e90838e",
-                actionIds[4] to "e2c057086d64ca906e2386cab6f3e965dff22aa23102151e5e02614a55c1a0e8",
-                actionIds[5] to "77ed26775d4d5215dfa62eb777feb8cfd0615817e4123487f0a178957a6950bd",
-                actionIds[6] to "2ac8758d660a39239abc88a427a71df7b0ebbdc5494e91b9ed1582d037343127",
+                actionIds[1] to "6bfe34df0c29d82847070b50f7926e2a4bde60285974716eb2dbefa6cbc5283f",
+                actionIds[2] to "ae64f9375662dabe14e432bc53e0ed649a05f4a087ca5f03d17d30f6d467aed9",
+                actionIds[3] to "aa1caac0dc5bede41ac7b0e850f9aea53ed9d632d42d9f68012773bf00c9f49d",
+                actionIds[4] to "a704afe8b72fdd5e292d8432f54d76e9654ec14cc3bf6d5615cc8c354c9baf02",
+                actionIds[5] to "08b68c3ca1e86a81ffe498590f6e481d3bfd2e89dd4f5d8cb3b4a877a65ce8d1",
+                actionIds[6] to "10ef0de7520d17bdc446fa95de0a1de6a81540177ae9ca8b6629d2b4135586d0",
             ),
             manifest.actionScripts,
         )

@@ -22,6 +22,54 @@ private fun reportU64(value: Long) = ByteBuffer.allocate(8).putLong(value).array
 
 class RosenReportSpec {
     @Test
+    fun `CloseDispute rejects a direct report with an unrelated spent tracker`() {
+        val env = ReportEnvironment()
+        val deal = env.dealBox()
+        val action = env.actionBox(0)
+        val sourceTracker = env.pool.tracker()
+        val extraPool = SigmaBridge.box(
+            sourceTracker.value(), env.pool.poolTree,
+            SigmaBridge.tokens(listOf(reportT(ByteArray(32) { 3 }, 1L), reportT(env.pool.disputeTokenId, 100L))),
+            sourceTracker.additionalRegisters(), "d3".repeat(32), 0, 1000,
+        )
+        val feeInput = SigmaBridge.box(
+            100_000_000L, env.pool.p2pkTreeForOperator(0), SigmaBridge.emptyTokens(), SigmaBridge.emptyRegs(),
+            "d1".repeat(32), 0, 1000,
+        )
+        val inputs = listOf(deal, feeInput, action, extraPool)
+        val outputs = listOf(
+            env.dealOutSourceReport(deal, 990L), env.actionOut(0),
+            SigmaBridge.candidate(
+                109_000_000L, env.pool.p2pkTreeForOperator(0), 1000,
+                extraPool.additionalTokens(), SigmaBridge.emptyRegs(),
+            ),
+            SigmaBridge.candidate(
+                1_000_000L, env.pool.driver.p2pkTree, 1000,
+                SigmaBridge.emptyTokens(), SigmaBridge.emptyRegs(),
+            ),
+        )
+        val dataInputs = listOf(sourceTracker)
+        val actionVars = env.actionVars(0, 1, mapOf(
+            1 to SigmaBridge.byteConst(0),
+            2 to SigmaBridge.bytesConst(env.eventDigest),
+            3 to SigmaBridge.longConst(990L),
+            4 to SigmaBridge.bytesConst(ByteArray(5) { it.toByte() }),
+            5 to reportBytes(env.sourceSignatures(990L)),
+            6 to SigmaBridge.byteConst(0),
+        ))
+        assertTrue(inputs.map { it.id().toList() }.distinct().size == inputs.size)
+        assertTrue(inputs.sumOf { it.value() } == outputs.sumOf { it.value() })
+        assertTrue(extraPool.additionalTokens() == outputs[2].additionalTokens())
+        assertTrue(env.verifyDeal(deal, inputs, dataInputs, outputs, mapOf(0 to SigmaBridge.byteConst(1))))
+        assertTrue(env.verifyAction(0, inputs, dataInputs, outputs, actionVars))
+        assertTrue(env.pool.driver.verifySpend(
+            env.pool.p2pkTreeForOperator(0), feeInput, inputs, dataInputs, outputs, 1000,
+            secrets = listOf(env.pool.operators[0]),
+        ))
+        assertFalse(env.pool.verifyPool(extraPool, inputs, outputs, mapOf(0 to SigmaBridge.byteConst(21), 1 to SigmaBridge.byteConst(2))))
+    }
+
+    @Test
     fun `SourceReport accepts a direct source report and rejects a bad signature`() {
         val env = ReportEnvironment()
         val deal = env.dealBox()
@@ -82,12 +130,60 @@ class RosenReportSpec {
             3 to SigmaBridge.longConst(990L),
             6 to SigmaBridge.byteConst(0),
         ))
-        val poolVars = mapOf(0 to SigmaBridge.byteConst(21))
+        val poolVars = mapOf(0 to SigmaBridge.byteConst(21), 1 to SigmaBridge.byteConst(2))
         val disputeVars = mapOf(0 to SigmaBridge.byteConst(30), 1 to SigmaBridge.byteConst(2))
         assertTrue(env.verifyDeal(deal, inputs, dataInputs, outputs, mapOf(0 to SigmaBridge.byteConst(1))))
         assertTrue(env.verifyAction(0, inputs, dataInputs, outputs, actionVars))
         assertTrue(env.pool.verifyPool(tracker, inputs, outputs, poolVars))
         assertTrue(env.pool.verifyDispute(dispute, inputs, outputs, disputeVars))
+
+        val trackerOut = outputs[2]
+        fun withTracker(candidate: ErgoBoxCandidate) = listOf(outputs[0], outputs[1], candidate)
+        fun withRegister(index: Int, value: EvaluatedValue<out SType>) = SigmaBridge.candidate(
+            trackerOut.value(), trackerOut.ergoTree(), 1000, trackerOut.additionalTokens(),
+            SigmaBridge.regs((4..9).map { id ->
+                reportReg(id, if (id == index) value else trackerOut.additionalRegisters().apply(SigmaBridge.regId(id)))
+            }),
+        )
+        val wrongScript = SigmaBridge.candidate(
+            trackerOut.value(), env.pool.driver.p2pkTree, 1000, trackerOut.additionalTokens(), trackerOut.additionalRegisters(),
+        )
+        val wrongValue = SigmaBridge.candidate(
+            trackerOut.value() - 1L, trackerOut.ergoTree(), 1000, trackerOut.additionalTokens(), trackerOut.additionalRegisters(),
+        )
+        val wrongNft = SigmaBridge.candidate(
+            trackerOut.value(), trackerOut.ergoTree(), 1000,
+            SigmaBridge.tokens(listOf(reportT(ByteArray(32) { 99 }, 1L), reportT(env.pool.disputeTokenId, 101L))),
+            trackerOut.additionalRegisters(),
+        )
+        val extraToken = SigmaBridge.candidate(
+            trackerOut.value(), trackerOut.ergoTree(), 1000,
+            SigmaBridge.tokens(listOf(
+                reportT(env.pool.poolId, 1L), reportT(env.pool.disputeTokenId, 101L), reportT(ByteArray(32) { 15 }, 1L),
+            )),
+            trackerOut.additionalRegisters(),
+        )
+        for ((name, candidate) in listOf(
+            "script" to wrongScript,
+            "value" to wrongValue,
+            "pool NFT" to wrongNft,
+            "dispute token balance" to env.trackerOut(tracker, disputeTokens = 100L),
+            "extra token" to extraToken,
+        )) {
+            assertFalse(env.pool.verifyPool(tracker, inputs, withTracker(candidate), poolVars), name)
+        }
+        val changedRegisters: Map<Int, EvaluatedValue<out SType>> = mapOf(
+            4 to reportBytes(List(8) { ByteArray(33) }),
+            5 to SigmaBridge.avlConst(SigmaBridge.avlEmptyInsertOnly().tree()),
+            6 to reportLongs(7L, 5L, 180L, 50_000L, 500_000_000_000L),
+            7 to SigmaBridge.bytesConst(ByteArray(32) { 7 }),
+            8 to SigmaBridge.bytesConst(ByteArray(32) { 8 }),
+            9 to reportBytes(listOf(env.pool.operatorTokenId, ByteArray(32) { 9 })),
+        )
+        for ((index, value) in changedRegisters) {
+            assertFalse(env.pool.verifyPool(tracker, inputs, withTracker(withRegister(index, value)), poolVars), "R$index")
+        }
+        assertFalse(env.pool.verifyPool(tracker, inputs, outputs, poolVars + (1 to SigmaBridge.byteConst(0))))
 
         val wrong = env.sourceDispute(deal, result = 2L)
         assertTrue(env.verifyAction(0, listOf(deal, deal, action, tracker, wrong), dataInputs, outputs, actionVars))
@@ -105,6 +201,60 @@ class RosenReportSpec {
         for (invalid in wrongRelations) {
             assertFalse(env.pool.verifyDispute(invalid, listOf(deal, deal, action, tracker, invalid), outputs, disputeVars))
         }
+        val wrongPoolDispute = wrongRelations[1]
+        assertFalse(env.pool.verifyPool(tracker, listOf(deal, deal, action, tracker, wrongPoolDispute), outputs, poolVars))
+        assertFalse(env.pool.verifyPool(tracker, inputs.dropLast(1), outputs, poolVars))
+        val wrongScriptDispute = SigmaBridge.box(
+            dispute.value(), env.pool.driver.p2pkTree, dispute.additionalTokens(), dispute.additionalRegisters(), "e1".repeat(32), 0, 1000,
+        )
+        val wrongTokenDispute = SigmaBridge.box(
+            dispute.value(), env.pool.disputeTree,
+            SigmaBridge.tokens(listOf(reportT(ByteArray(32) { 99 }, 1L))), dispute.additionalRegisters(), "e2".repeat(32), 0, 1000,
+        )
+        val wrongAmountDispute = SigmaBridge.box(
+            dispute.value(), env.pool.disputeTree,
+            SigmaBridge.tokens(listOf(reportT(env.pool.disputeTokenId, 2L))), dispute.additionalRegisters(), "e3".repeat(32), 0, 1000,
+        )
+        for ((name, invalid) in listOf(
+            "dispute script" to wrongScriptDispute,
+            "dispute token id" to wrongTokenDispute,
+            "dispute token amount" to wrongAmountDispute,
+        )) {
+            assertFalse(env.pool.verifyPool(tracker, listOf(deal, deal, action, tracker, invalid), outputs, poolVars), name)
+        }
+        val doubledNftTracker = SigmaBridge.box(
+            tracker.value(), tracker.ergoTree(),
+            SigmaBridge.tokens(listOf(reportT(env.pool.poolId, 2L), reportT(env.pool.disputeTokenId, 100L))),
+            tracker.additionalRegisters(), "e4".repeat(32), 0, 1000,
+        )
+        val doubledNftOutput = SigmaBridge.candidate(
+            trackerOut.value(), trackerOut.ergoTree(), 1000,
+            SigmaBridge.tokens(listOf(reportT(env.pool.poolId, 2L), reportT(env.pool.disputeTokenId, 101L))),
+            trackerOut.additionalRegisters(),
+        )
+        assertFalse(env.pool.verifyPool(
+            doubledNftTracker, listOf(deal, deal, action, doubledNftTracker, dispute),
+            withTracker(doubledNftOutput), poolVars,
+        ), "pool NFT amount")
+        val extraDisputeToken = SigmaBridge.box(
+            dispute.value(), dispute.ergoTree(),
+            SigmaBridge.tokens(listOf(reportT(env.pool.disputeTokenId, 1L), reportT(ByteArray(32) { 16 }, 1L))),
+            dispute.additionalRegisters(), "e5".repeat(32), 0, 1000,
+        )
+        assertFalse(env.pool.verifyPool(
+            tracker, listOf(deal, deal, action, tracker, extraDisputeToken), outputs, poolVars,
+        ), "extra dispute token")
+        val extraDisputeRef = SigmaBridge.box(
+            dispute.value(), dispute.ergoTree(), dispute.additionalTokens(),
+            SigmaBridge.regs((4..9).map { id ->
+                reportReg(id, if (id == 7) reportBytes(listOf(env.pool.poolId, deal.id(), ByteArray(32) { 17 }))
+                else dispute.additionalRegisters().apply(SigmaBridge.regId(id)))
+            }),
+            "e6".repeat(32), 0, 1000,
+        )
+        assertFalse(env.pool.verifyPool(
+            tracker, listOf(deal, deal, action, tracker, extraDisputeRef), outputs, poolVars,
+        ), "third dispute reference")
     }
 
     @Test
