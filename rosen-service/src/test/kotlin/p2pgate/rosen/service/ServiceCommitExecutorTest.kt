@@ -311,6 +311,11 @@ class ServiceCommitExecutorTest {
                     registerAction(manifest.openDisputeActionNft, 2)
                     val opened = planner.request(record, DealActionBody("OPEN_DISPUTE", 1))
                     assertEquals(ServiceOutboxState.BROADCAST, opened.state, opened.error)
+                    if (outcome == LifecycleOutcome.DESTINATION_NONPAYMENT) {
+                        // Another deal of this vault settles earlier in the same block, so the vault box that the dispute reads is no longer the newest.
+                        val tracked = indexer.vaults.getValue(terms.vaultId.toHex())
+                        tracked.box = realBox(tracked.box.copy(id = "", transactionId = "ee".repeat(32)))
+                    }
                     confirm(opened)
                     if (outcome == LifecycleOutcome.DESTINATION_PAID_DISPUTE) {
                         payment(1, destinationDigest)
