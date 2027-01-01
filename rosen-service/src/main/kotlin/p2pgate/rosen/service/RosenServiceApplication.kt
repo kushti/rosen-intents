@@ -132,7 +132,8 @@ class RosenServiceApplication(
             val receivingCommitment = addressProvider.commitment(
                 option.destinationChain, 2, quote.request.receivingAddress, vault.token(0).id.hexToBytes(), nonce, minimumReceive,
             )
-            val expiresAt = option.expiresAt.toLong()
+            // The quote's expiry limits when it can be accepted. The deal itself has to outlive payment, reports and disputes.
+            val expiresAt = clockSeconds() + DEAL_LIFETIME
             val terms = RosenDealTerms(
                 vault.token(0).id.hexToBytes(), nonce, option.sourceChain, option.sourceAsset.hexToBytes(), sourceAddress,
                 depositCommitment, quote.request.backupRecipientHash.hexToBytes(), sourceAmount, option.destinationChain,
@@ -268,6 +269,7 @@ class RosenServiceApplication(
 
     private companion object {
         const val CATALOG_LIFETIME = 86_400L
+        const val DEAL_LIFETIME = 7 * 86_400L
         val terminalStates = setOf(ServiceOutboxState.CONFIRMED, ServiceOutboxState.REORGED, ServiceOutboxState.CANCELLED)
         val activeStates = setOf("SIGNED", "COMMITTING", "ACTIVE", "USER_PAID")
     }

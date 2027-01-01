@@ -197,6 +197,16 @@ class ServiceApiTest {
         assertNull(store.nonceDeal(serviceVault, 1))
     }
 
+    @Test
+    fun `accepted deal gets a seven day expiry independent of the quote`() = runTest {
+        val store = InMemoryServiceStore()
+        val service = serviceApplication(store)
+        val option = service.quote("bot", "11".repeat(32), serviceQuoteRequest()).quotes.single()
+        val deal = store.deal(service.acceptQuote("bot", AcceptQuoteBody(option.quoteId)).dealId)!!
+        assertEquals(400, option.expiresAt.toLong())
+        assertEquals(100L + 7L * 86_400L, deal.expiresAt)
+    }
+
     private suspend fun io.ktor.server.testing.ApplicationTestBuilder.mcp(body: String, token: String = readToken): JsonObject {
         val response = client.post("/mcp") {
             header("Authorization", "Bearer $token")
