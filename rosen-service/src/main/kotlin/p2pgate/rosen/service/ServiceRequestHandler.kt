@@ -55,7 +55,7 @@ class ServiceRequestHandler(
                 "actions" -> {
                     val request = incoming.body.decode<ServiceActionRequestBody>()
                     require(expectedDealId == null || request.dealId == expectedDealId) { "deal_id_path_mismatch" }
-                    response(incoming, SERVICE_ACTION_RESPONSE, application.requestAction(request.dealId, DealActionBody(request.action, request.reportKind, request.paidDigest)))
+                    response(incoming, SERVICE_ACTION_RESPONSE, application.requestAction(request.dealId, DealActionBody(request.action, request.reportKind, request.paidDigest)).response())
                 }
                 else -> error("unsupported operation")
             }.sign(ownerSecret)

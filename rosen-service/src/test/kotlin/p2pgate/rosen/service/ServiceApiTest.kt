@@ -31,6 +31,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.int
+import p2pgate.rosen.offchain.ChainTransaction
 import p2pgate.rosen.offchain.MessageTypes
 import p2pgate.rosen.offchain.LongsValue
 import p2pgate.rosen.offchain.ProtocolEnvelope
@@ -121,6 +122,27 @@ class ServiceApiTest {
         val quotes = accepted["result"]?.jsonObject?.get("structuredContent")?.jsonObject?.get("quotes")?.jsonArray
         assertEquals(1, quotes?.size)
         assertEquals(1, store.request("mcp-write", "mcp-agent", "10".repeat(32))?.let { 1 })
+    }
+
+    @Test
+    fun `an action request is answered with the action it started`() = runTest {
+        val store = InMemoryServiceStore()
+        val started = { dealId: String ->
+            ServiceActionRecord(
+                "e0".repeat(32), dealId, ServiceActionType.OPEN_DISPUTE, 1, state = ServiceOutboxState.BROADCAST,
+                transaction = ChainTransaction("tx", 100, emptyList(), emptyList(), emptyList()),
+                requestHash = "", stateVersion = 100, createdAt = 1, updatedAt = 1,
+            )
+        }
+        val orchestrator = object : ServiceOrchestrator by FakeServiceOrchestrator() {
+            override suspend fun requestAction(deal: DealRecord, request: DealActionBody) = started(deal.dealId)
+        }
+        val service = serviceApplication(store, orchestrator = orchestrator)
+        val option = service.quote("bot", "11".repeat(32), serviceQuoteRequest()).quotes.single()
+        val dealId = service.acceptQuote("bot", AcceptQuoteBody(option.quoteId)).dealId
+        val handler = ServiceRequestHandler(service, store, serviceOwner, clockSeconds = { 100 })
+        val answer = handler.handle("bot", "actions", envelope("ServiceActionRequest", ServiceActionRequestBody(dealId, "OPEN_DISPUTE", 1), "15"))
+        assertEquals(started(dealId).response(), Json.decodeFromJsonElement(ServiceActionResponse.serializer(), answer.body))
     }
 
     @Test
