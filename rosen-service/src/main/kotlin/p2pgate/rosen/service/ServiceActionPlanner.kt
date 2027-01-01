@@ -1,6 +1,7 @@
 package p2pgate.rosen.service
 
 import java.nio.ByteBuffer
+import kotlinx.coroutines.CancellationException
 import p2pgate.contracts.SigmaBridge
 import p2pgate.dealprotocol.Blake2b256
 import p2pgate.rosen.evidence.EvidenceCoordinator
@@ -120,7 +121,7 @@ class ServiceActionPlanner(
         return when (type) {
             ServiceActionType.COMMIT -> commitReady(record.dealId) ?: error("pre-deal quorum is not ready")
             ServiceActionType.SOURCE_REPORT -> directPayment(record.dealId, 0, request.paidDigest)
-            ServiceActionType.SERVICE_MERGE -> directPayment(record.dealId, 1, request.paidDigest)
+            ServiceActionType.SERVICE_MERGE -> if (disputePaid(record.dealId)) disputeMerge(record.dealId) else directPayment(record.dealId, 1, request.paidDigest)
             ServiceActionType.OPEN_DISPUTE -> openDispute(record.dealId, request.reportKind ?: error("reportKind is required"))
             ServiceActionType.FINALIZE_DISPUTE -> finalizeDispute(record.dealId, request.paidDigest)
             ServiceActionType.SOURCE_DISPUTE_REPORT -> sourceDisputeReport(record.dealId)
@@ -141,7 +142,7 @@ class ServiceActionPlanner(
             if (height >= deal.longs(7)[2] + indexer.manifest.timing.sourceDisputeOpenDelay && height <= deal.longs(7)[2] + indexer.manifest.timing.sourceTimeout && dispute(dealId, 0) == null) result += "OPEN_DISPUTE:0"
             if (height > deal.longs(7)[2] + indexer.manifest.timing.sourceTimeout && dispute(dealId, 0)?.let { it.longs(6)[3] == 2L } != false) result += "NO_DEAL_MERGE"
         } else if (status == 1L) {
-            if (store.paymentStamps(dealId, 1).isNotEmpty()) result += "SERVICE_MERGE"
+            if (store.paymentStamps(dealId, 1).isNotEmpty() || disputePaid(dealId)) result += "SERVICE_MERGE"
             if (height <= deal.longs(7)[4] && dispute(dealId, 1) == null) result += "OPEN_DISPUTE:1"
             if (height > deal.longs(7)[4] && dispute(dealId, 1)?.let { it.longs(6)[3] == 2L } != false) result += "USER_PAYOUT"
         }
@@ -157,24 +158,35 @@ class ServiceActionPlanner(
 
     suspend fun work() {
         store.listDeals().filterNot { terminalDeal(it.dealId) }.forEach { record ->
-            commitReady(record.dealId)
+            runStep { commitReady(record.dealId) }
             listOf(0, 1).forEach { kind ->
-                store.paymentStamps(record.dealId, kind).groupBy { it.stamp.eventDigest to it.stamp.reportHeight.toLong() }
-                    .filter { it.value.size >= 5 }.keys.forEach { (digest, height) -> paymentReady(record.dealId, kind, digest, height) }
+                runStep {
+                    store.paymentStamps(record.dealId, kind).groupBy { it.stamp.eventDigest to it.stamp.reportHeight.toLong() }
+                        .filter { it.value.size >= 5 }.keys.forEach { (digest, height) ->
+                            runStep { paymentReady(record.dealId, kind, digest, height) }
+                        }
+                }
             }
-            nextActions(record).forEach { next ->
-                when (next) {
-                    "FINALIZE_DISPUTE" -> finalizeDispute(record.dealId, null)
-                    "SOURCE_DISPUTE_REPORT" -> sourceDisputeReport(record.dealId)
-                    "NO_DEAL_MERGE" -> noDealMerge(record.dealId)
-                    "USER_PAYOUT" -> userPayout(record.dealId)
+            runStep {
+                nextActions(record).forEach { next ->
+                    runStep {
+                        when (next) {
+                            "FINALIZE_DISPUTE" -> finalizeDispute(record.dealId, null)
+                            "SOURCE_DISPUTE_REPORT" -> sourceDisputeReport(record.dealId)
+                            "SERVICE_MERGE" -> if (disputePaid(record.dealId)) disputeMerge(record.dealId)
+                            "NO_DEAL_MERGE" -> noDealMerge(record.dealId)
+                            "USER_PAYOUT" -> userPayout(record.dealId)
+                        }
+                    }
                 }
             }
         }
     }
 
     suspend fun recover() {
-        store.actions().filter { it.state !in terminalStates }.sortedBy { it.createdAt }.forEach { executor.reconcile(it) }
+        store.actions().filter { it.state !in terminalStates }.sortedBy { it.createdAt }.forEach { action ->
+            runStep { executor.reconcile(action) }
+        }
     }
 
     private suspend fun openDispute(dealId: String, reportKind: Int): ServiceActionRecord {
@@ -188,6 +200,14 @@ class ServiceActionPlanner(
         }
         require(dispute(dealId, reportKind) == null) { "dispute already exists" }
         val poolId = deal.byteLists(6)[if (reportKind == 0) 1 else 2].toHex()
+        val poolBoxId = indexer.pools[poolId]?.box?.id
+        store.actions(dealId).firstOrNull {
+            it.type == ServiceActionType.OPEN_DISPUTE &&
+                it.reportKind == reportKind &&
+                it.state !in terminalStates &&
+                it.transaction.inputs.any { input -> input.id == deal.id } &&
+                (poolBoxId == null || it.transaction.inputs.any { input -> input.id == poolBoxId })
+        }?.let { return it }
         val helper = poolAvl.helper(poolId)
         val key = deal.byteLists(6)[0] + ByteBuffer.allocate(8).putLong(deal.longs(7)[0]).array()
         val origin = deal.originId()
@@ -213,30 +233,59 @@ class ServiceActionPlanner(
     private suspend fun finalizeDispute(dealId: String, requestedDigest: String?): ServiceActionRecord {
         val dispute = indexer.disputes.values.firstOrNull { it.box.byteLists(7)[1].toHex() == dealId }?.box ?: error("untracked dispute")
         require(dispute.longs(6)[3] == 0L) { "dispute is already finalized" }
+        val reportKind = dispute.longs(6)[2].toInt()
         val height = indexer.snapshot().lastHeight + 1L
         val counts = dispute.byteLists(8).filter { it.isNotEmpty() }.groupingBy { it.toHex() }.eachCount()
         val quorumDigest = counts.entries.firstOrNull { it.value >= 5 }?.key
         val digest = requestedDigest ?: quorumDigest
         if (digest != null) {
             require((counts[digest] ?: 0) >= 5) { "paid digest has no quorum" }
-            val stamp = store.paymentStamps(dealId, dispute.longs(6)[2].toInt(), digest).firstOrNull()?.stamp ?: error("paid evidence is unavailable")
+            val stamp = store.paymentStamps(dealId, reportKind, digest).firstOrNull()?.stamp ?: error("paid evidence is unavailable")
             require(evidence.isCurrent(stamp)) { "paid evidence is not current" }
         } else {
             require(height > dispute.longs(6)[1]) { "voting deadline has not passed" }
         }
+        store.actions(dealId).firstOrNull {
+            it.type == ServiceActionType.FINALIZE_DISPUTE &&
+                it.reportKind == reportKind &&
+                it.paidDigest == digest &&
+                it.state !in terminalStates &&
+                it.transaction.inputs.any { input -> input.id == dispute.id }
+        }?.let { return it }
         val stateVersion = indexer.snapshot().lastHeight
         val base = RosenTransactionFactory.finalizeDispute(indexer, dispute, digest?.hexToBytes(), "service:finalize:$dealId:$stateVersion", height.toInt())
-        return submit(ServiceActionType.FINALIZE_DISPUTE, dealId, fund(base), stateVersion, dispute.longs(6)[2].toInt(), digest)
+        return submit(ServiceActionType.FINALIZE_DISPUTE, dealId, fund(base), stateVersion, reportKind, digest)
     }
 
     private suspend fun sourceDisputeReport(dealId: String): ServiceActionRecord {
         val deal = requiredDeal(dealId)
         val dispute = dispute(dealId, 0) ?: error("source dispute does not exist")
         require(deal.longs(7)[3] == 0L && dispute.longs(6)[3] == 1L) { "source dispute is not finalized paid" }
+        val poolBoxId = indexer.pools[deal.byteLists(6)[1].toHex()]?.box?.id
+        store.actions(dealId).firstOrNull {
+            it.type == ServiceActionType.SOURCE_DISPUTE_REPORT &&
+                it.state !in terminalStates &&
+                it.transaction.inputs.any { input -> input.id == deal.id } &&
+                it.transaction.inputs.any { input -> input.id == dispute.id } &&
+                (poolBoxId == null || it.transaction.inputs.any { input -> input.id == poolBoxId })
+        }?.let { return it }
         val stateVersion = indexer.snapshot().lastHeight
         val base = RosenTransactionFactory.sourceDisputeReport(indexer, deal, dispute, fundingPlaceholder(), "service:source-dispute:$dealId:$stateVersion", stateVersion + 1)
         return submit(ServiceActionType.SOURCE_DISPUTE_REPORT, dealId, replaceFunding(base), stateVersion, 0, dispute.bytes(9).toHex())
     }
+
+    /** The oracles voted that the service has paid. The contract needs no payment stamps then, and the ones from before the vote are too old. */
+    private suspend fun disputeMerge(dealId: String): ServiceActionRecord {
+        store.actions(dealId).firstOrNull { it.type == ServiceActionType.SERVICE_MERGE && it.state !in terminalStates }?.let { return it }
+        val deal = requiredDeal(dealId)
+        val dispute = dispute(dealId, 1) ?: error("destination dispute does not exist")
+        require(deal.longs(7)[3] == 1L && dispute.longs(6)[3] == 1L) { "destination dispute is not finalized paid" }
+        val stateVersion = indexer.snapshot().lastHeight
+        val base = RosenTransactionFactory.serviceMergeDispute(indexer, deal, dispute, fundingPlaceholder(), "service:merge:$dealId:$stateVersion", maxOf(stateVersion + 1, deal.creationHeight))
+        return submit(ServiceActionType.SERVICE_MERGE, dealId, replaceFunding(base), stateVersion, 1, dispute.bytes(9).toHex())
+    }
+
+    private fun disputePaid(dealId: String): Boolean = dispute(dealId, 1)?.longs(6)?.get(3) == 1L
 
     private suspend fun noDealMerge(dealId: String): ServiceActionRecord {
         val deal = requiredDeal(dealId)
@@ -244,6 +293,13 @@ class ServiceActionPlanner(
         require(deal.longs(7)[3] == 0L && height > deal.longs(7)[2] + indexer.manifest.timing.sourceTimeout) { "no-deal timeout has not elapsed" }
         val sourceDispute = dispute(dealId, 0)
         if (sourceDispute != null) require(sourceDispute.longs(6)[3] == 2L) { "source dispute is not finalized not-paid" }
+        val vaultBoxId = indexer.vaults[deal.byteLists(6)[0].toHex()]?.box?.id
+        store.actions(dealId).firstOrNull {
+            it.type == ServiceActionType.NO_DEAL_MERGE &&
+                it.state !in terminalStates &&
+                it.transaction.inputs.any { input -> input.id == deal.id } &&
+                (vaultBoxId == null || it.transaction.inputs.any { input -> input.id == vaultBoxId })
+        }?.let { return it }
         val stateVersion = indexer.snapshot().lastHeight
         val base = RosenTransactionFactory.noDealMerge(indexer, deal, fundingPlaceholder(), "service:no-deal:$dealId:$stateVersion", height.toInt(), sourceDispute)
         return submit(ServiceActionType.NO_DEAL_MERGE, dealId, replaceFunding(base), stateVersion)
@@ -255,6 +311,13 @@ class ServiceActionPlanner(
         require(deal.longs(7)[3] == 1L && height > deal.longs(7)[4]) { "service deadline has not elapsed" }
         val destinationDispute = dispute(dealId, 1)
         if (destinationDispute != null) require(destinationDispute.longs(6)[3] == 2L) { "destination dispute is not finalized not-paid" }
+        val vaultBoxId = indexer.vaults[deal.byteLists(6)[0].toHex()]?.box?.id
+        store.actions(dealId).firstOrNull {
+            it.type == ServiceActionType.USER_PAYOUT &&
+                it.state !in terminalStates &&
+                it.transaction.inputs.any { input -> input.id == deal.id } &&
+                (vaultBoxId == null || it.transaction.inputs.any { input -> input.id == vaultBoxId })
+        }?.let { return it }
         val stateVersion = indexer.snapshot().lastHeight
         val base = RosenTransactionFactory.userPayout(indexer, deal, fundingPlaceholder(), "service:payout:$dealId:$stateVersion", height.toInt(), destinationDispute)
         return submit(ServiceActionType.USER_PAYOUT, dealId, replaceFunding(base), stateVersion)
@@ -298,17 +361,29 @@ class ServiceActionPlanner(
     }
 
     private suspend fun fund(transaction: ChainTransaction): ChainTransaction {
-        val excluded = store.actions().flatMap { it.transaction.inputs.map { input -> input.id } }.toSet()
-        val funding = funding.fundingBox(minerFeeNanoErg, excluded)
+        val funding = funding.fundingBox(minerFeeNanoErg, excludedFundingBoxes())
         return ServiceTransactionSupport.withFunding(transaction, funding, minerFeeNanoErg)
     }
 
     private suspend fun replaceFunding(transaction: ChainTransaction): ChainTransaction {
         val placeholder = transaction.inputs.first { it.id == FUNDING_PLACEHOLDER }
-        val excluded = store.actions().flatMap { it.transaction.inputs.map { input -> input.id } }.toSet()
-        val funding = funding.fundingBox(minerFeeNanoErg, excluded)
+        val funding = funding.fundingBox(minerFeeNanoErg, excludedFundingBoxes())
         val replaced = transaction.copy(inputs = transaction.inputs.map { if (it.id == placeholder.id) funding else it })
         return ServiceTransactionSupport.withFunding(replaced, funding, minerFeeNanoErg)
+    }
+
+    private fun excludedFundingBoxes(): Set<String> = store.actions()
+        .filter { it.state !in releasedFundingStates }
+        .flatMap { it.transaction.inputs.map { input -> input.id } }
+        .toSet()
+
+    private suspend inline fun runStep(block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Throwable) {
+        }
     }
 
     private fun fundingPlaceholder() = RosenBox(FUNDING_PLACEHOLDER, "", 0, 0, emptyList(), emptyMap())
@@ -338,5 +413,6 @@ class ServiceActionPlanner(
     private companion object {
         const val FUNDING_PLACEHOLDER = "service-funding-placeholder"
         val terminalStates = setOf(ServiceOutboxState.CONFIRMED, ServiceOutboxState.REORGED, ServiceOutboxState.CANCELLED)
+        val releasedFundingStates = setOf(ServiceOutboxState.REORGED, ServiceOutboxState.CANCELLED)
     }
 }

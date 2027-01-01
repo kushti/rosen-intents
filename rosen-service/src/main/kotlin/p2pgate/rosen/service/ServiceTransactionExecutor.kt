@@ -1,6 +1,7 @@
 package p2pgate.rosen.service
 
 import java.math.BigInteger
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -70,25 +71,35 @@ class AppkitServiceTransactionExecutor(
             val nodeId = node.submitTransaction(signedJson)
             require(nodeId == signed.id) { "node returned a different transaction id" }
             update(current.copy(state = ServiceOutboxState.BROADCAST, error = null, updatedAt = now()))
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: Throwable) {
             update(store.action(action.id)!!.copy(state = ServiceOutboxState.FAILED, error = error.message?.take(500) ?: "execution_failed", updatedAt = now()))
         }
     }
 
     override suspend fun reconcile(action: ServiceActionRecord): ServiceActionRecord {
-        val broadcastId = action.broadcastId ?: return execute(action)
-        if (store.journalAfter(-1).any { it.id == broadcastId }) {
+        val journal = store.journalAfter(-1)
+        val broadcastId = action.broadcastId
+        if (broadcastId != null && journal.any { it.id == broadcastId }) {
             return update(action.copy(state = ServiceOutboxState.CONFIRMED, error = null, updatedAt = now()))
         }
-        val confirmed = runCatching { node.transactionById(broadcastId) }.getOrNull()
+        val inputIds = action.transaction.inputs.map { it.id }.toSet()
+        if (inputIds.isNotEmpty() && journal.any { tx -> tx.id != broadcastId && tx.inputs.any { it.id in inputIds } }) {
+            return update(action.copy(state = ServiceOutboxState.CANCELLED, error = "input_spent", updatedAt = now()))
+        }
+        if (broadcastId == null) return execute(action)
+        val confirmed = runNodeQuery { node.transactionById(broadcastId) }
         if (confirmed != null) {
             return update(action.copy(state = ServiceOutboxState.BROADCAST, error = null, updatedAt = now()))
         }
-        val unconfirmed = runCatching { node.getJson("/transactions/unconfirmed/byTransactionId/$broadcastId") }.getOrNull()
+        val unconfirmed = runNodeQuery { node.getJson("/transactions/unconfirmed/byTransactionId/$broadcastId") }
         if (unconfirmed != null) {
             return update(action.copy(state = ServiceOutboxState.BROADCAST, error = null, updatedAt = now()))
         }
-        val originalInputAvailable = runCatching { node.utxoBoxById(action.transaction.inputs.first().id) }.getOrNull() != null
+        val originalInputAvailable = action.transaction.inputs.firstOrNull()?.let { input ->
+            runNodeQuery { node.utxoBoxById(input.id) } != null
+        } ?: false
         if (action.stateVersion < indexer.snapshot().lastHeight && originalInputAvailable) {
             return update(action.copy(state = ServiceOutboxState.REORGED, error = "not_on_canonical_chain", updatedAt = now()))
         }
@@ -97,9 +108,19 @@ class AppkitServiceTransactionExecutor(
             val nodeId = node.submitTransaction(signedJson)
             require(nodeId == broadcastId) { "node returned a different transaction id" }
             update(action.copy(state = ServiceOutboxState.BROADCAST, error = null, updatedAt = now()))
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: Throwable) {
             update(action.copy(state = ServiceOutboxState.FAILED, error = error.message?.take(500) ?: "reconciliation_failed", updatedAt = now()))
         }
+    }
+
+    private suspend inline fun <T> runNodeQuery(block: suspend () -> T): T? = try {
+        block()
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Throwable) {
+        null
     }
 
     private fun verify(action: ServiceActionRecord) {
