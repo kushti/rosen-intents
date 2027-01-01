@@ -100,6 +100,17 @@ class NostrGateway(
         }
     }
 
+    /** For relay subscriptions: a message that fails is recorded and skipped, so that it does not end the subscription. */
+    suspend fun acceptOrSkip(relayUrl: String, event: NostrEvent) {
+        try {
+            accept(relayUrl, event)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // accept has recorded the failure in the trace.
+        }
+    }
+
     private fun messageFor(event: NostrEvent, source: String, destination: String): TraceMessage {
         val private = event.kind == 1059 || event.kind == 21059
         return TraceMessage(

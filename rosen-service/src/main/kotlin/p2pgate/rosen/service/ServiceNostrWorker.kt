@@ -46,7 +46,7 @@ class ServiceNostrWorker(
         relays.forEach { relay ->
             jobs += scope.launch {
                 relay.subscribe(setOf(RosenEventKinds.PRE_DEAL_STAMP, RosenEventKinds.PAYMENT_STAMP, RosenEventKinds.OPERATOR_CATALOG))
-                    .collect { event -> gateway.accept(relay.url, event) }
+                    .collect { event -> gateway.acceptOrSkip(relay.url, event) }
             }
         }
         runtime.relaysUp = jobs.count { it.isActive }
